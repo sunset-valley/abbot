@@ -328,6 +328,7 @@ describe("active product development commands", () => {
       hono: "^4.12.31",
       jszip: "3.10.1",
       mailparser: "3.10.0",
+      mermaid: "11.16.0",
       officeparser: "8.2.0",
       jsdom: "29.1.1",
       "pdfjs-dist": "6.2.108",
