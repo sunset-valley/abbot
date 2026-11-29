@@ -209,7 +209,7 @@ func TestWindowsDiscoverDeadlineRequiresFullProtocolRecovery(t *testing.T) {
 	}
 	delete(environment, "FIXTURE_AUTH_SLOW")
 	delete(environment, "FIXTURE_PROTOCOL_DELAY")
-	refreshed, err := refreshRuntimeAuthentication(ctx, result, options, true)
+	refreshed, err := refreshRuntimeAuthentication(ctx, result, options, true, nil)
 	if err != nil || findRuntimeDiagnostic(refreshed.Diagnostics, "claude").Status != "error" {
 		t.Fatalf("authentication-only refresh recovered an unverified protocol: %+v error=%v", refreshed, err)
 	}

@@ -608,6 +608,11 @@ func run(args []string) (resultErr error) {
 			Shape:                 shapeDiscovered,
 			RefreshInterval:       15 * time.Second,
 			FullRefreshEveryTicks: 4,
+			// Periodic probes cover only the Runtimes this Computer's Agents use;
+			// startup discovery and explicit refreshes still check every Runtime.
+			ActiveRuntimes: func() []string {
+				return assignedRuntimeTypes(ctx, assignmentStore)
+			},
 			RefreshAllowed: func() bool {
 				return runtimeRefreshAllowed(localDaemon.GatewayState())
 			},

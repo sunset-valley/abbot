@@ -112,6 +112,13 @@
   period to report whether the cancellation stopped that turn. An independent Pi
   abort ends the Run as interrupted, including when a yield arrives late.
 
+- Runtime diagnostics (Abbot): startup discovery checks every enabled
+  Runtime once, but the periodic authentication (15 s) and full (60 s)
+  refreshes probe only the Runtime types of the Agent Runners ensured on this
+  Daemon (`ActiveRuntimes`). An unused Runtime keeps its last diagnostic
+  until a requested refresh, an environment change or an executable change,
+  which still rediscover every Runtime; a newly used one is probed at once.
+
 - Default tests use deterministic providers and real fixture child processes;
   they never call a live model.
 - Process-test watchdogs are harness budgets for loaded developer machines, not
