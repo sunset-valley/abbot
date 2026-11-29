@@ -26,10 +26,22 @@ func (c Config) DatabasePath() string {
 	return filepath.Join(c.DataDir, "bot.db")
 }
 
-// Load reads the configuration from the environment, applying defaults.
+// Load reads the server configuration from the environment, applying
+// defaults.
 func Load() (Config, error) {
 	return load(os.Getenv)
 }
+
+// DataDir returns the data directory alone, for maintenance commands that do
+// not serve requests and so need no password.
+func DataDir() string {
+	if d := os.Getenv("BOT_DATA_DIR"); d != "" {
+		return d
+	}
+	return defaultDataDir
+}
+
+const defaultDataDir = "data"
 
 func load(getenv func(string) string) (Config, error) {
 	cfg := Config{
@@ -46,7 +58,7 @@ func load(getenv func(string) string) (Config, error) {
 		cfg.Addr = ":8091"
 	}
 	if cfg.DataDir == "" {
-		cfg.DataDir = "data"
+		cfg.DataDir = defaultDataDir
 	}
 	if cfg.WebDir != "" {
 		info, err := os.Stat(cfg.WebDir)

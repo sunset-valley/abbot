@@ -14,12 +14,14 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/sunset-valley/abbot/server/internal/botd/config"
 	"github.com/sunset-valley/abbot/server/internal/botd/daemon"
+	"github.com/sunset-valley/abbot/server/internal/botd/launchd"
 	"github.com/sunset-valley/abbot/server/internal/botd/provider"
 	"github.com/sunset-valley/abbot/server/internal/version"
 )
@@ -29,6 +31,9 @@ const usage = `usage: botd <command>
 commands:
   pair <server-url> <code> [--name NAME]   pair this computer with a server
   run                                      connect and run agent turns
+  install                                  run botd at login (macOS launchd)
+  uninstall                                remove the launchd job
+  status                                   show pairing and launchd status
   version                                  print the botd version
 `
 
@@ -43,6 +48,15 @@ func main() {
 		err = pair(os.Args[2:])
 	case "run":
 		err = run()
+	case "install":
+		err = install()
+	case "uninstall":
+		err = launchd.Uninstall()
+		if err == nil {
+			fmt.Println("Removed the botd launchd job.")
+		}
+	case "status":
+		err = status()
 	case "version":
 		fmt.Println(version.Version)
 	default:
@@ -116,6 +130,57 @@ func defaultComputerName() string {
 	}
 	host, _ := os.Hostname()
 	return strings.TrimSuffix(host, ".local")
+}
+
+func install() error {
+	home, err := config.Home()
+	if err != nil {
+		return err
+	}
+	if home, err = filepath.Abs(home); err != nil {
+		return err
+	}
+	if _, err := config.LoadPairing(home); err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return err
+	}
+	if strings.Contains(exe, "go-build") {
+		return errors.New("botd is running from `go run`; build it first (make build) and run bin/botd install")
+	}
+	logDir, err := launchd.LogDir()
+	if err != nil {
+		return err
+	}
+	if err := launchd.Install(launchd.Job{Executable: exe, Home: home, Path: config.ShellPath(), LogDir: logDir}); err != nil {
+		return err
+	}
+	fmt.Printf("botd now runs at login from %s.\nLogs: %s\n", exe, filepath.Join(logDir, "botd.log"))
+	return nil
+}
+
+func status() error {
+	home, err := config.Home()
+	if err != nil {
+		return err
+	}
+	p, err := config.LoadPairing(home)
+	if err != nil {
+		fmt.Println("Pairing: not paired")
+	} else {
+		fmt.Printf("Pairing: %s as %s\n", p.ServerURL, p.ComputerID)
+	}
+	if loaded, _ := launchd.Status(); loaded {
+		fmt.Println("launchd: installed and loaded")
+	} else {
+		fmt.Println("launchd: not installed")
+	}
+	return nil
 }
 
 func run() error {

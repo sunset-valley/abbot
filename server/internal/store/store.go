@@ -49,6 +49,13 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
+// Backup writes a consistent copy of the database to dest (which must not
+// exist) while the server keeps running.
+func (s *Store) Backup(ctx context.Context, dest string) error {
+	_, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, dest)
+	return err
+}
+
 // Close closes the database.
 func (s *Store) Close() error {
 	return s.DB.Close()

@@ -1,0 +1,18 @@
+# For Dokploy (Docker Compose app) or any Docker host. Dokploy's Traefik
+# routes the domain to port 8091; set BOT_OWNER_PASSWORD in its environment.
+services:
+  bot:
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
+    restart: unless-stopped
+    environment:
+      BOT_OWNER_PASSWORD: ${BOT_OWNER_PASSWORD:?set BOT_OWNER_PASSWORD}
+    expose:
+      - "8091"
+    volumes:
+      - bot-data:/data
+
+volumes:
+  bot-data:

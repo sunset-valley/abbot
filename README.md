@@ -6,6 +6,7 @@ daemon; the server keeps rooms, messages, files and the wiki memory.
 
 - Design: [docs/design.md](docs/design.md)
 - Development plan: [docs/plan.md](docs/plan.md)
+- Deploy (Dokploy server, botd on a Mac): [docs/deploy.md](docs/deploy.md)
 
 ## Layout
 
@@ -23,6 +24,7 @@ Requires Go (version in `server/go.mod`), Node 24+ and pnpm.
   `make dev-botd-pair CODE=<code>` once and `make dev-botd` to start it.
 - `make check`: format, lint and unit tests for both sides (CI runs this).
 - `make build`: `bin/bot`, `bin/botd` and `web/dist`.
+- `bot backup <dir>`: consistent copy of the data directory while running.
 
 ## Server configuration
 
@@ -40,5 +42,7 @@ folders in `~/.bot` (override with `BOTD_HOME`).
 
 - `botd pair <server-url> <code> [--name NAME]`: pair with a code from Settings.
 - `botd run`: connect and run agent turns; reconnects on its own.
+- `botd install` / `botd uninstall`: run botd at login as a launchd user agent
+  (macOS). `botd status` shows pairing and launchd state.
 
 Supported providers: `agy` (Antigravity CLI, signed in on that computer).

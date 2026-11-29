@@ -38,3 +38,28 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 		t.Fatalf("schema_migrations has %d rows, want %d", count, len(migrations))
 	}
 }
+
+func TestBackup(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "bot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.CreateRoom(ctx, "kept"); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "copy.db")
+	if err := s.Backup(ctx, dest); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(ctx, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rooms, err := c.ListRooms(ctx)
+	if err != nil || len(rooms) != 1 || rooms[0].Name != "kept" {
+		t.Fatalf("backup rooms: %+v %v", rooms, err)
+	}
+}

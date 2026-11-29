@@ -29,6 +29,10 @@ func Home() (string, error) {
 	return filepath.Join(home, ".bot"), nil
 }
 
+// ShellPath is the PATH botd was started with; `botd install` records it so
+// the launchd job finds the same provider CLIs.
+func ShellPath() string { return os.Getenv("PATH") }
+
 func pairingPath(home string) string { return filepath.Join(home, "botd.json") }
 
 // ErrNotPaired means `botd pair` has not run on this computer.
