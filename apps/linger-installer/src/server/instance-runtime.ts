@@ -1,7 +1,6 @@
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { loadInstance } from "@linger/local-installation/instance";
-import { localModelsEnvironment } from "@linger/local-installation/local-models";
 import { readByokEnvironment } from "@linger/local-installation/byok-source";
 import {
   LOCALMODELS_TOOL_ENVIRONMENT,
@@ -31,7 +30,6 @@ const RUNTIME_ENVIRONMENT = [
 export interface RuntimeLookupTimings {
   config: number;
   runtime: number;
-  localModels: number;
   tool: number;
   total: number;
 }
@@ -55,7 +53,6 @@ export async function instanceRuntime(
   const timings: RuntimeLookupTimings = {
     config: 0,
     runtime: 0,
-    localModels: 0,
     tool: 0,
     total: 0,
   };
@@ -70,36 +67,27 @@ export async function instanceRuntime(
   try {
     const value = await timed("config", () => loadInstance({ name, home }));
     if (!value) return undefined;
-    const [
-      setupChoiceResult,
-      byokResult,
-      managedEnvResult,
-      modelsEnvResult,
-      toolResult,
-    ] = await Promise.allSettled([
-      timed("config", () => readSetupChoice({ name, home })),
-      timed("config", () => readByokEnvironment(home)),
-      timed("runtime", () =>
-        options.runtimeDescriptors !== undefined
-          ? runtimeEnvironmentFromDescriptors(options.runtimeDescriptors)
-          : managedRuntimeEnvironment(home, value.root),
-      ),
-      timed("localModels", () => localModelsEnvironment(value)),
-      timed("tool", () => localmodelsComputerTool(home, pinnedToolSource())),
-    ]);
+    const [setupChoiceResult, byokResult, managedEnvResult, toolResult] =
+      await Promise.allSettled([
+        timed("config", () => readSetupChoice({ name, home })),
+        timed("config", () => readByokEnvironment(home)),
+        timed("runtime", () =>
+          options.runtimeDescriptors !== undefined
+            ? runtimeEnvironmentFromDescriptors(options.runtimeDescriptors)
+            : managedRuntimeEnvironment(home, value.root),
+        ),
+        timed("tool", () => localmodelsComputerTool(home, pinnedToolSource())),
+      ]);
     if (setupChoiceResult.status === "rejected") throw setupChoiceResult.reason;
     if (byokResult.status === "rejected") throw byokResult.reason;
     if (managedEnvResult.status === "rejected") throw managedEnvResult.reason;
-    if (modelsEnvResult.status === "rejected") throw modelsEnvResult.reason;
     if (toolResult.status === "rejected") throw toolResult.reason;
     const setupChoice = setupChoiceResult.value;
     const byok = byokResult.value;
     const managedEnv = managedEnvResult.value;
-    const modelsEnv = modelsEnvResult.value;
     const tool = toolResult.value;
     const found: Record<string, string | undefined> = {
       ...managedEnv,
-      ...modelsEnv,
       ...(byok?.mode === "byok" ? byok.environment : {}),
       ...localmodelsToolEnvironment(tool),
     };

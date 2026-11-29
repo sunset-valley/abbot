@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   instance: { root: "/test/instances/default", mode: "source-native" },
-  runtime: "pi",
+  runtime: "pi" as string | undefined,
   locked: false,
   lockTail: Promise.resolve(),
   prepare: vi.fn(),
@@ -13,16 +13,12 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   start: vi.fn(),
   managedEnvironment: vi.fn(),
-  localModelsEnvironment: vi.fn(),
   localmodelsTool: vi.fn(),
   install: vi.fn(),
 }));
 vi.mock("@linger/local-installation/managed-codex", () => ({
   managedRuntimeEnvironment: mocks.managedEnvironment,
   readManagedModel: async () => undefined,
-}));
-vi.mock("@linger/local-installation/local-models", () => ({
-  localModelsEnvironment: mocks.localModelsEnvironment,
 }));
 vi.mock(
   "@linger/local-installation/localmodels-computer",
@@ -123,8 +119,8 @@ it.each(["codex", "claude"])(
   },
 );
 
-it("has no runtime sign-in for local models", async () => {
-  mocks.runtime = "local-models";
+it("has no runtime sign-in before a runtime is chosen", async () => {
+  mocks.runtime = undefined;
   await expect(
     coreAdapter("/test", "/checkout").runtimeLogin("default", true),
   ).resolves.toEqual({ state: "idle" });
@@ -149,7 +145,6 @@ it("reports the selected runtime's paths for an external Computer, never other v
     OPENAI_API_KEY: "fake-test-key",
     CLAUDE_CONFIG_DIR: "relative/profile",
   });
-  mocks.localModelsEnvironment.mockResolvedValue({});
   await expect(
     coreAdapter("/test", "/checkout").runtime("default"),
   ).resolves.toEqual({
@@ -161,29 +156,9 @@ it("reports the selected runtime's paths for an external Computer, never other v
   });
 });
 
-it("reports the local model's Pi for local models", async () => {
-  mocks.runtime = "local-models";
-  mocks.managedEnvironment.mockResolvedValue({});
-  mocks.localModelsEnvironment.mockResolvedValue({
-    LINGER_PI_PATH: "/test/runtime/localmodels/pi",
-    PI_CODING_AGENT_DIR: "/test/runtime/localmodels/pi-agent",
-    LINGER_LOCAL_MODELS_REVISION: "abc",
-  });
-  await expect(
-    coreAdapter("/test", "/checkout").runtime("default"),
-  ).resolves.toEqual({
-    setupChoice: "local-models",
-    environment: {
-      LINGER_PI_PATH: "/test/runtime/localmodels/pi",
-      PI_CODING_AGENT_DIR: "/test/runtime/localmodels/pi-agent",
-    },
-  });
-});
-
-it("reports the localmodels tool for the desktop Computer's model library", async () => {
+it("reports the localmodels tool for the desktop Computer", async () => {
   mocks.runtime = "codex";
   mocks.managedEnvironment.mockResolvedValue({});
-  mocks.localModelsEnvironment.mockResolvedValue({});
   mocks.localmodelsTool.mockResolvedValueOnce({
     python: "/test/tools/localmodels/kit/python3",
     moduleDirectory: "/test/tools/localmodels/kit",
@@ -205,7 +180,6 @@ it("reports the localmodels tool for the desktop Computer's model library", asyn
 
 it("answers runtime lookups from the install's descriptors, one probe at a time", async () => {
   mocks.runtime = "pi";
-  mocks.localModelsEnvironment.mockResolvedValue({});
   mocks.install.mockImplementation(
     async (options: {
       onRuntimeDescriptors: (descriptors: unknown[]) => void;
@@ -247,7 +221,6 @@ it("answers runtime lookups from the install's descriptors, one probe at a time"
 
 it("probes the runtime again once another install starts", async () => {
   mocks.runtime = "pi";
-  mocks.localModelsEnvironment.mockResolvedValue({});
   mocks.managedEnvironment.mockResolvedValue({
     LINGER_PI_PATH: "/test/probed/pi",
   });

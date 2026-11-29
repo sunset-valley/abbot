@@ -59,7 +59,6 @@ import {
 import type { LegacyInstanceSkipped } from "@linger/local-installation/legacy-migration";
 import {
   type SetupChoice,
-  type SetupMemory,
   setupChoices,
 } from "@linger/local-installation/setup-plan";
 import {
@@ -80,7 +79,6 @@ import {
   teamhubBinaryStampsFile,
 } from "@linger/local-installation/teamhub-binaries";
 import { redact } from "@linger/local-installation/redaction";
-import { isInkling2MiniModelId } from "@linger/service-kit/featured-models";
 import {
   windowsPrivateLocation,
   windowsPrivateRefusal,
@@ -121,7 +119,6 @@ import type {
   SetupByokModels,
   SetupByokProtocol,
   SetupDetectedRuntime,
-  SetupReason,
 } from "../shared/setup.js";
 
 // The pinned linger source this build installs, written by the release build:
@@ -146,40 +143,15 @@ const SOURCE_MARKER = "scripts/source-native.mjs";
 // Where scripts/source-native.mjs looks for that store in the checkout.
 const DEPENDENCY_STORE = ".linger-runtime/pnpm-store";
 
-// The inference model the installer would deploy here, with what it needs.
-export interface LocalModel {
-  readonly name: string;
-  readonly downloadBytes: number | null;
-  readonly diskBytes: number | null;
-  readonly memoryBytes: number | null;
-}
-
-// What the installer found on this computer, for the optional local model.
-export type LocalModelsCheck =
+// What the installer found on this computer: its AI runtimes and the one it
+// recommends.
+export type SetupInspection =
   | { readonly state: "unchecked" | "unavailable" }
   // While the check first downloads the localmodels tool: its bytes.
   | { readonly state: "checking"; readonly download?: Transfer }
   | {
       readonly state: "checked";
-      // Whether this computer can serve a local model now.
-      readonly eligible: boolean;
-      // A temporary blocker prevents installing right now (the tool's state
-      // "blocked-now", such as memory held by other programs, gateway port in
-      // use, or harness unavailable); shown on hold until a new check clears
-      // it.
-      readonly blockedNow?: true;
-      // While blocked now: the memory free now and what the plan needs, as
-      // the tool counts them (VRAM only for a discrete GPU).
-      readonly freeMemory?: SetupMemory;
-      readonly memoryBytes: number;
-      readonly diskFreeBytes: number | null;
-      readonly gpu?: string;
-      // Present when eligible or when a blocked-now report included a plan.
-      readonly model?: LocalModel;
-      // The localmodels tool's code for why not, or, when eligible, for
-      // what could still stop the install, with the counts it carries.
-      readonly reasons?: readonly SetupReason[];
-      // The localmodels tool's pick for this computer, which Quick Install
+      // The installer's pick for this computer, which Quick Install
       // installs; the page adds no rule of its own.
       readonly recommendation?: SetupChoice;
       // Harnesses discovered on this computer during inspect.
@@ -198,8 +170,7 @@ export interface Transfer {
 
 // What to install, chosen on the setup page; the installer applies it at once.
 export interface LocalServerPlan {
-  // "local" runs tasks on an inference model deployed on this computer.
-  readonly runtime: "recommended" | "codex" | "claude" | "pi" | "local";
+  readonly runtime: "recommended" | "codex" | "claude" | "pi";
   // Optional BYOK configuration mounted onto local Bifrost.
   readonly byok?: SetupByokConfig;
   // Provider keys edited on the page, saved before the installer runs.
@@ -281,7 +252,7 @@ export interface LocalServerLocation {
   readonly rejectedPath?: string;
   // Available disk space on the target path's filesystem (read-only statfs).
   readonly freeBytes?: number;
-  // Base free space required for services before any local model disk budget.
+  // The free space the services need.
   readonly minFreeBytes?: number;
 }
 
@@ -355,7 +326,7 @@ export interface LocalServerStatus {
   readonly waiting?: LocalServerWaiting;
   // Which installation this is; each Install or Try Again starts a new one.
   readonly attempt: number;
-  readonly localModels: LocalModelsCheck;
+  readonly inspection: SetupInspection;
   readonly location: LocalServerLocation;
   // Which provider keys the installation location holds; never the
   // keys themselves.
@@ -375,14 +346,6 @@ export interface LocalServerStatus {
   readonly refusal?: WindowsPrivateRefusal;
   // While failed for a reason the page words itself.
   readonly failure?: LocalServerFailure;
-  // While ready after a degraded resume where local models could not be restored.
-  readonly localModelsDegraded?: LocalModelsDegradedStatus;
-}
-
-export interface LocalModelsDegradedStatus {
-  readonly code: string;
-  readonly message: string;
-  readonly reasons?: readonly string[];
 }
 
 export interface LocalServerOptions {
@@ -483,8 +446,8 @@ const WATCH_MS = 30_000;
 const UNREACHABLE_GRACE_MS = 20_000;
 // A ready server counts as stopped only after this many unanswered checks in
 // a row, spread over the grace, each waiting longer than a launch's fast
-// check: one under heavy load (such as local model inference) can answer
-// slowly for a while, and resuming it would send the window to Starting.
+// check: one under heavy load can answer slowly for a while, and resuming it
+// would send the window to Starting.
 const UNREACHABLE_PROBES = 3;
 const UNREACHABLE_PROBE_TIMEOUT_MS = 5_000;
 // A server that keeps going away is resumed at most this often on its own;
@@ -555,8 +518,7 @@ export function legacyMigrationResult(
 const NATIVE_TARGETS = new Set(["darwin-arm64", "linux-x64", "win32-x64"]);
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
-// The free space a first installation asks for, as the installer advises;
-// a local model needs its own on top.
+// The free space a first installation asks for, as the installer advises.
 export const LOCATION_FREE_BYTES = 20 * GiB;
 
 interface PrestageTask {
@@ -594,7 +556,7 @@ export class LocalServerModule implements Module {
   #busyCount = 0;
   #started = false;
   #running: Promise<void> | undefined;
-  #check: LocalModelsCheck = { state: "unchecked" };
+  #check: SetupInspection = { state: "unchecked" };
   #checkedAt: number | undefined;
   // Read once from the bundled installer's distribution.
   #nativePostgres: boolean | undefined;
@@ -609,7 +571,6 @@ export class LocalServerModule implements Module {
   #refusal: WindowsPrivateRefusal | undefined;
   #failure: LocalServerFailure | undefined;
   #waiting: LocalServerWaiting | undefined;
-  #localModelsDegraded: LocalModelsDegradedStatus | undefined;
   #node: Promise<string> | undefined;
   #abort = new AbortController();
   #inspectAbort: AbortController | undefined;
@@ -778,15 +739,15 @@ export class LocalServerModule implements Module {
     if (this.#busyCount === 0) this.#ctx?.bus.emit("local-server.busy", false);
   }
 
-  // The Computer exits with the app, so after a quit nothing uses the local
-  // models: the bundled installer unloads the model library's models and
-  // stops the stack with the gateway the localmodels tool started, which
-  // would otherwise keep their memory and ports until the next reboot. The
-  // services and the model controller keep running, as after every quit;
-  // the next launch's resume brings the approved stack up again while the
-  // model source is still local. The stop runs on
+  // The Computer exits with the app, so after a quit nothing uses what the
+  // localmodels tool runs: the bundled installer stops the BYOK gateway, and
+  // any models and stack a home upgraded from a release with local models
+  // still runs, which would otherwise keep their memory and ports until the
+  // next reboot. The services keep running, as after every quit; the next
+  // launch's resume mounts a saved BYOK gateway again. The stop runs on
   // after the app is gone, its output in the installer's folder. An update
-  // or an uninstall stops the models with the services instead.
+  // or an uninstall stops it with the services instead. The installer mode
+  // and log events keep their local-models names for compatibility.
   async #stopLocalModels(): Promise<void> {
     if (!(await this.#readRecord()) || !existsSync(this.#installerScript()))
       return;
@@ -1074,7 +1035,7 @@ export class LocalServerModule implements Module {
         ? { waiting: this.#waiting }
         : {}),
       attempt: this.#attempt,
-      localModels: this.#check,
+      inspection: this.#check,
       location: {
         path: this.#location ?? this.#home,
         custom: this.#location !== undefined,
@@ -1099,9 +1060,6 @@ export class LocalServerModule implements Module {
       ...(this.#legacyBackup ? { legacyBackup: this.#legacyBackup } : {}),
       ...(this.#refusal ? { refusal: this.#refusal } : {}),
       ...(this.#failure ? { failure: this.#failure } : {}),
-      ...(this.#localModelsDegraded
-        ? { localModelsDegraded: this.#localModelsDegraded }
-        : {}),
     };
   }
 
@@ -1221,8 +1179,8 @@ export class LocalServerModule implements Module {
     this.#cancelBifrostPrefetch("setup_closed");
   }
 
-  // Asks the installer whether this computer can serve a local model; the
-  // setup window asks as it opens, before anything is installed, and again
+  // Asks the installer which AI runtimes this computer has and which it
+  // recommends; the setup window asks as it opens, before anything is installed, and again
   // through recheck(). Then fetches the Node runtime an installation starts
   // with.
   inspect(): void {
@@ -1254,24 +1212,14 @@ export class LocalServerModule implements Module {
       this.#ctx?.bus.emit("local-server.changed");
     })
       .then(
-        ({ check, reasonLog }) => {
+        (check) => {
           if (inspectAbort.signal.aborted && !appSignal.aborted)
             return { state: "unchecked" } as const;
           this.#ctx?.log.info("local_server.inspected", {
             ms: Date.now() - started,
-            eligible: check.state === "checked" && check.eligible,
-            ...(check.state === "checked" && check.blockedNow
-              ? {
-                  blocked_now: true,
-                  ...(check.freeMemory
-                    ? { free_memory: check.freeMemory }
-                    : {}),
-                }
-              : {}),
             ...(check.state === "checked" && check.recommendation
               ? { recommendation: check.recommendation }
               : {}),
-            ...(reasonLog.length ? { reasons: reasonLog } : {}),
           });
           return check;
         },
@@ -1313,8 +1261,7 @@ export class LocalServerModule implements Module {
       });
   }
 
-  // Checks again, for example after the person closed other programs to free
-  // the memory the local model needs.
+  // Checks again, for the folder the installation now goes into.
   recheck(): void {
     if (this.#running || (this.#phase !== "idle" && this.#phase !== "failed"))
       return;
@@ -1462,11 +1409,7 @@ export class LocalServerModule implements Module {
     targetHome: string,
     signal: AbortSignal,
     onDownload: (download: Transfer) => void,
-  ): Promise<{
-    check: LocalModelsCheck;
-    // The tool's codes with its words, for the log only.
-    reasonLog: string[];
-  }> {
+  ): Promise<SetupInspection> {
     const inspectEnv = await this.#inspectEnv();
     // The app's own Node runs the check, so it needs no download of its own;
     // installing still uses the pinned Node runtime.
@@ -1527,101 +1470,16 @@ export class LocalServerModule implements Module {
     });
     // A failed check prints null; its cause is in the logged stderr.
     const report = JSON.parse(output) as {
+      choices?: unknown;
       recommendation?: unknown;
       runtimes?: unknown;
-      localModels?: {
-        eligible?: unknown;
-        state?: unknown;
-        memory?: Record<string, unknown>;
-        reasons?: unknown;
-        estimate?: {
-          model?: unknown;
-          downloadBytes?: unknown;
-          diskBytes?: unknown;
-          memoryBytes?: unknown;
-        };
-      };
-      hardware?: {
-        totalMemoryBytes?: unknown;
-        diskFreeBytes?: unknown;
-        gpus?: { name?: unknown }[];
-      };
     } | null;
-    const hardware = report?.hardware;
-    if (
-      typeof report?.localModels?.eligible !== "boolean" ||
-      typeof hardware?.totalMemoryBytes !== "number"
-    )
+    if (!Array.isArray(report?.choices))
       throw new Error("The installer could not check this computer");
-    const gpu = hardware.gpus?.[0]?.name;
-    const estimate = report.localModels.estimate;
-    const bytes = (value: unknown) =>
-      typeof value === "number" && value >= 0 ? value : null;
-    const name =
-      typeof estimate?.model === "string" && estimate.model
-        ? estimate.model
-        : undefined;
-    // A blocked-now report holds local models even when no plan could be built
-    // yet (for example gateway-port-in-use or harness-unavailable).
-    const blockedNow = report.localModels.state === "blocked-now";
-    const eligible = report.localModels.eligible && !!name && !blockedNow;
-    const memory = report.localModels.memory;
-    const freeMemory: SetupMemory | undefined =
-      blockedNow &&
-      bytes(memory?.ramAvailableBytes) !== null &&
-      bytes(memory?.ramRequiredBytes) !== null
-        ? {
-            ramAvailableBytes: memory!.ramAvailableBytes as number,
-            ramRequiredBytes: memory!.ramRequiredBytes as number,
-            ...(bytes(memory?.vramFreeBytes) !== null &&
-            bytes(memory?.vramRequiredBytes) !== null
-              ? {
-                  vramFreeBytes: memory!.vramFreeBytes as number,
-                  vramRequiredBytes: memory!.vramRequiredBytes as number,
-                }
-              : {}),
-          }
-        : undefined;
-    const listed = Array.isArray(report.localModels.reasons)
-      ? (report.localModels.reasons as Record<string, unknown>[]).filter(
-          (reason) => typeof reason?.code === "string",
-        )
-      : [];
-    // The page words each reason by its code and counts, never the tool's.
-    const version = (value: unknown) =>
-      typeof value === "string" && /^\d+(?:\.\d+){0,2}$/.test(value)
-        ? value
-        : null;
-    const reasons = listed.map((reason): SetupReason => {
-      const counted = (key: "gpuIndex" | "freeBytes" | "requiredBytes") =>
-        bytes(reason[key]) !== null ? { [key]: reason[key] as number } : {};
-      const versioned = (
-        key: "detectedCudaVersion" | "requiredCudaVersion" | "driverVersion",
-      ) => {
-        const value = version(reason[key]);
-        return value !== null ? { [key]: value } : {};
-      };
-      return {
-        code: reason.code as string,
-        ...counted("gpuIndex"),
-        ...counted("freeBytes"),
-        ...counted("requiredBytes"),
-        ...versioned("detectedCudaVersion"),
-        ...versioned("requiredCudaVersion"),
-        ...versioned("driverVersion"),
-      };
-    });
-    const reasonLog = listed.map(({ code, message }) =>
-      typeof message === "string" && message
-        ? `${code}: ${message}`
-        : `${code}`,
-    );
     const pick = report.recommendation;
-    // The local model is recommended only with a model the page can show.
     const recommendation =
       typeof pick === "string" &&
-      (setupChoices as readonly string[]).includes(pick) &&
-      (pick !== "local-models" || eligible)
+      (setupChoices as readonly string[]).includes(pick)
         ? (pick as SetupChoice)
         : undefined;
     const validRuntimes = new Set<SetupDetectedRuntime["runtime"]>([
@@ -1656,35 +1514,11 @@ export class LocalServerModule implements Module {
           ];
         })
       : [];
-    const check: LocalModelsCheck = {
+    return {
       state: "checked",
-      eligible,
-      memoryBytes: hardware.totalMemoryBytes,
-      diskFreeBytes:
-        typeof hardware.diskFreeBytes === "number"
-          ? hardware.diskFreeBytes
-          : null,
-      ...(typeof gpu === "string" ? { gpu } : {}),
-      ...(blockedNow ? { blockedNow } : {}),
-      ...(freeMemory ? { freeMemory } : {}),
-      ...((eligible || blockedNow) && name
-        ? {
-            model: {
-              name,
-              downloadBytes: bytes(estimate?.downloadBytes),
-              diskBytes: bytes(estimate?.diskBytes),
-              memoryBytes: bytes(estimate?.memoryBytes),
-              ...(isInkling2MiniModelId(name)
-                ? { featuredInkling: true as const }
-                : {}),
-            },
-          }
-        : {}),
-      ...(reasons.length ? { reasons } : {}),
       ...(recommendation ? { recommendation } : {}),
       ...(runtimes.length ? { runtimes } : {}),
     };
-    return { check, reasonLog };
   }
 
   // Logs how long one part of setup took, so a slow setup says which part.
@@ -1860,7 +1694,7 @@ export class LocalServerModule implements Module {
   }
 
   // Fire-and-forget pre-fetch of the pinned Bifrost archive through the
-  // installer helper so local-model and BYOK installs reuse the locked cache.
+  // installer helper so BYOK installs reuse the locked cache.
   #startBifrostPrefetch(home: string): void {
     if (this.#abort.signal.aborted || !this.status().available) return;
     const resolvedHome = path.resolve(home);
@@ -2121,11 +1955,7 @@ export class LocalServerModule implements Module {
       this.#cancelPrestage("location_changed");
     if (this.#bifrostPrefetch && this.#bifrostPrefetch.home !== resolvedHome)
       this.#cancelBifrostPrefetch("location_changed");
-    else if (
-      plan.runtime !== "local" &&
-      !plan.byok &&
-      plan.runtime !== "recommended"
-    )
+    else if (!plan.byok && plan.runtime !== "recommended")
       this.#cancelBifrostPrefetch("subscription_runtime");
     this.#attempt += 1;
     this.#acquireBusy();
@@ -2154,18 +1984,8 @@ export class LocalServerModule implements Module {
       signal.throwIfAborted();
       const platform = this.#options.platform ?? process.platform;
       // Check the target install location (default or custom) for write access
-      // and free space, including any planned local model's disk budget.
-      const model =
-        this.#check.state === "checked" &&
-        (plan.runtime === "local" ||
-          (plan.runtime === "recommended" &&
-            this.#check.recommendation === "local-models"))
-          ? this.#check.model
-          : undefined;
-      const error = await checkLocation(
-        home,
-        this.#freeBytes() + (model?.diskBytes ?? 0),
-      );
+      // and the free space the services need.
+      const error = await checkLocation(home, this.#freeBytes());
       if (error) throw new Error(`${home}: ${error}`);
       // On Windows, pre-check both the install home and the Computer daemon
       // directory (<userData>/computer) before unpacking so private-path
@@ -2241,8 +2061,8 @@ export class LocalServerModule implements Module {
           ),
         );
       };
-      // Reuse a fresh non-local recommendation from the setup window check
-      // instead of running a duplicate setup inspection.
+      // Reuse a fresh recommendation from the setup window check instead of
+      // running a duplicate setup inspection.
       const inspectedRuntime =
         plan.runtime === "recommended" &&
         !plan.byok &&
@@ -2251,8 +2071,7 @@ export class LocalServerModule implements Module {
         this.#check.state === "checked" &&
         this.#checkedAt !== undefined &&
         Date.now() - this.#checkedAt < 60_000 &&
-        this.#check.recommendation &&
-        this.#check.recommendation !== "local-models"
+        this.#check.recommendation
           ? this.#check.recommendation
           : undefined;
       const effectivePlan: LocalServerPlan = inspectedRuntime
@@ -2814,7 +2633,6 @@ export class LocalServerModule implements Module {
     this.#message = message;
     this.#refusal = phase === "failed" ? refusal : undefined;
     this.#failure = phase === "failed" ? failure : undefined;
-    if (phase !== "ready") this.#localModelsDegraded = undefined;
     this.#ctx?.bus.emit("local-server.changed");
   }
 
@@ -4653,21 +4471,7 @@ export class LocalServerModule implements Module {
         ...resumeTimings,
       });
     if (outcome.code !== 0) {
-      const { code, causeCode, reasons } = outcome.details ?? {};
-      const action =
-        code === "LOCAL_MODELS_RECOVERY_REQUIRED" &&
-        typeof causeCode === "string" &&
-        REPLAN_ONLY_CAUSES.has(causeCode)
-          ? RESUME_REPLAN_ACTION
-          : typeof code === "string" && Object.hasOwn(RESUME_ACTIONS, code)
-            ? RESUME_ACTIONS[code]
-            : undefined;
-      const notReady = localModelNotReadyMessage(reasons);
-      throw new Error(
-        [notReady, outcome.message || "The installation stopped", action]
-          .filter(Boolean)
-          .join(" "),
-      );
+      throw new Error(outcome.message || "The installation stopped");
     }
     // The services run without the BYOK gateway; the Computer mounts it
     // again before the next Run on it, so this only leaves a trace.
@@ -4685,57 +4489,7 @@ export class LocalServerModule implements Module {
         message:
           typeof byokGateway.message === "string" ? byokGateway.message : "",
       });
-    // The services run without local models; the person can still reach the
-    // workspace and the Models page to manage local models or switch runtimes.
-    const localModelsDegraded = outcome.details?.localModelsDegraded as
-      | { code?: unknown; message?: unknown; reasons?: unknown }
-      | null
-      | undefined;
-    if (
-      localModelsDegraded &&
-      typeof localModelsDegraded === "object" &&
-      typeof localModelsDegraded.code === "string"
-    ) {
-      const degradedReasons = Array.isArray(localModelsDegraded.reasons)
-        ? localModelsDegraded.reasons.filter(
-            (item): item is string => typeof item === "string",
-          )
-        : [];
-      const degraded: LocalModelsDegradedStatus = {
-        code: localModelsDegraded.code,
-        message:
-          typeof localModelsDegraded.message === "string"
-            ? localModelsDegraded.message
-            : "",
-        ...(degradedReasons.length ? { reasons: degradedReasons } : {}),
-      };
-      this.#localModelsDegraded = degraded;
-      this.#ctx?.log.warn("local_server.local_models_unavailable", {
-        ...degraded,
-      });
-    } else {
-      this.#localModelsDegraded = undefined;
-    }
-    const restoredLocalModels = Array.isArray(
-      outcome.details?.restoredLocalModels,
-    )
-      ? outcome.details.restoredLocalModels.filter(
-          (item): item is string => typeof item === "string" && item.length > 0,
-        )
-      : [];
-    const localModelsRestored =
-      outcome.details?.localModelsRestored === true ||
-      restoredLocalModels.length > 0;
-    const adoptedRuntime = this.#adoptRuntime(outcome.runtime);
-    if (localModelsRestored) {
-      this.#ctx?.log.info("local_server.local_models_restored", {
-        ...(restoredLocalModels.length ? { models: restoredLocalModels } : {}),
-      });
-      // When services were already running, the Computer Daemon may have
-      // probed `library status` while quit-unloaded models were still idle.
-      // Signal a restart/refresh when `#adoptRuntime` did not already do so.
-      if (!adoptedRuntime) this.#ctx?.bus.emit("computer.runtime");
-    }
+    this.#adoptRuntime(outcome.runtime);
     const { source, origin } = outcome.details ?? {};
     return {
       ...(typeof source === "string" ? { source } : {}),
@@ -4932,16 +4686,8 @@ interface ResumeOutcome {
     source?: unknown;
     origin?: unknown;
     code?: unknown;
-    causeCode?: unknown;
-    reasons?: unknown;
     // Why a saved BYOK source's gateway did not come back: `{ code, message }`.
     byokGateway?: unknown;
-    // Why local models did not come back on resume: `{ code, message, reasons? }`.
-    localModelsDegraded?: unknown;
-    // Set when resume revived the local stack or reloaded library models.
-    localModelsRestored?: unknown;
-    // Library model IDs reloaded during resume.
-    restoredLocalModels?: unknown;
   };
   runtime?: InstanceRuntime;
   // Resume stderr is not piped (detached services could hold it open), so
@@ -4954,7 +4700,6 @@ interface ResumeOutcome {
 interface RuntimeLookupTimingFields {
   config_ms: number;
   runtime_ms: number;
-  local_models_ms: number;
   tool_ms: number;
   total_ms: number;
 }
@@ -4963,7 +4708,6 @@ interface ResumeTimingFields {
   path: "warm" | "cold";
   probe_ms: number;
   total_ms: number;
-  restore_local_models_ms?: number;
   restore_byok_gateway_ms?: number;
   cold_start_ms?: number;
 }
@@ -4983,7 +4727,6 @@ function resumeTimingFields(value: unknown): ResumeTimingFields | undefined {
     path: resumePath,
     probeMs,
     totalMs,
-    restoreLocalModelsMs,
     restoreByokGatewayMs,
     coldStartMs,
   } = value as Record<string, unknown>;
@@ -4991,16 +4734,12 @@ function resumeTimingFields(value: unknown): ResumeTimingFields | undefined {
   const probe = nonNegativeFinite(probeMs);
   const total = nonNegativeFinite(totalMs);
   if (probe === undefined || total === undefined) return undefined;
-  const restoreLocalModels = nonNegativeFinite(restoreLocalModelsMs);
   const restoreByokGateway = nonNegativeFinite(restoreByokGatewayMs);
   const coldStart = nonNegativeFinite(coldStartMs);
   return {
     path: resumePath,
     probe_ms: probe,
     total_ms: total,
-    ...(restoreLocalModels !== undefined
-      ? { restore_local_models_ms: restoreLocalModels }
-      : {}),
     ...(restoreByokGateway !== undefined
       ? { restore_byok_gateway_ms: restoreByokGateway }
       : {}),
@@ -5009,22 +4748,19 @@ function resumeTimingFields(value: unknown): ResumeTimingFields | undefined {
 }
 
 // The installer's runtime lookup timings, or undefined unless every stage is
-// a finite number; an older or newer installer must never fail the caller.
+// a finite number; an older or newer installer must never fail the caller,
+// and stages this version does not log are ignored.
 function runtimeLookupTimingFields(
   value: unknown,
 ): RuntimeLookupTimingFields | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { config, runtime, localModels, tool, total } = value as Record<
-    string,
-    unknown
-  >;
-  const stages = [config, runtime, localModels, tool, total];
+  const { config, runtime, tool, total } = value as Record<string, unknown>;
+  const stages = [config, runtime, tool, total];
   if (!stages.every((ms) => typeof ms === "number" && Number.isFinite(ms)))
     return undefined;
   return {
     config_ms: config as number,
     runtime_ms: runtime as number,
-    local_models_ms: localModels as number,
     tool_ms: tool as number,
     total_ms: total as number,
   };
@@ -5275,10 +5011,6 @@ interface Job {
   readonly message?: string;
   readonly origin?: string;
   readonly errorCode?: string;
-  readonly errorCauseCode?: string;
-  readonly errorReasons?: readonly string[];
-  // The deployment the installer asks to approve before a local model.
-  readonly localModelsPlan?: { readonly planId: string };
   readonly stages: readonly {
     readonly id: string;
     readonly state: string;
@@ -5400,105 +5132,12 @@ const signInRequired = (job: Job): boolean =>
     (stage) => stage.id === "runtime" && stage.state === "waiting_user",
   );
 
-// Why a local model could not be deployed after all.
-const LOCAL_MODEL_FAILURES = new Set([
-  "LOCAL_MODELS_APPROVAL_REQUIRED",
-  "LOCAL_MODELS_UNAVAILABLE",
-  "LOCAL_MODELS_RECOVERY_REQUIRED",
-  "GPU_SHARING_REVOCATION_FAILED",
-]);
-
-// What works from the start-failure page when the local model stops a
-// restart: a restart applies the approved plan again, but only setup can
-// approve a new one or switch the runtime.
-const RESUME_REPLAN_ACTION =
-  "Set Up Again to review a new plan or choose another AI runtime.";
-const RESUME_ACTIONS: Record<string, string> = {
-  LOCAL_MODELS_RECOVERY_REQUIRED:
-    "Try Again to apply the approved local model plan again, or Set Up Again to review a new plan or choose another AI runtime.",
-  LOCAL_MODELS_APPROVAL_REQUIRED:
-    "Set Up Again to review the local model plan or choose another AI runtime.",
-};
-// Upstream stack guard codes where re-applying the same saved plan without
-// replanning cannot succeed (for example after a localmodels kit or catalog
-// update, or when the saved plan no longer fits).
-const REPLAN_ONLY_CAUSES = new Set([
-  "STACK_REPLAN_FAILED",
-  "STACK_PLAN_CHANGED",
-  "STACK_APPROVAL_MISMATCH",
-  "STACK_PLAN_INVALID",
-]);
-// Upstream apply failures where re-applying the same approved plan resumes
-// interrupted downloads or component setup without replanning over the network.
-const RETRY_APPLY_CAUSES = new Set([
-  "STACK_COMPONENT_FAILED",
-  "STACK_APPLY_INTERRUPTED",
-]);
-
-// Formats a failed installer job into user-facing guidance based on its
-// structured error code, cause code, and reason codes so Hub/disk/GPU
-// failures, interrupted downloads, and repairable setup/verification errors
-// report accurate guidance without blaming memory or hardware incompatibility.
-export function formatInstallJobFailure(
-  job: Pick<Job, "errorCode" | "errorCauseCode" | "errorReasons" | "message">,
-): string {
+// A failed installer job's message, in the punctuation the setup page shows.
+export function formatInstallJobFailure(job: Pick<Job, "message">): string {
   const detail = job.message
     ? normalizeFailurePunctuation(job.message)
     : undefined;
-  const suffix = detail ? ` (${detail})` : "";
-  if (job.errorCode === "LOCAL_MODELS_UNAVAILABLE") {
-    switch (job.errorCauseCode) {
-      case "HUB_UNREACHABLE":
-        return `Couldn't reach the model download service to prepare the local model. Check your internet connection or proxy settings and try again, or choose another AI runtime.${suffix}`;
-      case "DISK_INSUFFICIENT":
-        return `This computer doesn't have enough free disk space for the local model. Free up disk space, or choose another AI runtime, and try again.${suffix}`;
-      case "GPU_CONFLICT":
-      case "STACK_PLAN_FAILED":
-        return `This computer can't run the local model right now. Choose another AI runtime and try again.${suffix}`;
-      default:
-        // MEMORY_INSUFFICIENT, or an older localmodels kit that emits no
-        // structured stack-plan error code.
-        return `This computer can't run the local model right now. Close other programs to free memory, or choose another AI runtime, and try again.${suffix}`;
-    }
-  }
-  const notReady = localModelNotReadyMessage(job.errorReasons);
-  if (job.errorCode === "LOCAL_MODELS_RECOVERY_REQUIRED") {
-    if (
-      !notReady &&
-      job.errorCauseCode &&
-      RETRY_APPLY_CAUSES.has(job.errorCauseCode)
-    )
-      return `Local model download or setup was interrupted. Check your internet connection and try again, or choose another AI runtime.${suffix}`;
-    return `${notReady ? `${notReady} ` : ""}Local model setup couldn't finish or verify this computer's local model state and Pi configuration. Check folder permissions or repair the existing installation and try again, or choose another AI runtime.${!notReady ? suffix : ""}`;
-  }
-  if (LOCAL_MODEL_FAILURES.has(job.errorCode ?? "")) {
-    return `${notReady ? `${notReady} ` : ""}This computer can't run the local model right now. Choose another AI runtime and try again.${!notReady ? suffix : ""}`;
-  }
   return detail || "The installation stopped";
-}
-
-// Why the local model stack was not ready, by the reason code localmodels'
-// setup binding gives.
-const LOCAL_MODEL_NOT_READY: Record<string, string> = {
-  "pi-extensions-unavailable":
-    "The local model's Pi can't load extensions, which every Linger run needs.",
-  "deployment-unavailable": "The local model service isn't running.",
-  "acceptance-unavailable": "The local model stack hasn't passed its checks.",
-  "gateway-ownership": "The local model gateway isn't running.",
-  "gateway-unavailable": "The local model gateway isn't running.",
-  "pi-model-unavailable": "Pi can't reach the local model.",
-  "pi-config-changed": "Pi's settings changed while they were checked.",
-  "plan-invalid": "The approved local model plan can't be read.",
-  "binding-unavailable": "The local model stack couldn't be checked.",
-};
-
-function localModelNotReadyMessage(reasons: unknown): string | undefined {
-  if (!Array.isArray(reasons)) return undefined;
-  const code = reasons.find(
-    (item): item is string =>
-      typeof item === "string" && Object.hasOwn(LOCAL_MODEL_NOT_READY, item),
-  );
-  return code ? LOCAL_MODEL_NOT_READY[code] : undefined;
 }
 
 export interface Reconnect {
@@ -5638,8 +5277,8 @@ export class InstallerApi {
       !fresh &&
       latest &&
       // A job for another choice is the person's earlier answer: after a quit
-      // part way through the local model download, choosing a subscription
-      // must not follow that download. The installer replaces it.
+      // part way through installing one runtime, choosing another must not
+      // follow that job. The installer replaces it.
       runsPlan(latest, plan) &&
       (["queued", "running"].includes(latest.state) ||
         // A finished one only while its instance is still there; its data
@@ -5662,29 +5301,20 @@ export class InstallerApi {
         );
       const setupChoice = plan.byok
         ? plan.byok.runtime
-        : plan.runtime === "local"
-          ? "local-models"
-          : plan.runtime === "recommended"
-            ? await this.#json<{ recommendation?: string }>("/api/setup").then(
-                recommended,
-                // Inspection probes GPUs and model tools; when it cannot run,
-                // Codex is the runtime that needs nothing on this computer.
-                () => "codex",
-              )
-            : plan.runtime;
+        : plan.runtime === "recommended"
+          ? await this.#json<{ recommendation?: string }>("/api/setup").then(
+              recommended,
+              // Inspection probes runtimes and tools; when it cannot run,
+              // Codex is the runtime that needs nothing on this computer.
+              () => "codex",
+            )
+          : plan.runtime;
       job = await this.#json<Job>("/api/jobs", {
         instance: LOCAL_INSTANCE,
         ...(setupChoice ? { setupChoice } : {}),
         ...(plan.byok ? { byok: plan.byok } : {}),
       });
     }
-    // The person chose the local model after seeing what it needs, so its
-    // deployment plan is approved here; once, against a plan that keeps
-    // changing. An interrupted deployment resumes the approved plan once before
-    // giving up; a stale or incompatible saved plan replans once.
-    let approved: string | undefined;
-    let retriedApply = false;
-    let replanned = false;
     let originLookupStarted = false;
     let notifiedOrigin = false;
     const notifyOrigin = (origin: string): void => {
@@ -5764,49 +5394,6 @@ export class InstallerApi {
               if (origin && !signal.aborted) notifyOrigin(origin);
             })
             .catch(() => undefined);
-        }
-      }
-      const planId = job.localModelsPlan?.planId;
-      if (
-        job.state === "waiting_user" &&
-        job.errorCode === "LOCAL_MODELS_APPROVAL_REQUIRED" &&
-        plan.runtime === "local" &&
-        planId &&
-        planId !== approved
-      ) {
-        approved = planId;
-        onStep("services", 0, "Deploying the local model");
-        job = await this.#json<Job>(
-          `/api/jobs/${encodeURIComponent(job.id)}/retry`,
-          { localModelsApproval: planId },
-        );
-        continue;
-      }
-      if (
-        job.state === "waiting_user" &&
-        job.errorCode === "LOCAL_MODELS_RECOVERY_REQUIRED" &&
-        plan.runtime === "local" &&
-        !job.errorReasons?.includes("binding-unavailable")
-      ) {
-        const retryableApply =
-          !!job.errorCauseCode && RETRY_APPLY_CAUSES.has(job.errorCauseCode);
-        if (approved && !retriedApply && retryableApply) {
-          retriedApply = true;
-          onStep("services", 0, "Deploying the local model");
-          job = await this.#json<Job>(
-            `/api/jobs/${encodeURIComponent(job.id)}/retry`,
-            { localModelsApproval: approved },
-          );
-          continue;
-        }
-        if (!replanned && !(retriedApply && retryableApply)) {
-          replanned = true;
-          onStep("services", 0, "Deploying the local model");
-          job = await this.#json<Job>(
-            `/api/jobs/${encodeURIComponent(job.id)}/retry`,
-            { localModelsReplan: true },
-          );
-          continue;
         }
       }
       if (!["queued", "running"].includes(job.state))
@@ -6001,7 +5588,6 @@ interface RuntimeLogin {
   readonly message?: string;
 }
 
-// The runtime an installation's setup choice runs; local models run on pi.
 const isByokProtocol = (value: unknown): value is SetupByokProtocol =>
   value === "openai-chat" ||
   value === "openai-responses" ||
@@ -6026,6 +5612,8 @@ const startRefusal = (output: string): WindowsPrivateRefusal | undefined => {
 const byokFailure = (out: Record<string, unknown>, fallback: string): string =>
   typeof out.message === "string" && out.message ? out.message : fallback;
 
+// The runtime an installation's setup choice runs. A home installed with
+// local models names "local-models", which ran on pi.
 const setupRuntime = (choice: string | undefined): LocalRuntime | undefined =>
   choice === "local-models"
     ? "pi"
@@ -6033,21 +5621,27 @@ const setupRuntime = (choice: string | undefined): LocalRuntime | undefined =>
       ? choice
       : undefined;
 
-// The installer's own pick; local models stand for the pi runtime.
-const recommended = (report: { recommendation?: string }) =>
+// The installer's own pick. An older installer still running may name
+// "local-models", which ran on pi; anything else this version does not offer
+// falls back to Codex, the runtime that needs nothing on this computer.
+const recommended = (report: { recommendation?: string }): SetupChoice =>
   report.recommendation === "local-models"
     ? "pi"
-    : (report.recommendation ?? "codex");
+    : (setupChoices as readonly (string | undefined)[]).includes(
+          report.recommendation,
+        )
+      ? (report.recommendation as SetupChoice)
+      : "codex";
 
 // Whether the job installs what the plan asks for. The installer picks for
-// "recommended", which never deploys the local model (see `recommended`).
+// "recommended", so any runtime it offers is followed; a job an older
+// installer still runs for a choice this version does not offer is not.
 // A job that names no choice used the saved one and is followed as before.
 const runsPlan = (job: Job, plan: LocalServerPlan): boolean =>
   !job.setupChoice ||
   (plan.runtime === "recommended"
-    ? job.setupChoice !== "local-models"
-    : job.setupChoice ===
-      (plan.runtime === "local" ? "local-models" : plan.runtime));
+    ? (setupChoices as readonly string[]).includes(job.setupChoice)
+    : job.setupChoice === plan.runtime);
 
 export interface SetCookie {
   readonly name: string;

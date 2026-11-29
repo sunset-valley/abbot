@@ -1,7 +1,8 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Guided Linger and local model installer for Windows 10/11 (x64).
+Guided installer that finds or starts a Linger server and installs and
+connects this computer's Linger Computer on Windows 10/11 (x64).
 #>
 
 Set-StrictMode -Version Latest
@@ -166,13 +167,6 @@ $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Pare
 $script:PowerShellExe = (Get-Process -Id $PID).Path
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:TempDirsToClean = New-Object System.Collections.Generic.List[string]
-# >>> stack release pin
-$script:StackPinNpmVersion = '0.1.0-dev.65'
-$script:StackPinSha256 = 'bd1d62bd4e21e441d77f8cf5d5ddf634a2f8c5b4625e1e8017c407083867548e'
-# <<< stack release pin
-$script:StackScriptPath = ''
-$script:KitHome = ''
-$script:KitHomeResolved = $false
 
 function Detect-RepoLayout {
     $leaf = Split-Path -Leaf $script:ScriptDir
@@ -181,8 +175,7 @@ function Detect-RepoLayout {
     if ($leaf -eq 'install' -and $parentLeaf -eq 'scripts') {
         $candidate = Split-Path -Parent $parentDir
         $hasCompose = Test-Path -LiteralPath (Join-Path $candidate 'docker-compose.yml')
-        $hasStack = Test-Path -LiteralPath (Join-Path $candidate 'scripts\installs\stack.ps1')
-        if ($hasCompose -or $hasStack) {
+        if ($hasCompose) {
             $script:InRepo = $true
             $script:RepoRoot = $candidate
             $script:HasCompose = $hasCompose
@@ -329,24 +322,19 @@ function Show-Usage {
     $lines = @(
         "Usage: $cmd [OPTIONS]"
         ""
-        "Guided setup for Linger and a local model runtime on Windows."
+        "Guided setup that finds or starts a Linger server and installs and"
+        "connects this computer's Linger Computer on Windows."
         ""
         "Options:"
         "  --web-url <url>     Linger server URL (default: http://localhost:3000)"
-        "  --update            Replan and update an already configured local model setup"
-        "  --connect           Connect this computer to Linger without changing models"
-        "  --up                Start already configured local models"
-        "  --status            Show local model and computer connection status"
-        "  --remove            Stop and remove local model services (keeps downloads)"
-        "  --purge             With --remove, also delete downloaded model files"
+        "  --connect           Install and connect this computer to Linger only"
+        "  --status            Show the computer connection status"
         "  -y, --yes           Accept confirmation prompts automatically"
         "  -h, --help          Show this help message and exit"
         ""
-        "Day-2 examples:"
+        "Examples:"
         "  $cmd --status"
-        "  $cmd --up"
         "  $cmd --connect --web-url http://localhost:3000"
-        "  $cmd --remove --purge"
     )
     Write-OutLine ($lines -join "`n")
 }
@@ -423,48 +411,6 @@ function Test-IsElevated {
     }
 }
 
-function Format-Size([double]$Bytes) {
-    if ($Bytes -ge 1GB) {
-        return ('{0:F1} GiB' -f ($Bytes / 1GB))
-    }
-    if ($Bytes -ge 1MB) {
-        return ('{0:F1} MiB' -f ($Bytes / 1MB))
-    }
-    return ('{0:F0} B' -f $Bytes)
-}
-
-function Format-ContextWindow([long]$Window) {
-    if ($Window -le 0) { return 'auto' }
-    if ($Window -ge 1024) {
-        return ('{0}K' -f [int][Math]::Floor($Window / 1024))
-    }
-    return "$Window"
-}
-
-function Format-SanitizedLine([string]$Line) {
-    if ($null -eq $Line) { return '' }
-    $cmd = $script:DisplayCmd
-    $out = $Line
-    $out = [regex]::Replace($out, '(?i)^stack\.ps1:\s*using npm mirror.*$', '  Preparing local model runtime package...')
-    $out = [regex]::Replace($out, '(?i)^stack\.ps1:\s*downloading localmodels.*$', '  Downloading local model runtime package...')
-    $out = [regex]::Replace($out, '(?i)python(?:3)?\s+-m\s+localmodels\s+stack\s+up', "$cmd --up")
-    $out = [regex]::Replace($out, '(?i)stack\s+remove\s+--purge', "$cmd --remove --purge")
-    $out = [regex]::Replace($out, '(?i)stack\s+remove', "$cmd --remove")
-    $out = [regex]::Replace($out, '(?i)stack\s+up', "$cmd --up")
-    $out = [regex]::Replace($out, '(?i)stack\s+plan\s+--update', "$cmd --update")
-    $out = [regex]::Replace($out, '(?i)rerun\s+stack\s+plan', "rerun $cmd")
-    $out = [regex]::Replace($out, '(?i),?\s*or\s+plan\s+another\s+--llm-port\b[^.\n]*', '')
-    $out = [regex]::Replace($out, '(?i),?\s*or\s+stop\s+one\s+with\s+''stack\s+service[^'']*''', '')
-    $out = [regex]::Replace($out, '(?i)\bstack\.(?:ps1|sh)\s+settings\b', 'installer settings')
-    $out = [regex]::Replace($out, '(?i)\bstack\s+settings\b', 'installer settings')
-    $out = [regex]::Replace($out, '(?i)\bstack\.(?:ps1|sh)\b', 'install.ps1')
-    $out = [regex]::Replace($out, '(?m)^stack:\s*', 'install.ps1: ')
-    $out = [regex]::Replace($out, '\bPI_CODING_AGENT_DIR\b', 'agent runtime configuration')
-    $out = [regex]::Replace($out, '\bgateway-home\b', 'local model agent')
-    $out = [regex]::Replace($out, '(?i)\blocalmodels\b', 'local model runtime')
-    return $out
-}
-
 function Set-PrivateWindowsDirectoryAcl([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) {
         $null = New-Item -ItemType Directory -Path $Path -Force
@@ -500,340 +446,6 @@ function Set-PrivateWindowsDirectoryAcl([string]$Path) {
     }
 }
 
-function Test-SafeAncestors([string]$Path) {
-    try {
-        $current = [IO.Path]::GetFullPath($Path).TrimEnd('\')
-        $root = [IO.Path]::GetPathRoot($current).TrimEnd('\')
-        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
-        $userSidVal = $id.User.Value
-        $allowedParentOwners = @($userSidVal, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
-        $allowedParentAces = @($userSidVal, 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-0', 'S-1-3-4', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
-        $unsafeRights = [Security.AccessControl.FileSystemRights]'Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
-
-        $probe = Split-Path -Parent $current
-        while ($probe -and $probe.TrimEnd('\') -ne $root) {
-            $pTrim = $probe.TrimEnd('\')
-            if (Test-Path -LiteralPath $pTrim) {
-                if (([IO.File]::GetAttributes($pTrim) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
-                $parentAcl = Get-Acl -LiteralPath $pTrim
-                $pOwner = $parentAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-                if ($allowedParentOwners -notcontains $pOwner) { return $false }
-                foreach ($rule in $parentAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-                    if (($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
-                    if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and
-                        ($allowedParentAces -notcontains $rule.IdentityReference.Value) -and
-                        (($rule.FileSystemRights -band $unsafeRights) -ne 0)) {
-                        return $false
-                    }
-                }
-            }
-            $probe = Split-Path -Parent $pTrim
-        }
-        return $true
-    } catch {
-        return $false
-    }
-}
-
-function Test-PrivateWindowsDirectory([string]$Path) {
-    try {
-        if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
-        $current = [IO.Path]::GetFullPath($Path).TrimEnd('\')
-        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
-        $userSidVal = $id.User.Value
-
-        if (([IO.File]::GetAttributes($current) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
-        $leafSec = Get-Acl -LiteralPath $current
-        if (-not $leafSec.AreAccessRulesProtected) { return $false }
-        $leafOwner = $leafSec.GetOwner([Security.Principal.SecurityIdentifier]).Value
-        if ($leafOwner -ne $userSidVal -and $leafOwner -ne 'S-1-5-18') { return $false }
-        foreach ($rule in $leafSec.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-            if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
-            $sid = $rule.IdentityReference.Value
-            if ($sid -ne $userSidVal -and $sid -ne 'S-1-5-18') {
-                return $false
-            }
-        }
-        return (Test-SafeAncestors $current)
-    } catch {
-        return $false
-    }
-}
-
-function Read-TarAsciiField([byte[]]$Buffer, [int]$Start, [int]$MaxLen) {
-    $end = $Start
-    $limit = [Math]::Min($Buffer.Length, ($Start + $MaxLen))
-    while ($end -lt $limit -and $Buffer[$end] -ne 0) {
-        $end++
-    }
-    if ($end -eq $Start) { return '' }
-    return [Text.Encoding]::ASCII.GetString($Buffer, $Start, ($end - $Start))
-}
-
-function Extract-TarGzEntryBytes([string]$TgzPath, [string]$EntryPath) {
-    $maxBytes = 16777216
-    if ((Get-Item -LiteralPath $TgzPath).Length -gt $maxBytes) {
-        return @{ ArchiveValid = $false; Found = $false; Bytes = $null }
-    }
-    $tarBytes = $null
-    try {
-        $fs = [IO.File]::OpenRead($TgzPath)
-        try {
-            $gz = New-Object IO.Compression.GZipStream($fs, [IO.Compression.CompressionMode]::Decompress)
-            try {
-                $ms = New-Object IO.MemoryStream
-                try {
-                    $buf = New-Object byte[] 65536
-                    $total = 0
-                    while ($true) {
-                        $read = $gz.Read($buf, 0, $buf.Length)
-                        if ($read -le 0) { break }
-                        $total += $read
-                        if ($total -gt $maxBytes) {
-                            return @{ ArchiveValid = $false; Found = $false; Bytes = $null }
-                        }
-                        $ms.Write($buf, 0, $read)
-                    }
-                    $tarBytes = $ms.ToArray()
-                } finally {
-                    $ms.Dispose()
-                }
-            } finally {
-                $gz.Dispose()
-            }
-        } finally {
-            $fs.Dispose()
-        }
-    } catch {
-        return @{ ArchiveValid = $false; Found = $false; Bytes = $null }
-    }
-
-    $offset = 0
-    while (($offset + 512) -le $tarBytes.Length) {
-        $allZero = $true
-        for ($i = 0; $i -lt 512; $i++) {
-            if ($tarBytes[$offset + $i] -ne 0) {
-                $allZero = $false
-                break
-            }
-        }
-        if ($allZero) { break }
-
-        $rawName = Read-TarAsciiField $tarBytes $offset 100
-        $magic = Read-TarAsciiField $tarBytes ($offset + 257) 5
-        $prefix = if ($magic -eq 'ustar') { Read-TarAsciiField $tarBytes ($offset + 345) 155 } else { '' }
-        $fullName = if ($prefix) { "$prefix/$rawName" } else { $rawName }
-        $normalized = ($fullName -replace '^\./', '').Replace('\', '/')
-        $sizeRaw = (Read-TarAsciiField $tarBytes ($offset + 124) 12).Trim()
-        $entrySize = 0
-        if ($sizeRaw) {
-            try {
-                $entrySize = [Convert]::ToInt32($sizeRaw, 8)
-            } catch {
-                return @{ ArchiveValid = $false; Found = $false; Bytes = $null }
-            }
-        }
-        $typeByte = $tarBytes[$offset + 156]
-        $dataStart = $offset + 512
-        if ($entrySize -lt 0 -or ($dataStart + $entrySize) -gt $tarBytes.Length) {
-            return @{ ArchiveValid = $false; Found = $false; Bytes = $null }
-        }
-        if (($typeByte -eq 0 -or $typeByte -eq 48) -and $normalized -eq $EntryPath) {
-            $entryBytes = New-Object byte[] $entrySize
-            if ($entrySize -gt 0) {
-                [Buffer]::BlockCopy($tarBytes, $dataStart, $entryBytes, 0, $entrySize)
-            }
-            return @{ ArchiveValid = $true; Found = $true; Bytes = $entryBytes }
-        }
-        $padded = [int]([Math]::Ceiling($entrySize / 512.0) * 512)
-        $offset = $dataStart + $padded
-    }
-    return @{ ArchiveValid = $true; Found = $false; Bytes = $null }
-}
-
-function Get-BytesSha256Hex([byte[]]$Bytes) {
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        $digest = $sha.ComputeHash($Bytes)
-        return ([BitConverter]::ToString($digest) -replace '-', '').ToLowerInvariant()
-    } finally {
-        $sha.Dispose()
-    }
-}
-
-function Download-PinnedStackScript([string]$DestinationPath, [string]$TempDir) {
-    if (-not $script:StackPinNpmVersion -or -not $script:StackPinSha256) {
-        Exit-Fail 'Local model runtime release pin is missing.'
-    }
-
-    $registries = @()
-    $override = $env:SIMPLEX_NPM_REGISTRY
-    if ($override) {
-        $trimmed = $override.TrimEnd('/')
-        if ($trimmed -notmatch '^https://[^/\s]+' -and $trimmed -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?(/.*)?$') {
-            Exit-Fail 'SIMPLEX_NPM_REGISTRY must use https or loopback http.'
-        }
-        $registries = @($trimmed)
-    } else {
-        $region = if ($env:SIMPLEX_REGION) { $env:SIMPLEX_REGION } else { 'auto' }
-        if ($region -notin @('auto', 'global', 'cn')) {
-            Exit-Fail 'SIMPLEX_REGION must be auto, global, or cn.'
-        }
-        if ($region -eq 'cn') {
-            $registries = @('https://registry.npmmirror.com', 'https://registry.npmjs.org')
-        } else {
-            $registries = @('https://registry.npmjs.org', 'https://registry.npmmirror.com')
-        }
-    }
-
-    $tgzPath = Join-Path $TempDir 'localmodels-launcher.tgz'
-    $lastError = 'download failed'
-    foreach ($base in $registries) {
-        $tarUrl = "$base/@simplexai/localmodels/-/localmodels-$($script:StackPinNpmVersion).tgz"
-        if (Test-Path -LiteralPath $tgzPath) {
-            Remove-Item -LiteralPath $tgzPath -Force -ErrorAction SilentlyContinue
-        }
-        try {
-            Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri $tarUrl -OutFile $tgzPath -TimeoutSec 60
-        } catch {
-            $lastError = $_.Exception.Message
-            continue
-        }
-
-        $extracted = Extract-TarGzEntryBytes $tgzPath 'package/stack.ps1'
-        if (-not $extracted.ArchiveValid) {
-            $lastError = 'downloaded archive is invalid'
-            continue
-        }
-        if (-not $extracted.Found) {
-            Exit-Fail 'Downloaded runtime bootstrap archive is missing stack.ps1.'
-        }
-        $actualSha = Get-BytesSha256Hex ([byte[]]$extracted.Bytes)
-        if ($actualSha -ne $script:StackPinSha256) {
-            if (Test-Path -LiteralPath $DestinationPath) {
-                Remove-Item -LiteralPath $DestinationPath -Force -ErrorAction SilentlyContinue
-            }
-            Exit-Fail 'Local model runtime bootstrap checksum mismatch.'
-        }
-        [IO.File]::WriteAllBytes($DestinationPath, [byte[]]$extracted.Bytes)
-        return
-    }
-    Exit-Fail "Could not download the local model runtime helper: $lastError"
-}
-
-function Resolve-StackScript {
-    if ($env:LINGER_STACK_SCRIPT) {
-        if (-not (Test-Path -LiteralPath $env:LINGER_STACK_SCRIPT -PathType Leaf)) {
-            Exit-Fail "Configured local model runtime script was not found: $($env:LINGER_STACK_SCRIPT)"
-        }
-        $script:StackScriptPath = $env:LINGER_STACK_SCRIPT
-        return
-    }
-    if ($script:InRepo -and $script:RepoRoot) {
-        $repoStack = Join-Path $script:RepoRoot 'scripts\installs\stack.ps1'
-        if (Test-Path -LiteralPath $repoStack -PathType Leaf) {
-            $script:StackScriptPath = $repoStack
-            return
-        }
-    }
-    $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("linger-stack-" + [Guid]::NewGuid().ToString('N'))
-    Set-PrivateWindowsDirectoryAcl $tempRoot
-    $script:TempDirsToClean.Add($tempRoot)
-    $dest = Join-Path $tempRoot 'stack.ps1'
-    if ($env:LINGER_STACK_URL) {
-        try {
-            Invoke-WebRequest -UseBasicParsing -Uri $env:LINGER_STACK_URL -OutFile $dest -TimeoutSec 30
-        } catch {
-            Exit-Fail "Could not download the local model runtime helper: $($_.Exception.Message)"
-        }
-    } else {
-        Download-PinnedStackScript $dest $tempRoot
-    }
-    $script:StackScriptPath = $dest
-}
-
-function Invoke-StackBootstrapProbe([string]$CandidateKitHome) {
-    $envOverrides = @{ 'LOCALMODELS_KIT_HOME' = $CandidateKitHome }
-    $cmdArgs = Join-CommandArgs @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:StackScriptPath, '--bootstrap-json')
-    return [LingerProcessRunner]::Run($script:PowerShellExe, $cmdArgs, '', (ConvertTo-EnvDict $envOverrides), $null)
-}
-
-function Ensure-KitHome {
-    if ($script:KitHomeResolved) { return }
-
-    $chosenKit = ''
-    if ($env:LOCALMODELS_KIT_HOME) {
-        $chosenKit = $env:LOCALMODELS_KIT_HOME
-    } else {
-        $localApp = Get-LocalAppDataRoot
-        $userHome = Get-UserHome
-        $tempKitDir = Join-Path ([IO.Path]::GetTempPath()) ("linger-kit." + [Guid]::NewGuid().ToString('N'))
-
-        $candidates = @(
-            (Join-Path $localApp 'simplex-localmodels\kits'),
-            (Join-Path $userHome '.linger\localmodels\kits'),
-            $tempKitDir
-        )
-
-        foreach ($candidate in $candidates) {
-            if ($candidate -eq $tempKitDir) {
-                $script:TempDirsToClean.Add($tempKitDir)
-            }
-            if (-not (Test-SafeAncestors $candidate)) {
-                continue
-            }
-            try {
-                $parentDir = Split-Path -Parent $candidate
-                $grandParent = if ($parentDir) { Split-Path -Parent $parentDir } else { '' }
-                if ($candidate -like '*\.linger\localmodels\kits') {
-                    Set-PrivateWindowsDirectoryAcl $grandParent
-                    Set-PrivateWindowsDirectoryAcl $parentDir
-                    Set-PrivateWindowsDirectoryAcl $candidate
-                } elseif ($candidate -like '*\simplex-localmodels\kits') {
-                    Set-PrivateWindowsDirectoryAcl $parentDir
-                    Set-PrivateWindowsDirectoryAcl $candidate
-                } else {
-                    Set-PrivateWindowsDirectoryAcl $candidate
-                }
-            } catch {
-                continue
-            }
-
-            if (Test-PrivateWindowsDirectory $candidate) {
-                $chosenKit = $candidate
-                break
-            }
-        }
-    }
-
-    if (-not $chosenKit) {
-        Exit-Fail 'Could not initialize a private directory for the local model runtime.'
-    }
-
-    $probe = Invoke-StackBootstrapProbe $chosenKit
-    if ($probe.ExitCode -ne 0) {
-        $msg = @($probe.StdErr, $probe.StdOut) -join "`n"
-        $sanitized = ($msg.Split("`n") | ForEach-Object { Format-SanitizedLine $_ } | Where-Object { $_ -ne '' }) -join "`n"
-        if (-not $sanitized) { $sanitized = 'Could not initialize the local model runtime.' }
-        Write-ErrLine $sanitized
-        exit 1
-    }
-    $script:KitHome = $chosenKit
-    $script:KitHomeResolved = $true
-}
-
-$script:SanitizedBatchPrinter = [Action[LingerStreamChunk[]]]{
-    param($batch)
-    foreach ($chunk in $batch) {
-        $san = Format-SanitizedLine $chunk.Line
-        if ($chunk.IsErr) {
-            Write-ErrLine $san
-        } else {
-            Write-OutLine $san
-        }
-    }
-}
-
 $script:RawBatchPrinter = [Action[LingerStreamChunk[]]]{
     param($batch)
     foreach ($chunk in $batch) {
@@ -843,52 +455,6 @@ $script:RawBatchPrinter = [Action[LingerStreamChunk[]]]{
             Write-OutLine $chunk.Line
         }
     }
-}
-
-function Get-StackInvokePath {
-    $currentPath = [string]$env:PATH
-    if ($env:DOCKER_HOST -or -not $currentPath) {
-        return $currentPath
-    }
-    $pipes = @()
-    try {
-        $pipes = [IO.Directory]::GetFiles('\\.\pipe\', '*docker*')
-    } catch {
-        $pipes = @()
-    }
-    if (@($pipes).Count -gt 0) {
-        return $currentPath
-    }
-    $kept = New-Object System.Collections.Generic.List[string]
-    foreach ($entry in $currentPath.Split(';')) {
-        $trimmed = $entry.Trim()
-        if (-not $trimmed) { continue }
-        $candidate = $trimmed.Trim('"')
-        $hasDockerExe = $false
-        try {
-            if ($candidate) {
-                $hasDockerExe = Test-Path -LiteralPath (Join-Path $candidate 'docker.exe') -PathType Leaf
-            }
-        } catch {
-            $hasDockerExe = $false
-        }
-        if (-not $hasDockerExe) {
-            $null = $kept.Add($trimmed)
-        }
-    }
-    return ($kept.ToArray() -join ';')
-}
-
-function Invoke-Stack([string[]]$StackArgs, [bool]$StreamOutput = $false) {
-    Ensure-KitHome
-    $allArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:StackScriptPath) + $StackArgs
-    $cmdLine = Join-CommandArgs $allArgs
-    $envDict = ConvertTo-EnvDict @{
-        'LOCALMODELS_KIT_HOME' = $script:KitHome
-        'PATH' = (Get-StackInvokePath)
-    }
-    $onBatch = if ($StreamOutput) { $script:SanitizedBatchPrinter } else { $null }
-    return [LingerProcessRunner]::RunWithPump($script:PowerShellExe, $cmdLine, '', $envDict, $null, $onBatch)
 }
 
 function Invoke-HttpGetText([string]$Url, [int]$TimeoutSec = 5) {
@@ -989,8 +555,7 @@ function Invoke-ExternalCommand(
     [string]$WorkingDirectory = '',
     [hashtable]$EnvOverrides = $null,
     [string]$StdInText = $null,
-    [bool]$StreamOutput = $false,
-    [bool]$SanitizeStream = $false
+    [bool]$StreamOutput = $false
 ) {
     $resolvedPath = ''
     if (Test-Path -LiteralPath $CommandName -PathType Leaf) {
@@ -1010,7 +575,7 @@ function Invoke-ExternalCommand(
     }
     $onBatch = $null
     if ($StreamOutput) {
-        $onBatch = if ($SanitizeStream) { $script:SanitizedBatchPrinter } else { $script:RawBatchPrinter }
+        $onBatch = $script:RawBatchPrinter
     }
     $envDict = ConvertTo-EnvDict $EnvOverrides
     if ($resolvedPath -imatch '\.(cmd|bat)$') {
@@ -1291,7 +856,7 @@ function Start-ComposeServer([bool]$AssumeYes) {
 
 function Prompt-CustomUrl([string]$DefaultOrigin, [bool]$AllowSkip = $true) {
     while ($true) {
-        $hint = if ($AllowSkip) { " (or type 'skip' to continue with local models only)" } else { '' }
+        $hint = if ($AllowSkip) { " (or type 'skip' to connect later)" } else { '' }
         $raw = Read-PromptLine ("  Enter Linger server URL" + $hint + ": ")
         if ($null -eq $raw) {
             Exit-Fail "No server URL provided."
@@ -1338,7 +903,7 @@ function Resolve-InitialOrigin([string]$ExplicitOrigin) {
 
 function Invoke-StepCheckServer([string]$Origin, [bool]$AssumeYes) {
     Write-OutLine ""
-    Write-OutLine "[1/4] Checking Linger server"
+    Write-OutLine "[1/2] Checking Linger server"
     if (Test-LingerServer $Origin) {
         Write-OutLine "  Found Linger server at $Origin."
         return @{ Origin = $Origin; LocalOnly = $false }
@@ -1349,7 +914,7 @@ function Invoke-StepCheckServer([string]$Origin, [bool]$AssumeYes) {
         Write-OutLine "  Choose how to proceed:"
         Write-OutLine "    1) Start Linger on this computer with Docker Compose (recommended)"
         Write-OutLine "    2) Enter the URL of an existing Linger server"
-        Write-OutLine "    3) Install local models only (connect to Linger later)"
+        Write-OutLine "    3) Skip (connect this computer to Linger later)"
         $choice = if ($AssumeYes) { '1' } else { Read-PromptLine "  Choice [1-3] (default: 1): " }
         if (-not $choice) { $choice = '1' }
         switch ($choice) {
@@ -1360,13 +925,11 @@ function Invoke-StepCheckServer([string]$Origin, [bool]$AssumeYes) {
             '2' {
                 $custom = Prompt-CustomUrl $Origin $true
                 if (-not $custom) {
-                    Write-OutLine "  Continuing with local models only."
                     return @{ Origin = $Origin; LocalOnly = $true }
                 }
                 return @{ Origin = $custom; LocalOnly = $false }
             }
             '3' {
-                Write-OutLine "  Continuing with local models only."
                 return @{ Origin = $Origin; LocalOnly = $true }
             }
             default {
@@ -1376,20 +939,18 @@ function Invoke-StepCheckServer([string]$Origin, [bool]$AssumeYes) {
     } else {
         Write-OutLine "  Choose how to proceed:"
         Write-OutLine "    1) Enter the URL of an existing Linger server"
-        Write-OutLine "    2) Install local models only (connect to Linger later)"
+        Write-OutLine "    2) Skip (connect this computer to Linger later)"
         $choice = if ($AssumeYes) { '2' } else { Read-PromptLine "  Choice [1-2] (default: 2): " }
         if (-not $choice) { $choice = '2' }
         switch ($choice) {
             '1' {
                 $custom = Prompt-CustomUrl $Origin $true
                 if (-not $custom) {
-                    Write-OutLine "  Continuing with local models only."
                     return @{ Origin = $Origin; LocalOnly = $true }
                 }
                 return @{ Origin = $custom; LocalOnly = $false }
             }
             '2' {
-                Write-OutLine "  Continuing with local models only."
                 return @{ Origin = $Origin; LocalOnly = $true }
             }
             default {
@@ -1397,22 +958,6 @@ function Invoke-StepCheckServer([string]$Origin, [bool]$AssumeYes) {
             }
         }
     }
-}
-
-function Invoke-StackUpWithRetry([bool]$AssumeYes) {
-    $res = Invoke-Stack @('up') $true
-    if ($res.ExitCode -eq 0) {
-        return
-    }
-    if (Read-YesNoPrompt "  Retry starting while sharing GPU with other running processes? [Y/n]: " $true $AssumeYes) {
-        $retry = Invoke-Stack @('up', '--share-gpu') $true
-        if ($retry.ExitCode -eq 0) {
-            return
-        }
-        Exit-Fail "Could not start local models."
-    }
-    Write-OutLine "  Installation cancelled."
-    exit $res.ExitCode
 }
 
 function Get-ObjProp($Obj, [string]$Name, $Default = $null) {
@@ -1426,303 +971,6 @@ function Get-ObjProp($Obj, [string]$Name, $Default = $null) {
         return $val
     }
     return $Default
-}
-
-function Get-ObjArray($Obj, [string]$Name) {
-    $v = Get-ObjProp $Obj $Name $null
-    if ($null -eq $v) { return , @() }
-    if ($v -is [PSCustomObject] -and @($v.PSObject.Properties).Count -eq 0) {
-        return , @()
-    }
-    $list = New-Object System.Collections.Generic.List[object]
-    foreach ($item in $v) {
-        if ($null -ne $item) { $null = $list.Add($item) }
-    }
-    return , ($list.ToArray())
-}
-
-function Resolve-ExistingStack([bool]$ForceUpdate, [bool]$AssumeYes) {
-    if ($ForceUpdate) { return @{ Reuse = $false; Update = $true } }
-    $stRes = Invoke-Stack @('status', '--json') $false
-    if ($stRes.ExitCode -ne 0 -or -not $stRes.StdOut.Trim()) {
-        return @{ Reuse = $false; Update = $false }
-    }
-    try {
-        $st = $stRes.StdOut | ConvertFrom-Json
-    } catch {
-        return @{ Reuse = $false; Update = $false }
-    }
-    $deps = Get-ObjArray $st 'deployments'
-    $lastRun = Get-ObjProp $st 'last_run' $null
-    $hasLastOk = [bool](Get-ObjProp $lastRun 'ok' $false)
-    if ($deps.Count -eq 0 -and -not $hasLastOk) {
-        return @{ Reuse = $false; Update = $false }
-    }
-    $names = @($deps | ForEach-Object { Get-ObjProp $_ 'name' '' } | Where-Object { $_ }) -join ', '
-    $label = if ($names) { $names } else { 'existing setup' }
-
-    Write-OutLine ""
-    Write-OutLine "[2/4] Checking existing local model setup"
-    Write-OutLine "  An existing local model stack is already configured ($label)."
-    Write-OutLine "  Choose how to proceed:"
-    Write-OutLine "    1) Keep and start existing models (recommended)"
-    Write-OutLine "    2) Reinstall or change model setup"
-    $choice = if ($AssumeYes) { '1' } else { Read-PromptLine "  Choice [1-2] (default: 1): " }
-    if (-not $choice) { $choice = '1' }
-    if ($choice -eq '1') {
-        Invoke-StackUpWithRetry $AssumeYes
-        return @{ Reuse = $true; Update = $false }
-    }
-    if ($choice -eq '2') {
-        return @{ Reuse = $false; Update = $true }
-    }
-    Exit-Fail "Invalid choice: $choice"
-}
-
-function Invoke-StepHardwareAndPlan([bool]$UpdateMode, [bool]$AssumeYes) {
-    Write-OutLine ""
-    Write-OutLine "[2/4] Checking hardware and model options"
-    Write-OutLine "  Preparing local model installer..."
-
-    $hwRes = Invoke-Stack @('hardware', '--json') $false
-    if ($hwRes.ExitCode -ne 0) {
-        $errLines = (@($hwRes.StdErr, $hwRes.StdOut) -join "`n").Split("`n") | ForEach-Object { Format-SanitizedLine $_ } | Where-Object { $_ -ne '' }
-        if ($errLines) { Write-ErrLine ($errLines -join "`n") }
-        Exit-Fail "Could not inspect hardware."
-    }
-
-    $hardware = $null
-    try {
-        $hardware = $hwRes.StdOut | ConvertFrom-Json
-    } catch {
-        Exit-Fail "Could not parse hardware report."
-    }
-
-    $picks = Get-ObjArray $hardware 'picks'
-    if ($picks.Count -eq 0) {
-        Exit-Fail "No supported local model fits this computer's hardware."
-    }
-
-    $selectedPick = $null
-    if ($picks.Count -eq 1) {
-        $selectedPick = $picks[0]
-        $p = $selectedPick
-        $role = [string](Get-ObjProp $p 'role' 'smartest')
-        $roleText = if ($role -eq 'smartest') { 'Smartest (recommended)' } elseif ($role -eq 'fastest') { 'Fastest' } else { $role }
-        $basis = [string](Get-ObjProp $p 'decode_basis' 'estimated')
-        $basisText = if ($basis -eq 'measured-decode') { '(measured)' } else { '(estimated)' }
-        Write-OutLine ("  Selected model: {0} ({1}) - {2}, score {3}, {4} tok/s {5}" -f (Get-ObjProp $p 'id' ''), (Get-ObjProp $p 'quant' ''), $roleText, (Get-ObjProp $p 'quality' 0), (Get-ObjProp $p 'decode_tok_s' 0), $basisText)
-    } else {
-        Write-OutLine "  Available model options:"
-        for ($i = 0; $i -lt $picks.Count; $i++) {
-            $p = $picks[$i]
-            $role = [string](Get-ObjProp $p 'role' 'smartest')
-            $roleText = if ($role -eq 'smartest') { 'Smartest (recommended)' } elseif ($role -eq 'fastest') { 'Fastest' } else { $role }
-            $basis = [string](Get-ObjProp $p 'decode_basis' 'estimated')
-            $basisText = if ($basis -eq 'measured-decode') { '(measured)' } else { '(estimated)' }
-            Write-OutLine ("    {0}) {1} ({2}) - {3}, score {4}, {5} tok/s {6}" -f ($i + 1), (Get-ObjProp $p 'id' ''), (Get-ObjProp $p 'quant' ''), $roleText, (Get-ObjProp $p 'quality' 0), (Get-ObjProp $p 'decode_tok_s' 0), $basisText)
-        }
-        $pickRaw = if ($AssumeYes) { '1' } else { Read-PromptLine ("  Choose a model [1-$($picks.Count)] (default: 1): ") }
-        if (-not $pickRaw) { $pickRaw = '1' }
-        $pickIdx = 0
-        if (-not [int]::TryParse($pickRaw, [ref]$pickIdx) -or $pickIdx -lt 1 -or $pickIdx -gt $picks.Count) {
-            Exit-Fail "Invalid choice: $pickRaw"
-        }
-        $selectedPick = $picks[$pickIdx - 1]
-    }
-
-    $cards = Get-ObjArray $hardware 'cards'
-    $pickCard = Get-ObjProp $selectedPick 'card' $null
-    $pickCardObj = $cards | Where-Object { (Get-ObjProp $_ 'index' $null) -eq $pickCard } | Select-Object -First 1
-    $hasGpu = ($null -ne $pickCard -and [int]$pickCard -ge 0)
-    $needsShare = $false
-    if ($hasGpu) {
-        if ([bool](Get-ObjProp $selectedPick 'shared' $false)) { $needsShare = $true }
-        $heldBy = Get-ObjArray $pickCardObj 'held_by'
-        if ($heldBy.Count -gt 0) { $needsShare = $true }
-        $cardAuto = Get-ObjProp $pickCardObj 'auto' $true
-        if (-not [bool]$cardAuto) { $needsShare = $true }
-    }
-
-    $shareGpu = $false
-    $gpuMemoryCap = ''
-    if ($needsShare) {
-        $sharePrompt = "  GPU {0} already has running processes. Share GPU {0}? [Y/n]: " -f $pickCard
-        if (-not (Read-YesNoPrompt $sharePrompt $true $AssumeYes)) {
-            Write-OutLine "  Installation cancelled."
-            exit 0
-        }
-        $shareGpu = $true
-        if (-not $AssumeYes) {
-            while ($true) {
-                $capRaw = Read-PromptLine "  Optional GPU memory limit for model sizing (e.g. 24G, Enter for auto): "
-                if ($null -eq $capRaw -or $capRaw -eq '') {
-                    break
-                }
-                if ($capRaw -match '^[1-9][0-9]*[GgMm]$') {
-                    $gpuMemoryCap = $capRaw.ToUpperInvariant()
-                    break
-                }
-                Write-OutLine "  Please enter a size like 24G or 16384M."
-            }
-        }
-    }
-
-    $includeHelpers = $false
-    if (-not $AssumeYes) {
-        $includeHelpers = Read-YesNoPrompt "  Also install optional routing, embedding, and reranker helper models? [y/N]: " $false $false
-    }
-
-    Write-OutLine ""
-    Write-OutLine "[3/4] Installing and verifying the local model"
-    Write-OutLine "  Preparing installation plan..."
-
-    $planDir = Join-Path ([IO.Path]::GetTempPath()) ("linger-plan-" + [Guid]::NewGuid().ToString('N'))
-    Set-PrivateWindowsDirectoryAcl $planDir
-    $script:TempDirsToClean.Add($planDir)
-    $planFile = Join-Path $planDir 'plan.json'
-
-    $planArgs = New-Object System.Collections.Generic.List[string]
-    $null = $planArgs.Add('plan')
-    $null = $planArgs.Add('--out')
-    $null = $planArgs.Add($planFile)
-    if ($UpdateMode) { $null = $planArgs.Add('--update') }
-    $null = $planArgs.Add('--prefer')
-    $null = $planArgs.Add([string](Get-ObjProp $selectedPick 'role' 'smartest'))
-    if ($hasGpu) {
-        $null = $planArgs.Add('--gpu')
-        $null = $planArgs.Add([string]$pickCard)
-    }
-    if ($shareGpu) {
-        $null = $planArgs.Add('--share-gpu')
-    }
-    if ($gpuMemoryCap) {
-        $null = $planArgs.Add('--gpu-memory')
-        $null = $planArgs.Add($gpuMemoryCap)
-    }
-    if ($includeHelpers) {
-        $null = $planArgs.Add('--decision')
-        $null = $planArgs.Add('auto')
-        $null = $planArgs.Add('--aux')
-        $null = $planArgs.Add('embedding,reranker')
-    }
-
-    $planRes = Invoke-Stack ($planArgs.ToArray()) $false
-    if ($planRes.ExitCode -ne 0) {
-        $errLines = (@($planRes.StdErr, $planRes.StdOut) -join "`n").Split("`n") | ForEach-Object { Format-SanitizedLine $_ } | Where-Object { $_ -ne '' }
-        if ($errLines) { Write-ErrLine ($errLines -join "`n") }
-        Exit-Fail "Could not prepare the installation plan."
-    }
-
-    $planJson = ''
-    if (Test-Path -LiteralPath $planFile -PathType Leaf) {
-        $planJson = [IO.File]::ReadAllText($planFile, $script:Utf8NoBom)
-    }
-    if (-not $planJson.Trim()) {
-        $planJson = $planRes.StdOut
-    }
-
-    $plan = $null
-    try {
-        $plan = $planJson | ConvertFrom-Json
-    } catch {
-        Exit-Fail "Could not parse the installation plan."
-    }
-
-    $llmObj = Get-ObjProp $plan 'llm' $null
-    $llmModelObj = Get-ObjProp $llmObj 'model' $null
-    $modelName = [string](Get-ObjProp $llmModelObj 'display_name' (Get-ObjProp $llmModelObj 'id' 'model'))
-    $modelQuant = [string](Get-ObjProp $llmModelObj 'quant' '')
-    $placementObj = Get-ObjProp $llmObj 'placement' $null
-    $placementLabel = [string](Get-ObjProp $placementObj 'label' 'local')
-    $launchObj = Get-ObjProp $llmObj 'launch' $null
-    $windowVal = [long](Get-ObjProp $launchObj 'window' 0)
-    $ctxText = Format-ContextWindow $windowVal
-
-    $helperItems = New-Object System.Collections.Generic.List[string]
-    $decisionObj = Get-ObjProp $plan 'decision' $null
-    $decisionModel = Get-ObjProp $decisionObj 'model' $null
-    if ($null -ne $decisionModel) {
-        $dName = [string](Get-ObjProp $decisionModel 'display_name' (Get-ObjProp $decisionModel 'id' 'routing'))
-        $null = $helperItems.Add("routing ($dName)")
-    }
-    foreach ($ax in (Get-ObjArray $plan 'aux')) {
-        $axEnd = Get-ObjProp $ax 'endpoint' $null
-        $label = [string](Get-ObjProp $axEnd 'contract' (Get-ObjProp $ax 'name' ''))
-        $axMod = Get-ObjProp $ax 'model' $null
-        $axTool = Get-ObjProp $ax 'tool' $null
-        $mLabel = ''
-        if ($null -ne $axMod) {
-            $mLabel = [string](Get-ObjProp $axMod 'display_name' (Get-ObjProp $axMod 'id' ''))
-        } elseif ($null -ne $axTool) {
-            if ($axTool -is [string]) {
-                $mLabel = $axTool
-            } else {
-                $mLabel = [string](Get-ObjProp $axTool 'display_name' (Get-ObjProp $axTool 'id' ''))
-            }
-        }
-        if ($label -and $mLabel) {
-            $null = $helperItems.Add("$label ($mLabel)")
-        } elseif ($mLabel) {
-            $null = $helperItems.Add($mLabel)
-        } elseif ($label) {
-            $null = $helperItems.Add($label)
-        }
-    }
-    $helperText = if ($helperItems.Count -gt 0) { $helperItems -join ', ' } else { 'none' }
-
-    $budgetObj = Get-ObjProp $plan 'budget' $null
-    $dlSize = Format-Size ([double](Get-ObjProp $budgetObj 'download_bytes' 0))
-    $diskSize = Format-Size ([double](Get-ObjProp $budgetObj 'disk_needed_bytes' 0))
-    $ramNeed = Format-Size ([double](Get-ObjProp $budgetObj 'ram_needed_bytes' 0))
-    $ramAvail = Format-Size ([double](Get-ObjProp $budgetObj 'ram_available_bytes' 0))
-
-    Write-OutLine ""
-    Write-OutLine "  Plan summary:"
-    Write-OutLine ("    Model:     {0} ({1}), {2}, context {3}" -f $modelName, $modelQuant, $placementLabel, $ctxText)
-    Write-OutLine ("    Helpers:   {0}" -f $helperText)
-    Write-OutLine ("    Resources: download {0}, disk {1}, RAM {2} / {3} available" -f $dlSize, $diskSize, $ramNeed, $ramAvail)
-
-    $preflightObj = Get-ObjProp $plan 'preflight' $null
-    $findings = Get-ObjArray $preflightObj 'findings'
-    foreach ($f in $findings) {
-        $fLevel = [string](Get-ObjProp $f 'level' 'warn')
-        $fCheck = [string](Get-ObjProp $f 'check' '')
-        if ($fLevel -eq 'pass') {
-            continue
-        }
-        if ($fLevel -eq 'warn' -and $fCheck -eq 'preflight.gpu' -and $shareGpu) {
-            continue
-        }
-        if ($fLevel -eq 'warn' -and $fCheck -eq 'preflight.running') {
-            Write-OutLine "    Note: Existing local model deployments are kept untouched on separate ports."
-            continue
-        }
-        $prefix = if ($fLevel -eq 'fail') { 'Error' } else { 'Warning' }
-        $detailText = [string](Get-ObjProp $f 'detail' '')
-        Write-OutLine ("    {0}: {1}" -f $prefix, (Format-SanitizedLine $detailText))
-        $fixText = [string](Get-ObjProp $f 'fix' '')
-        if ($fixText) {
-            Write-OutLine ("      Fix: {0}" -f (Format-SanitizedLine $fixText))
-        }
-    }
-
-    $countsObj = Get-ObjProp $preflightObj 'counts' $null
-    $failCount = [int](Get-ObjProp $countsObj 'fail' 0)
-    if ($failCount -gt 0) {
-        Exit-Fail "Preflight checks failed. Resolve the errors above and run $($script:DisplayCmd) again."
-    }
-
-    if (-not (Read-YesNoPrompt "  Approve download and installation? [y/N]: " $false $AssumeYes)) {
-        Write-OutLine "  Nothing was downloaded or changed. Run $($script:DisplayCmd) whenever you want to try again."
-        exit 0
-    }
-
-    $planId = [string](Get-ObjProp $plan 'plan_id' '')
-    $applyRes = Invoke-Stack @('apply', $planFile, '--approve', $planId) $true
-    if ($applyRes.ExitCode -ne 0) {
-        Exit-Fail "Local model installation failed."
-    }
 }
 
 function Resolve-ComputerLauncher([string]$Origin) {
@@ -1742,7 +990,6 @@ function Resolve-ComputerLauncher([string]$Origin) {
 function Build-ComputerEnvOverrides([string]$BinDir) {
     $userHome = Get-UserHome
     $localBin = Join-Path $userHome '.local\bin'
-    $piAgentDir = Join-Path $userHome '.local\share\localmodels\tools\gateway-home\.pi\agent'
 
     $pathParts = New-Object System.Collections.Generic.List[string]
     if ($BinDir) { $null = $pathParts.Add($BinDir) }
@@ -1755,9 +1002,6 @@ function Build-ComputerEnvOverrides([string]$BinDir) {
     }
     if ($env:SystemRoot) { $overrides['SystemRoot'] = $env:SystemRoot }
     if ($env:PATHEXT) { $overrides['PATHEXT'] = $env:PATHEXT }
-    if (Test-Path -LiteralPath $piAgentDir) {
-        $overrides['PI_CODING_AGENT_DIR'] = $piAgentDir
-    }
     return $overrides
 }
 
@@ -1777,12 +1021,12 @@ function Resolve-PiBinary {
 }
 
 function Invoke-ComputerCommand([string]$LauncherPath, [string[]]$CompArgs, [hashtable]$EnvOverrides, [bool]$StreamOutput = $true) {
-    return Invoke-ExternalCommand $LauncherPath $CompArgs '' $EnvOverrides $null $StreamOutput $StreamOutput
+    return Invoke-ExternalCommand $LauncherPath $CompArgs '' $EnvOverrides $null $StreamOutput
 }
 
 function Invoke-ConnectStep([string]$Origin) {
     Write-OutLine ""
-    Write-OutLine "[4/4] Connecting this computer to Linger"
+    Write-OutLine "[2/2] Connecting this computer to Linger"
 
     if (Test-IsElevated) {
         Exit-Fail "Cannot connect this computer from an elevated Administrator PowerShell window. Open an ordinary non-elevated PowerShell window and run: $($script:DisplayCmd) --connect --web-url $Origin"
@@ -1855,44 +1099,18 @@ function Invoke-ConnectStep([string]$Origin) {
         }
     }
 
-    if ($piBin) {
-        Write-OutLine "  Verifying Pi local model connection..."
-        $checkRes = Invoke-ComputerCommand $launcher @('runtime', 'check', 'pi', '--live', '--pi-path', $piBin) $compEnv $true
-        if ($checkRes.ExitCode -ne 0) {
-            Exit-Fail "Pi local model verification failed."
-        }
-    }
-
     Write-OutLine "Done."
 }
 
 function Invoke-ModeStatus([string]$Origin) {
-    $stRes = Invoke-Stack @('status') $true
+    $resolved = Resolve-ComputerLauncher $Origin
+    if (-not (Test-Path -LiteralPath $resolved.Path -PathType Leaf)) {
+        Exit-Fail "The Linger Computer is not installed; run $($script:DisplayCmd) --connect first."
+    }
+    $compEnv = Build-ComputerEnvOverrides $resolved.BinDir
+    $stRes = Invoke-ComputerCommand $resolved.Path @('daemon', 'status') $compEnv $true
     if ($stRes.ExitCode -ne 0) {
-        Exit-Fail "Could not read local model status."
-    }
-    $resolved = Resolve-ComputerLauncher $Origin
-    if (Test-Path -LiteralPath $resolved.Path -PathType Leaf) {
-        $compEnv = Build-ComputerEnvOverrides $resolved.BinDir
-        $null = Invoke-ComputerCommand $resolved.Path @('daemon', 'status') $compEnv $true
-    }
-}
-
-function Invoke-ModeUp([string]$Origin, [bool]$AssumeYes) {
-    Invoke-StackUpWithRetry $AssumeYes
-    $resolved = Resolve-ComputerLauncher $Origin
-    if (Test-Path -LiteralPath $resolved.Path -PathType Leaf) {
-        $compEnv = Build-ComputerEnvOverrides $resolved.BinDir
-        $authRes = Invoke-ComputerCommand $resolved.Path @('auth', 'status', '--json') $compEnv $false
-        if ($authRes.ExitCode -eq 0 -and $authRes.StdOut.Trim()) {
-            try {
-                $authObj = $authRes.StdOut | ConvertFrom-Json
-                if ([bool](Get-ObjProp $authObj 'authorized' $false)) {
-                    $null = Invoke-ComputerCommand $resolved.Path @('daemon', 'restart') $compEnv $true
-                }
-            } catch {
-            }
-        }
+        exit $stRes.ExitCode
     }
 }
 
@@ -1905,7 +1123,6 @@ function Invoke-ModeConnect([string]$Origin) {
         Write-OutLine "  Could not reach a Linger server at $targetOrigin."
         $targetOrigin = Prompt-CustomUrl $targetOrigin $true
         if (-not $targetOrigin) {
-            Write-OutLine "  Continuing with local models only."
             return
         }
     } else {
@@ -1914,37 +1131,12 @@ function Invoke-ModeConnect([string]$Origin) {
     Invoke-ConnectStep $targetOrigin
 }
 
-function Invoke-ModeRemove([bool]$Purge, [bool]$AssumeYes) {
-    if (-not $Purge) {
-        $rmRes = Invoke-Stack @('remove', '--yes') $true
-        if ($rmRes.ExitCode -ne 0) {
-            Exit-Fail "Failed to stop or remove local model services."
-        }
-        return
-    }
-
-    $dryRes = Invoke-Stack @('remove', '--purge', '--dry-run') $true
-    if ($dryRes.ExitCode -ne 0) {
-        Exit-Fail "Failed to inspect local model files for removal."
-    }
-    if (-not (Read-YesNoPrompt "  Delete local model configuration and all downloaded model files? [y/N]: " $false $AssumeYes)) {
-        Write-OutLine "  Nothing deleted."
-        return
-    }
-    $purgeRes = Invoke-Stack @('remove', '--purge', '--yes') $true
-    if ($purgeRes.ExitCode -ne 0) {
-        Exit-Fail "Failed to purge local model files."
-    }
-}
-
 # --- Main ---
 
 $mode = 'guide'
 $modeFlag = ''
 $explicitOrigin = ''
 $assumeYes = $false
-$forceUpdate = $false
-$purge = $false
 
 $i = 0
 while ($i -lt $script:CliArgs.Count) {
@@ -1955,8 +1147,6 @@ while ($i -lt $script:CliArgs.Count) {
         '-?'     { Show-Usage; exit 0 }
         '--yes'  { $assumeYes = $true }
         '-y'     { $assumeYes = $true }
-        '--update'      { $forceUpdate = $true }
-        '--purge'       { $purge = $true }
         '--web-url' {
             if ($i + 1 -ge $script:CliArgs.Count) {
                 Exit-Fail "--web-url requires an origin URL"
@@ -1987,26 +1177,12 @@ while ($i -lt $script:CliArgs.Count) {
             $mode = 'connect'
             $modeFlag = '--connect'
         }
-        '--up' {
-            if ($modeFlag -and $modeFlag -ne '--up') {
-                Exit-Fail "Options $modeFlag and --up cannot be combined"
-            }
-            $mode = 'up'
-            $modeFlag = '--up'
-        }
         '--status' {
             if ($modeFlag -and $modeFlag -ne '--status') {
                 Exit-Fail "Options $modeFlag and --status cannot be combined"
             }
             $mode = 'status'
             $modeFlag = '--status'
-        }
-        '--remove' {
-            if ($modeFlag -and $modeFlag -ne '--remove') {
-                Exit-Fail "Options $modeFlag and --remove cannot be combined"
-            }
-            $mode = 'remove'
-            $modeFlag = '--remove'
         }
         default {
             Exit-Fail "Unknown option: $arg"
@@ -2015,31 +1191,20 @@ while ($i -lt $script:CliArgs.Count) {
     $i++
 }
 
-if ($purge -and $mode -ne 'remove') {
-    Exit-Fail "Option --purge requires --remove"
-}
-
 try {
-    Resolve-StackScript
     $origin = Resolve-InitialOrigin $explicitOrigin
 
     switch ($mode) {
         'status' {
             Invoke-ModeStatus $origin
         }
-        'up' {
-            Invoke-ModeUp $origin $assumeYes
-        }
         'connect' {
             Invoke-ModeConnect $origin
         }
-        'remove' {
-            Invoke-ModeRemove $purge $assumeYes
-        }
         'guide' {
             if (Test-IsElevated) {
-                Write-OutLine "Note: PowerShell is running as Administrator. Connecting this computer to Linger in step [4/4] requires a non-elevated PowerShell window."
-                if (-not (Read-YesNoPrompt "Continue with server/hardware checks and local model installation anyway? [Y/n]: " $true $assumeYes)) {
+                Write-OutLine "Note: PowerShell is running as Administrator. Connecting this computer to Linger in step [2/2] requires a non-elevated PowerShell window."
+                if (-not (Read-YesNoPrompt "Continue with the server check anyway? [Y/n]: " $true $assumeYes)) {
                     Write-OutLine "Installation cancelled."
                     exit 0
                 }
@@ -2049,14 +1214,8 @@ try {
             $resolvedOrigin = $serverState.Origin
             $localOnly = [bool]$serverState.LocalOnly
 
-            $existing = Resolve-ExistingStack $forceUpdate $assumeYes
-            if (-not $existing.Reuse) {
-                Invoke-StepHardwareAndPlan ([bool]$existing.Update) $assumeYes
-            }
-
             if ($localOnly) {
                 Write-OutLine ""
-                Write-OutLine "Local models are ready."
                 Write-OutLine "When your Linger server is running, connect with:"
                 Write-OutLine "  $($script:DisplayCmd) --connect --web-url $resolvedOrigin"
             } else {

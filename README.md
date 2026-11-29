@@ -64,13 +64,13 @@ printf '%s\n' 'your-password' | docker compose exec -T teamhub \
 
 Then open <http://localhost:3000> and sign in.
 
-### Models on your computer
+### Connect your computer
 
-The Compose containers run only the server; models and agents run on the
-computer you connect. Run the guided installer on that computer:
+The Compose containers run only the server; agents run on the computer you
+connect, through cloud runtimes. Run the guided installer on that computer:
 
 ```bash
-# macOS (Apple silicon) or Linux
+# macOS or Linux
 ./scripts/install/install.sh
 ```
 
@@ -79,9 +79,10 @@ computer you connect. Run the guided installer on that computer:
 powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
 ```
 
-It checks your hardware, installs a local model after your approval, and
-connects the Computer to your server. Pass `--help` for day-2 commands, or see
-[docs/model-source.md](docs/model-source.md) for other model setups.
+It finds or starts your server, then installs and connects the Computer and
+its runtimes. Pass `--help` for day-2 commands, or see
+[docs/model-source.md](docs/model-source.md) for subscription and BYOK model
+setups.
 
 **Switching from Linger:** keep your database and configuration. On the machine
 that runs your deployment (bot.ihugo.cc runs on a Mac mini), point the checkout

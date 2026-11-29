@@ -5,8 +5,10 @@ import {
   INSTANCE_BUSY,
   loadInstance,
 } from "@linger/local-installation/instance";
-import { withLocalModelsLock } from "@linger/local-installation/local-models";
-import { stopLocalmodels } from "@linger/local-installation/localmodels-tool";
+import {
+  stopLocalmodels,
+  withLocalModelsLock,
+} from "@linger/local-installation/localmodels-tool";
 import { stopNativeSource } from "@linger/local-installation/native-source";
 
 import { privateRead } from "./storage.js";
@@ -50,9 +52,10 @@ export interface StopDependencies {
 /**
  * Stops what the desktop's installation runs, for its uninstall: the
  * installation manager it owns (a running job is cancelled), the
- * instance's services, and the local models' controller and stack the
- * localmodels tool started. Nothing is deleted, and stopped services are left as
- * they are. Every home is tried even when one fails.
+ * instance's services, and what the localmodels tool runs for the home (the
+ * BYOK gateway, and the model controller and stack a home upgraded from a
+ * release with local models may still run). Nothing is deleted, and stopped
+ * services are left as they are. Every home is tried even when one fails.
  */
 export async function stopDesktopInstallation(
   options: StopOptions,
@@ -116,12 +119,13 @@ export async function stopDesktopInstallation(
 }
 
 /**
- * Stops the local models a quit leaves nothing to use: the model library's
- * loaded models and the stack with the gateway the localmodels tool started,
- * in every home the desktop installed to. The services and the model
- * controller keep running, as the services do after a quit; the next launch
- * brings the approved stack up again. Each home's stop holds that home's
- * local model lock; a home whose lock another operation holds is skipped.
+ * Stops what the localmodels tool runs that a quit leaves nothing to use: the
+ * BYOK gateway, and any loaded models and stack a home upgraded from a release
+ * with local models still runs, in every home the desktop installed to. The
+ * services and the model controller keep running, as the services do after a
+ * quit; the next launch mounts a saved BYOK gateway again. Each home's stop
+ * holds that home's localmodels lock; a home whose lock another operation
+ * holds is skipped.
  */
 export async function stopDesktopLocalModels(
   options: Pick<StopOptions, "home" | "signal" | "log">,
@@ -141,13 +145,13 @@ export async function stopDesktopLocalModels(
       if (!(await exists(path.join(home, "runtime", "localmodels"))))
         return stop();
       // The next launch's restore waits on this lock, so it never checks a
-      // stack this stop is about to take down.
+      // gateway this stop is about to take down.
       try {
         await withLocalModelsLock(home, stop);
       } catch (error) {
         if ((error as { code?: unknown }).code !== INSTANCE_BUSY) throw error;
-        // A deployment holds the stack; stopping it now would break that
-        // apply, and the next launch restores the stack's approved state.
+        // Another operation holds the lock; stopping now would break it, and
+        // the next launch restores the saved state.
         options.log(
           `Left the local models in ${home} running: another local model operation holds them.`,
         );

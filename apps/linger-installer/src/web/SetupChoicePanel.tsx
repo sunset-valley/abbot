@@ -1,9 +1,4 @@
 import { useState } from "react";
-import {
-  INKLING_2_MINI_ANNOUNCEMENT_URL,
-  INKLING_2_MINI_HF_URL,
-  isInkling2MiniModelId,
-} from "@linger/service-kit/featured-models";
 import type { components } from "@linger/wire-contracts/linger-installer/types";
 import {
   ByokPanel,
@@ -42,25 +37,16 @@ export function SetupChoicePanel({
 }) {
   const [byok, setByok] = useState<ByokDraft>(emptyByokDraft);
   const isByok = choice === "byok";
-  const selected =
-    choice === "local-models"
-      ? report.localModels.estimate
-      : !isByok
-        ? report.runtimes.find((r) => r.choice === choice)?.estimate
-        : undefined;
+  const selected = !isByok
+    ? report.runtimes.find((r) => r.choice === choice)?.estimate
+    : undefined;
   const label = isByok
     ? "BYOK"
-    : choice === "local-models"
-      ? report.localModels.estimate.model || "Local models"
-      : choice
-        ? { codex: "Codex", claude: "Claude Code", pi: "Pi" }[choice]
-        : "";
+    : choice
+      ? { codex: "Codex", claude: "Claude Code", pi: "Pi" }[choice]
+      : "";
   const byokIncomplete =
     isByok && (!byok.modelId.trim() || Boolean(byokAddressProblem(byok)));
-  const inklingPlanned = isInkling2MiniModelId(
-    report.localModels?.estimate?.model,
-  );
-  const localReady = inklingPlanned && Boolean(report.localModels?.eligible);
   return (
     <section className="setup-choice" aria-label={"Deployment plan"}>
       <p className="recommended-plan">
@@ -68,11 +54,6 @@ export function SetupChoicePanel({
           {choice === report.recommendation ? "Recommended" : "Selected"}
         </span>
         <strong>{label}</strong>
-        {choice === "local-models" && inklingPlanned && (
-          <span className="featured-partner-tag">
-            {"Featured · Thinking Machines"}
-          </span>
-        )}
       </p>
       {selected && (
         <div className="setup-budget">
@@ -89,13 +70,6 @@ export function SetupChoicePanel({
               {Math.ceil(selected.durationSeconds.max / 60)} {"minutes"}
             </p>
           )}
-          {choice === "local-models" && (
-            <p>
-              {
-                "Includes model loading. Review the exact GPU and resource plan before downloading."
-              }
-            </p>
-          )}
         </div>
       )}
       {blocker && (
@@ -109,40 +83,38 @@ export function SetupChoicePanel({
       )}
       <div className="harness-choices">
         <div role="radiogroup" aria-label={"Installation plan"}>
-          {report.choices
-            .filter((option) => option !== "local-models")
-            .map((option) => {
-              const runtime = report.runtimes.find((r) => r.choice === option);
-              return (
-                <label
-                  className={`setup-option ${choice === option ? "selected" : ""}`}
-                  key={option}
-                >
-                  <input
-                    type="radio"
-                    name="setup-choice"
-                    value={option}
-                    checked={choice === option}
-                    onChange={() => onChange(option)}
-                  />
-                  <span>
-                    <strong>
-                      {
-                        { codex: "Codex", claude: "Claude Code", pi: "Pi" }[
-                          option
-                        ]
-                      }
-                    </strong>
-                    {report.recommendation === option ? " · Recommended" : ""}
-                    <small>
-                      {runtime?.installed
-                        ? "Installed · will reuse"
-                        : "Will install"}
-                    </small>
-                  </span>
-                </label>
-              );
-            })}
+          {report.choices.map((option) => {
+            const runtime = report.runtimes.find((r) => r.choice === option);
+            return (
+              <label
+                className={`setup-option ${choice === option ? "selected" : ""}`}
+                key={option}
+              >
+                <input
+                  type="radio"
+                  name="setup-choice"
+                  value={option}
+                  checked={choice === option}
+                  onChange={() => onChange(option)}
+                />
+                <span>
+                  <strong>
+                    {
+                      { codex: "Codex", claude: "Claude Code", pi: "Pi" }[
+                        option
+                      ]
+                    }
+                  </strong>
+                  {report.recommendation === option ? " · Recommended" : ""}
+                  <small>
+                    {runtime?.installed
+                      ? "Installed · will reuse"
+                      : "Will install"}
+                  </small>
+                </span>
+              </label>
+            );
+          })}
           <label
             className={`setup-option ${isByok ? "selected" : ""}`}
             title="Bring Your Own Key — Connect your own OpenAI-compatible or Anthropic API endpoint, key, and model through Linger's local Bifrost gateway."
@@ -166,44 +138,6 @@ export function SetupChoicePanel({
         </div>
         {isByok && <ByokPanel draft={byok} onDraftChange={setByok} />}
       </div>
-      <aside
-        className="featured-model-spotlight"
-        aria-label={"Featured local model: Inkling 2 Mini"}
-        data-ready={localReady ? "true" : "false"}
-      >
-        <div className="featured-model-header">
-          <span className="featured-partner-tag">
-            {"Featured · Thinking Machines"}
-          </span>
-        </div>
-        <p className="featured-model-summary">
-          <strong>{"Inkling 2 Mini"}</strong>
-          {
-            " — 26.4B looped MoE (3.4B active), native vision, built for local agentic coding (Apache 2.0)."
-          }
-        </p>
-        <p className="featured-model-status">
-          {localReady
-            ? "Ready to run locally on this computer · Switchable anytime in Settings → Models"
-            : "Runs on 16–24 GB GPUs and 32 GB+ Macs · Manage anytime in Settings → Models"}
-        </p>
-        <div className="featured-model-links">
-          <a
-            href={INKLING_2_MINI_ANNOUNCEMENT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {"Thinking Machines"} <span aria-hidden="true">↗</span>
-          </a>
-          <a
-            href={INKLING_2_MINI_HF_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {"Hugging Face"} <span aria-hidden="true">↗</span>
-          </a>
-        </div>
-      </aside>
       <button
         className="button primary deploy-action"
         disabled={disabled || byokIncomplete}

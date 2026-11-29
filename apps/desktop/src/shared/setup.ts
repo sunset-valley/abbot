@@ -2,17 +2,7 @@
 // The setup window walks a new install through server, sign-in, connecting
 // this computer and the system permissions it needs.
 
-import { INKLING_2_MINI_ANNOUNCEMENT_URL } from "@linger/service-kit/featured-models";
-import {
-  NVIDIA_DRIVER_DOWNLOAD_URL,
-  NVIDIA_DRIVER_GUIDE_URL,
-  type DesktopDriverInstallState,
-  type DesktopNvidiaAppKind,
-} from "@linger/service-kit/nvidia-driver";
-import type {
-  SetupChoice,
-  SetupMemory,
-} from "@linger/local-installation/setup-plan";
+import type { SetupChoice } from "@linger/local-installation/setup-plan";
 import type { WindowsPrivateRefusal } from "@linger/local-installation/windows-private";
 
 export interface SetupFolder {
@@ -48,9 +38,9 @@ export interface SetupLocalServer {
   readonly waiting?: "runtime";
   // Which installation this is; timers and the bar start over with each.
   readonly attempt: number;
-  // Whether this computer can serve a local model; checked as the setup
-  // window opens.
-  readonly localModels: SetupLocalModelsCheck;
+  // The installer's look at this computer: its AI runtimes and the one it
+  // recommends; checked as the setup window opens.
+  readonly inspection: SetupInspection;
   // The folder the installation goes into, for showing (~ for the home
   // folder); custom once picked on the page.
   readonly location: {
@@ -59,6 +49,7 @@ export interface SetupLocalServer {
     readonly error?: string;
     readonly rejectedPath?: string;
     readonly freeBytes?: number;
+    // The free space the services need.
     readonly minFreeBytes?: number;
   };
   // Which provider keys are saved there; the page never sees them.
@@ -180,22 +171,6 @@ export interface SetupTransfer {
   readonly partial?: boolean;
 }
 
-// The localmodels tool's reason code with the counts it carries. Its words
-// stay in the main process log; the page has its own copy per code.
-export interface SetupReason {
-  readonly code: string;
-  // On gpu-memory-required: the card other programs hold memory on.
-  readonly gpuIndex?: number;
-  // The memory free now and what the install needs free: that card's VRAM,
-  // or RAM on free-memory-required.
-  readonly freeBytes?: number;
-  readonly requiredBytes?: number;
-  // On cuda-driver-update-required / cuda-driver-version-unknown: numeric versions.
-  readonly detectedCudaVersion?: string;
-  readonly requiredCudaVersion?: string;
-  readonly driverVersion?: string;
-}
-
 export interface SetupDetectedRuntime {
   readonly runtime: "codex" | "claude" | "pi";
   readonly installed: boolean;
@@ -203,51 +178,20 @@ export interface SetupDetectedRuntime {
   readonly ready: boolean;
 }
 
-export type SetupLocalModelsCheck =
+export type SetupInspection =
   | { readonly state: "unchecked" | "unavailable" }
   // While the check first downloads the localmodels tool: its bytes.
   | { readonly state: "checking"; readonly download?: SetupTransfer }
   | {
       readonly state: "checked";
-      readonly eligible: boolean;
-      // The hardware can run a local model, but a temporary blocker prevents
-      // installing right now (the tool's "blocked-now", e.g. memory held by
-      // other programs, gateway port in use, or harness unavailable); shown on
-      // hold until a new check clears it.
-      readonly blockedNow?: true;
-      // While blocked now: memory free now and what the plan needs.
-      readonly freeMemory?: SetupMemory;
-      readonly memoryBytes: number;
-      readonly diskFreeBytes: number | null;
-      readonly gpu?: string;
-      // The inference model to deploy, with what it needs; when eligible or
-      // when a blocked-now report also included a plan.
-      readonly model?: {
-        readonly name: string;
-        readonly downloadBytes: number | null;
-        readonly diskBytes: number | null;
-        readonly memoryBytes: number | null;
-        readonly featuredInkling?: true;
-      };
-      // The localmodels tool's code for why not, or, when eligible, for
-      // what could still stop the install, with the counts it carries. The
-      // page words each code itself.
-      readonly reasons?: readonly SetupReason[];
-      // The localmodels tool's pick, which Quick Install installs:
-      // "local-models" is the model above served by Pi.
+      // The installer's pick, which Quick Install installs.
       readonly recommendation?: SetupChoice;
       // Harnesses discovered on this computer by local-daemon during inspect.
       readonly runtimes?: readonly SetupDetectedRuntime[];
     };
 
-// The AI runtime the installer sets up; "recommended" lets it pick and
-// "local" deploys an inference model on this computer.
-export type SetupLocalRuntime =
-  | "recommended"
-  | "codex"
-  | "claude"
-  | "pi"
-  | "local";
+// The AI runtime the installer sets up; "recommended" lets it pick.
+export type SetupLocalRuntime = "recommended" | "codex" | "claude" | "pi";
 
 // Provider keys typed on the page: a key replaces the saved one, ""
 // removes it and an absent provider keeps it.
@@ -299,39 +243,10 @@ export interface SetupState {
   readonly permissions?: Readonly<
     Record<SetupPermission, SetupPermissionStatus>
   >;
-  // NVIDIA driver update helper capabilities and install state on this computer.
-  readonly driverUpdate?: {
-    readonly nvidiaApp: DesktopNvidiaAppKind;
-    readonly directInstallSupported?: boolean;
-    readonly installState?: DesktopDriverInstallState;
-  };
 }
-
-// Exact HTTPS URLs that the sandboxed setup page may ask the main process to
-// open in the system browser. Any other URL is rejected at the IPC boundary.
-export const SETUP_EXTERNAL_URLS = [
-  INKLING_2_MINI_ANNOUNCEMENT_URL,
-  NVIDIA_DRIVER_DOWNLOAD_URL,
-  NVIDIA_DRIVER_GUIDE_URL,
-] as const;
-
-export type SetupExternalUrl = (typeof SETUP_EXTERNAL_URLS)[number];
-
-export {
-  INKLING_2_MINI_ANNOUNCEMENT_URL,
-  NVIDIA_DRIVER_DOWNLOAD_URL,
-  NVIDIA_DRIVER_GUIDE_URL,
-};
 
 export type SetupCommand =
   | { readonly op: "server.set"; readonly serverUrl: string }
-  | { readonly op: "external.open"; readonly url: SetupExternalUrl }
-  | { readonly op: "driver.open-nvidia-app" }
-  | {
-      readonly op: "driver.start-install";
-      readonly requiredCuda?: string;
-    }
-  | { readonly op: "driver.clear-state" }
   | {
       readonly op: "local.start";
       readonly runtime?: SetupLocalRuntime;
@@ -347,8 +262,6 @@ export type SetupCommand =
       readonly op: "local.byok.models";
       readonly byok: SetupByokEndpoint;
     }
-  // Checks this computer for a local model again.
-  | { readonly op: "local.recheck" }
   // Picks the install folder with the system picker, or goes back to the
   // default.
   | { readonly op: "local.location.pick" }
@@ -401,10 +314,6 @@ export type SetupCommand =
     };
 
 export interface LingerSetupApi {
-  readonly featuredAnnouncementUrl: SetupExternalUrl;
-  readonly nvidiaDriverDownloadUrl: SetupExternalUrl;
-  readonly nvidiaDriverGuideUrl: SetupExternalUrl;
-  minDriverForCuda(requiredCuda: string | undefined): string | undefined;
   getState(): Promise<SetupState>;
   onState(callback: (state: SetupState) => void): () => void;
   run(command: SetupCommand): Promise<SetupState>;

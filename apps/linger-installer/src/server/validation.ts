@@ -49,36 +49,24 @@ export function validateModel(value: unknown): Model {
     throw new Error("Invalid model URL");
   return { baseUrl: model.baseUrl, model: model.model, apiKey: model.apiKey };
 }
-export function validateLocalModelsAuthority(
-  value: unknown,
-): components["schemas"]["LocalModelsAuthority"] {
-  const authority = object(value);
-  fields(authority, ["localModelsApproval", "localModelsReplan"]);
-  if (
-    authority.localModelsApproval !== undefined &&
-    (typeof authority.localModelsApproval !== "string" ||
-      !/^[a-f0-9]{64}$/.test(authority.localModelsApproval))
-  )
-    throw new Error("Invalid local model approval");
-  if (
-    authority.localModelsReplan !== undefined &&
-    typeof authority.localModelsReplan !== "boolean"
-  )
-    throw new Error("Invalid local model review");
-  if (
-    authority.localModelsApproval !== undefined &&
-    authority.localModelsReplan !== undefined
-  )
-    throw new Error("Review and approval require separate requests");
-  return authority as components["schemas"]["LocalModelsAuthority"];
+// Keys a desktop from a release that offered local models may still send;
+// they name a GPU or model plan this installer no longer has, so they are
+// dropped instead of refusing the request.
+const RETIRED_LOCAL_MODEL_FIELDS = [
+  "shareGpu",
+  "localModelsApproval",
+  "localModelsReplan",
+];
+/** A retry body carries only retired local model fields, which are ignored. */
+export function validateRetry(value: unknown): void {
+  if (value === undefined) return;
+  fields(object(value), RETIRED_LOCAL_MODEL_FIELDS);
 }
 export function validateInput(value: unknown): Input {
-  const input = object(value);
+  const input = { ...object(value) };
   fields(input, [
-    "localModelsApproval",
-    "localModelsReplan",
+    ...RETIRED_LOCAL_MODEL_FIELDS,
     "setupChoice",
-    "shareGpu",
     "instance",
     "port",
     "email",
@@ -89,35 +77,15 @@ export function validateInput(value: unknown): Input {
     "byok",
     "preparation",
   ]);
+  for (const key of RETIRED_LOCAL_MODEL_FIELDS) delete input[key];
   instanceName(input.instance);
-  if (input.shareGpu !== undefined && typeof input.shareGpu !== "boolean")
-    throw new Error("Invalid GPU sharing consent");
+  // A "local-models" choice is refused like any unknown one: no runtime here
+  // serves local models any more.
   if (
     input.setupChoice !== undefined &&
-    !["local-models", "codex", "claude", "pi"].includes(
-      String(input.setupChoice),
-    )
+    !["codex", "claude", "pi"].includes(String(input.setupChoice))
   )
     throw new Error("Invalid setup choice");
-  if (
-    input.setupChoice &&
-    input.setupChoice !== "local-models" &&
-    (input.localModelsApproval || input.localModelsReplan)
-  )
-    throw new Error("Local model approval requires local models");
-  if (
-    input.localModelsApproval !== undefined &&
-    (typeof input.localModelsApproval !== "string" ||
-      !/^[a-f0-9]{64}$/.test(input.localModelsApproval))
-  )
-    throw new Error("Invalid local model approval");
-  if (
-    input.localModelsReplan !== undefined &&
-    typeof input.localModelsReplan !== "boolean"
-  )
-    throw new Error("Invalid local model review");
-  if (input.localModelsApproval && input.localModelsReplan)
-    throw new Error("Review and approval require separate requests");
   if (
     input.preparation !== undefined &&
     !["codex", "claude", "pi"].includes(String(input.preparation))
@@ -163,8 +131,6 @@ export function validateInput(value: unknown): Input {
   if (input.model !== undefined) validateModel(input.model);
   if (input.runtimeModel !== undefined) validateModel(input.runtimeModel);
   if (input.byok !== undefined) {
-    if (input.setupChoice === "local-models")
-      throw new Error("BYOK cannot be combined with local-models setupChoice");
     const byok = validateByok(input.byok);
     input.byok =
       byok.runtime === undefined &&

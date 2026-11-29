@@ -1,22 +1,20 @@
 import { expect, test } from "vitest";
-import { validateByok, validateInput } from "./validation.js";
-test("accepts separate local model approval and explicit replan inputs", () => {
-  const localModelsApproval = "a".repeat(64);
-  expect(
-    validateInput({ instance: "default", localModelsApproval }),
-  ).toMatchObject({ localModelsApproval });
-  expect(
-    validateInput({ instance: "default", localModelsReplan: true }),
-  ).toMatchObject({ localModelsReplan: true });
+import { validateByok, validateInput, validateRetry } from "./validation.js";
+test("drops the GPU and plan fields a desktop with local models still sends", () => {
+  const input = validateInput({
+    instance: "default",
+    setupChoice: "pi",
+    shareGpu: true,
+    localModelsApproval: "a".repeat(64),
+    localModelsReplan: true,
+  });
+  expect(input).toEqual({ instance: "default", setupChoice: "pi" });
+  expect(() =>
+    validateRetry({ localModelsApproval: "a".repeat(64) }),
+  ).not.toThrow();
+  expect(() => validateRetry({ password: "secret-password" })).toThrow();
 });
-test.each([
-  { localModelsApproval: "wrong" },
-  { localModelsReplan: "yes" },
-  { localModelsApproval: "a".repeat(64), localModelsReplan: true },
-])("rejects invalid or combined local model authority %#", (options) => {
-  expect(() => validateInput({ instance: "default", ...options })).toThrow();
-});
-test.each(["local-models", "codex", "claude", "pi"])(
+test.each(["codex", "claude", "pi"])(
   "accepts explicit setup choice %s",
   (setupChoice) => {
     expect(validateInput({ instance: "default", setupChoice })).toMatchObject({
@@ -24,36 +22,20 @@ test.each(["local-models", "codex", "claude", "pi"])(
     });
   },
 );
-test("rejects unknown choices and model approval for cloud runtime", () => {
-  expect(() =>
-    validateInput({ instance: "default", setupChoice: "auto" }),
-  ).toThrow();
-  expect(() =>
-    validateInput({
-      instance: "default",
-      setupChoice: "claude",
-      localModelsApproval: "a".repeat(64),
-    }),
-  ).toThrow();
-});
-
-test("accepts explicit GPU consent and revocation without adding defaults", () => {
-  expect(validateInput({ instance: "default" })).not.toHaveProperty("shareGpu");
-  expect(validateInput({ instance: "default", shareGpu: false })).toMatchObject(
-    { shareGpu: false },
-  );
-  expect(validateInput({ instance: "default", shareGpu: true })).toMatchObject({
-    shareGpu: true,
-  });
-});
-test.each([
-  { foundationModels: [] },
-  { shareGpu: "yes" },
-  { shareGpu: 1 },
-  { shareGpu: true, preparation: "docker" },
-])("rejects malformed selection or consent %#", (options) => {
-  expect(() => validateInput({ instance: "default", ...options })).toThrow();
-});
+test.each(["auto", "local-models"])(
+  "refuses setup choice %s, including the retired local models",
+  (setupChoice) => {
+    expect(() => validateInput({ instance: "default", setupChoice })).toThrow(
+      "Invalid setup choice",
+    );
+  },
+);
+test.each([{ foundationModels: [] }, { preparation: "docker" }])(
+  "rejects malformed selection %#",
+  (options) => {
+    expect(() => validateInput({ instance: "default", ...options })).toThrow();
+  },
+);
 
 test("validates BYOK check and installation inputs", () => {
   expect(

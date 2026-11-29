@@ -16,6 +16,7 @@ import {
 import {
   atomicPrivate,
   INSTANCE_BUSY,
+  instanceLockFile,
   privateDirectory,
   readPrivate,
   withInstanceLock,
@@ -773,124 +774,13 @@ function parseLoopbackBifrostAddress(
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) return undefined;
   return { addr: `${DEFAULT_BIFROST_HOST}:${port}`, port };
 }
-/**
- * The approved stack plan Quick Install saved for this home. The path is
- * fixed by the installer, not by localmodels.
- */
-export function localmodelsPlanFile(home: string): string {
+// The stack plan a release with local models applied for this home.
+function localmodelsPlanFile(home: string): string {
   return path.join(path.resolve(home), "runtime", "localmodels", "plan.json");
 }
-/**
- * Records library model IDs that were active before a quit or upgrade stop so
- * the next launch reloads them even after `stopLocalmodels` resets them to
- * `idle` (or an empty array when the stop ran with downloaded models all idle).
- */
-export function localmodelsResumeModelsFile(home: string): string {
-  return path.join(
-    path.resolve(home),
-    "runtime",
-    "localmodels",
-    "resume-models.json",
-  );
-}
-const RESUME_MODELS_SCHEMA = "linger.localmodels-resume/v1";
 const LIBRARY_MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*:[A-Za-z0-9._-]+$/;
-
-/** Reports whether `id` is a valid localmodels library model identifier. */
-export function isLibraryModelId(id: unknown): id is string {
+function isLibraryModelId(id: unknown): id is string {
   return typeof id === "string" && LIBRARY_MODEL_ID_PATTERN.test(id);
-}
-
-/** Filters valid library model IDs and deduplicates them in order. */
-export function uniqueLibraryModelIds(values: readonly unknown[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const value of values) {
-    if (!isLibraryModelId(value) || seen.has(value)) continue;
-    seen.add(value);
-    result.push(value);
-  }
-  return result;
-}
-
-/**
- * Reads the persisted model list saved before a quit or upgrade stop, or
- * undefined when no valid record exists.
- */
-export async function readResumeLocalModels(
-  home: string,
-): Promise<string[] | undefined> {
-  try {
-    const raw = await readPrivate(localmodelsResumeModelsFile(home));
-    if (!raw) return undefined;
-    const parsed = JSON.parse(raw) as { schema?: unknown; models?: unknown };
-    if (
-      parsed?.schema !== RESUME_MODELS_SCHEMA ||
-      !Array.isArray(parsed.models)
-    )
-      return undefined;
-    return uniqueLibraryModelIds(parsed.models);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Atomically persists the library model IDs to restore on the next launch.
- */
-export async function writeResumeLocalModels(
-  home: string,
-  models: readonly string[],
-): Promise<void> {
-  const file = localmodelsResumeModelsFile(home);
-  await privateDirectory(path.dirname(file));
-  await atomicPrivate(
-    file,
-    JSON.stringify({
-      schema: RESUME_MODELS_SCHEMA,
-      models: uniqueLibraryModelIds(models),
-    }),
-  );
-}
-
-/** Removes any persisted post-stop local model resume record. */
-export async function clearResumeLocalModels(home: string): Promise<void> {
-  await rm(localmodelsResumeModelsFile(home), { force: true });
-}
-
-/**
- * Reads localmodels' own per-model records under `<state>/library/models/*.json`
- * and returns IDs whose on-disk state is `loaded`. Used to recover models that
- * were active before a reboot or crash (when `stopLocalmodels` never ran)
- * without spawning Python on homes with no loaded models.
- */
-export async function readOnDiskLoadedLibraryModels(
-  home: string,
-): Promise<string[]> {
-  const modelsDir = path.join(
-    localmodelsStateDirectory(home),
-    "library",
-    "models",
-  );
-  let entries;
-  try {
-    entries = await readdir(modelsDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const names = entries
-    .filter((entry) => !entry.isDirectory() && entry.name.endsWith(".json"))
-    .map((entry) => entry.name)
-    .sort();
-  const loaded: string[] = [];
-  for (const name of names) {
-    const record = await readOwnedJson(path.join(modelsDir, name));
-    if (!record) continue;
-    const state = field(record, "state");
-    const id = field(record, "id");
-    if (state === "loaded" && isLibraryModelId(id)) loaded.push(id);
-  }
-  return uniqueLibraryModelIds(loaded);
 }
 /**
  * Records the shared tools directory a home kept from before per-home
@@ -1582,14 +1472,17 @@ async function runLocalmodelsCommand(
 const CANCEL_POLL_MS = 500;
 const CANCEL_WAIT_MS = 10_000;
 /**
- * Stops what the pinned kit runs for a home, through that kit: first every
- * load the model library is running (`library cancel`), reading the library
- * every 500 ms for up to 10 s until none is loading, then every model the
- * last read shows loaded (`library unload`), whose engines `stack down`
- * leaves running, so a load that finished before its cancel is unloaded. A
- * model still loading after the wait is a stop failure. Then, unless `keepController`, the model controller
- * under <home>/runtime/model-services, and last the stack's processes and
- * the gateway the tool started (`stack down`), the library's Bifrost
+ * Stops what the pinned kit runs for a home, through that kit. Linger itself
+ * now starts only the BYOK Bifrost gateway, but a home upgraded from a release
+ * with local models can still run its model library, model controller and
+ * stack, so every stop takes all of them down: first every load the model
+ * library is running (`library cancel`), reading the library every 500 ms for
+ * up to 10 s until none is loading, then every model the last read shows
+ * loaded (`library unload`), whose engines `stack down` leaves running, so a
+ * load that finished before its cancel is unloaded. A model still loading
+ * after the wait is a stop failure. Then, unless `keepController`, the model
+ * controller under <home>/runtime/model-services, and last the stack's
+ * processes and the gateway the tool started (`stack down`), Bifrost
  * included. An uninstall or an install over this release stops all of it; a
  * quit keeps the controller, which belongs to the services that keep
  * running. Nothing is downloaded. An absent pinned kit is skipped; a pinned
@@ -1686,33 +1579,9 @@ export async function stopLocalmodels(
   };
   if (status.code === 0) {
     let last = status.stdout;
-    const allModels = libraryModels(last, () => true);
     const loading = libraryModelsIn(last, "loading");
-    const resumable = resumableLibraryModels(last);
-    if (!unloadableLibraryModels(last) || !loading || !resumable)
+    if (!unloadableLibraryModels(last) || !loading)
       failed.push("localmodels library status: no model list");
-    // Record active models before cancelling or unloading so the next launch
-    // restores them across quit, reboot, or upgrade stops regardless of active
-    // model source mode. Never wipe an already-pending non-empty list when a
-    // chained stop (such as Windows setup `--stop` after a quit) finds models
-    // already idle.
-    if (resumable) {
-      try {
-        const existing = await readResumeLocalModels(home);
-        if (resumable.length > 0) {
-          await writeResumeLocalModels(home, [
-            ...resumable,
-            ...(existing ?? []),
-          ]);
-        } else if (allModels && allModels.length > 0 && !existing?.length) {
-          await writeResumeLocalModels(home, []);
-        }
-      } catch (error) {
-        options.log?.(
-          `Could not record local models for next launch: ${error instanceof Error ? error.message : String(error)}.`,
-        );
-      }
-    }
     // A load left running would make its model resident after the app is
     // gone. A cancel that fails because the load just finished is not a
     // failure: that model is unloaded below.
@@ -1768,19 +1637,13 @@ export async function stopLocalmodels(
   await step(["stack", "down", "--json"]);
   if (failed.length) throw new Error(failed.join("; "));
 }
+// Failed library rows with these codes are stopped downloads, which hold no
+// library record to unload.
 const STOPPED_DOWNLOAD_ERROR_CODES = new Set([
   "DOWNLOAD_FAILED",
   "NETWORK_UNAVAILABLE",
   "DISK_INSUFFICIENT",
 ]);
-
-/**
- * Reports whether a failed library model row represents a stopped download
- * rather than a downloaded model whose server or load failed.
- */
-export function isStoppedDownloadErrorCode(code: unknown): boolean {
-  return typeof code === "string" && STOPPED_DOWNLOAD_ERROR_CODES.has(code);
-}
 
 // Parses `library status` JSON output and returns valid model IDs matching
 // include, or undefined when stdout is not a status report.
@@ -1816,7 +1679,9 @@ function isRecoverableFailedLibraryModel(error: unknown): boolean {
     error && typeof error === "object"
       ? (error as { code?: unknown }).code
       : undefined;
-  return !isStoppedDownloadErrorCode(errorCode);
+  return !(
+    typeof errorCode === "string" && STOPPED_DOWNLOAD_ERROR_CODES.has(errorCode)
+  );
 }
 // The ids of the models `library status` reports as loaded or failed after a
 // server/load failure (excluding stopped downloads, which hold no library
@@ -1827,17 +1692,6 @@ function unloadableLibraryModels(stdout: string): string[] | undefined {
     if (model.state !== "failed") return false;
     return isRecoverableFailedLibraryModel(model.error);
   });
-}
-// The ids of models active before stop that should be restored on next launch:
-// loaded, currently loading, or failed after a server/load failure (excluding
-// stopped downloads).
-function resumableLibraryModels(stdout: string): string[] | undefined {
-  const ids = libraryModels(stdout, (model) => {
-    if (model.state === "loaded" || model.state === "loading") return true;
-    if (model.state !== "failed") return false;
-    return isRecoverableFailedLibraryModel(model.error);
-  });
-  return ids ? uniqueLibraryModelIds(ids) : undefined;
 }
 // A failed step's structured cause: the library's error code, the tool's
 // error, or its exit status.
@@ -1919,4 +1773,56 @@ export async function readPublishedTool(
       "Upstream tool distribution target does not match this computer.",
     );
   return validateToolSource(value.localmodelsTool);
+}
+
+// The Computer Daemon takes and at once releases this lock after it starts,
+// to wait for a quit-time stop; a holder that meets that probe retries for
+// this long instead of failing.
+const LOCK_BUSY_WINDOW_MS = 2_000;
+const LOCK_BUSY_RETRY_MS = 100;
+function localModelsLockRoot(home: string): string {
+  return path.join(path.resolve(home), "runtime/localmodels");
+}
+/**
+ * The lock database `withLocalModelsLock` takes. The Computer Daemon derives
+ * the same path from the config's `state_directory` (`installerLockPath`),
+ * the file beside that directory, to wait for a quit-time stop or a resume
+ * restore holding it.
+ */
+export function localModelsLockFile(home: string): string {
+  return instanceLockFile(localModelsLockRoot(home));
+}
+/**
+ * Runs `callback` holding the lock that the quit-time stop of what the kit
+ * runs for a home and the BYOK gateway restore both take, so neither sees the
+ * other half done. Throws `INSTANCE_BUSY` when another still holds it after a
+ * short retry window; the caller creates `<home>/runtime/localmodels` first.
+ */
+export async function withLocalModelsLock<T>(
+  home: string,
+  callback: () => Promise<T>,
+  timing: { busyWindowMs?: number; busyRetryMs?: number } = {},
+): Promise<T> {
+  const deadline = Date.now() + (timing.busyWindowMs ?? LOCK_BUSY_WINDOW_MS);
+  for (;;) {
+    let started = false;
+    try {
+      return await withInstanceLock(
+        { root: localModelsLockRoot(home) } as Instance,
+        () => {
+          started = true;
+          return callback();
+        },
+      );
+    } catch (error) {
+      // A callback that ran is never run again, whatever it threw.
+      if (
+        started ||
+        (error as { code?: unknown }).code !== INSTANCE_BUSY ||
+        Date.now() >= deadline
+      )
+        throw error;
+      await sleep(timing.busyRetryMs ?? LOCK_BUSY_RETRY_MS);
+    }
+  }
 }

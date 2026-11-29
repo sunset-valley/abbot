@@ -10,11 +10,7 @@ import {
 } from "@linger/local-installation/runtime-credentials";
 import { RuntimeLoginManager, type LoginMethod } from "./runtime-login.js";
 import { inspectSetup } from "@linger/local-installation/setup-plan";
-import {
-  readSetupChoice,
-  DEFAULT_GPU_SHARING,
-  readGpuSharing,
-} from "@linger/local-installation/setup-selection";
+import { readSetupChoice } from "@linger/local-installation/setup-selection";
 import { readdir } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
@@ -70,8 +66,7 @@ export function coreAdapter(
     ) {
       const value = await instance(name);
       const runtime = await readSetupChoice({ name, home });
-      if (!value || !runtime || runtime === "local-models")
-        return { state: "idle" as const };
+      if (!value || !runtime) return { state: "idle" as const };
       if (credential) {
         await withInstanceLock(value, () =>
           saveRuntimeApiKey(
@@ -185,7 +180,6 @@ export function coreAdapter(
         }
       return {
         setupChoice: await readSetupChoice({ name, home }),
-        shareGpu: (await readGpuSharing({ name, home })) ?? DEFAULT_GPU_SHARING,
         instance: name,
         dataDir: value?.root ?? path.join(home, "instances", name),
         email,

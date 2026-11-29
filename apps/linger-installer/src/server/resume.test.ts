@@ -55,13 +55,12 @@ test("starts the saved instance again without new input", async () => {
       repo: source,
       externalComputer: true,
       resume: true,
-      degradeLocalModels: true,
     }),
   );
   expect(run.mock.calls[0]![0]).not.toHaveProperty("password");
 });
 
-test("an app update onto a new checkout starts in full but keeps local models optional", async () => {
+test("an app update onto a new checkout starts in full", async () => {
   const run = vi.fn<typeof installNativeSource>(async () => ({
     code: 0,
     state: "ready",
@@ -75,10 +74,7 @@ test("an app update onto a new checkout starts in full but keeps local models op
     },
   );
   const started = run.mock.calls[0]![0];
-  expect(started).toMatchObject({
-    repo: "/source-next",
-    degradeLocalModels: true,
-  });
+  expect(started).toMatchObject({ repo: "/source-next" });
   expect(started).not.toHaveProperty("resume");
 });
 
@@ -115,89 +111,26 @@ test("leaves running services alone", async () => {
       load: async () => instance,
       engines: native(run, true),
       pending: async () => false,
-      restore: async () => undefined,
       restoreByok: async () => undefined,
     }),
   ).toMatchObject({ code: 0, details: { origin: instance.origin } });
   expect(run).not.toHaveBeenCalled();
 });
 
-test("brings the local models back while the services keep running", async () => {
-  const run = vi.fn();
-  const restore = vi.fn(async () => undefined);
-  expect(
-    await resumeSourceInstance(options, {
-      load: async () => instance,
-      engines: native(run, true),
-      pending: async () => false,
-      restore,
-      restoreByok: async () => undefined,
-    }),
-  ).toMatchObject({ code: 0, state: "ready" });
-  expect(restore).toHaveBeenCalledWith(
-    instance,
-    expect.objectContaining({ signal: options.signal }),
-  );
-  expect(run).not.toHaveBeenCalled();
-});
-
-test("mounts a saved BYOK source before restoring local models", async () => {
-  const order: string[] = [];
-  const restore = vi.fn(async () => {
-    order.push("restore");
-    return undefined;
-  });
-  const restoreByok = vi.fn(async () => {
-    order.push("byok");
-    return undefined;
-  });
+test("mounts a saved BYOK source again while the services keep running", async () => {
+  const restoreByok = vi.fn(async () => undefined);
   expect(
     await resumeSourceInstance(options, {
       load: async () => instance,
       engines: native(vi.fn(), true),
       pending: async () => false,
-      restore,
       restoreByok,
     }),
   ).toMatchObject({ code: 0, message: "Services are already running." });
-  expect(order).toEqual(["byok", "restore"]);
   expect(restoreByok).toHaveBeenCalledWith(
     home,
     expect.objectContaining({ signal: options.signal }),
   );
-});
-
-test("reports restored local models and still restores them when BYOK mount fails", async () => {
-  const byokGateway = {
-    code: "BYOK_UNREACHABLE",
-    message: "Endpoint did not answer.",
-  };
-  const restore = vi.fn(
-    async (
-      _instance: Instance,
-      opts: { onRestored?: (models: string[]) => void },
-    ) => {
-      opts.onRestored?.(["spark-x2.6-4b:Q4_K_M"]);
-      return undefined;
-    },
-  );
-  expect(
-    await resumeSourceInstance(options, {
-      load: async () => instance,
-      engines: native(vi.fn(), true),
-      pending: async () => false,
-      restore,
-      restoreByok: async () => byokGateway,
-    }),
-  ).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      byokGateway,
-      localModelsRestored: true,
-      restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
-    },
-  });
 });
 
 test("reports a BYOK gateway that did not come back on a ready resume", async () => {
@@ -210,123 +143,12 @@ test("reports a BYOK gateway that did not come back on a ready resume", async ()
       load: async () => instance,
       engines: native(vi.fn(), true),
       pending: async () => false,
-      restore: async () => undefined,
       restoreByok: async () => byokGateway,
     }),
   ).toMatchObject({ code: 0, state: "ready", details: { byokGateway } });
 });
 
-test("reports a local model library reload failure as localModelsDegraded without blocking resume or BYOK", async () => {
-  const failed = {
-    code: 1,
-    state: "failed" as const,
-    message: "Could not reload local model qwen3.8-27b:UD-Q4_K_M: Out of VRAM.",
-    details: { code: "LOAD_NO_ROOM" },
-  };
-  const logs: string[] = [];
-  const restoreByok = vi.fn(async () => undefined);
-  expect(
-    await resumeSourceInstance(
-      { ...options, log: (message) => logs.push(message) },
-      {
-        load: async () => instance,
-        engines: native(vi.fn(), true),
-        pending: async () => false,
-        restore: async () => failed,
-        restoreByok,
-      },
-    ),
-  ).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      origin: "http://localhost:3000",
-      source,
-      localModelsDegraded: {
-        code: "LOAD_NO_ROOM",
-        message:
-          "Could not reload local model qwen3.8-27b:UD-Q4_K_M: Out of VRAM.",
-      },
-    },
-  });
-  expect(restoreByok).toHaveBeenCalledTimes(1);
-  expect(logs.join("")).toContain("LOAD_NO_ROOM");
-});
-
-test("reports a local model restore that failed without blocking resume or BYOK", async () => {
-  const failed = {
-    code: 4,
-    state: "action_required" as const,
-    message: "The local model stack is not ready.",
-    details: {
-      code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      reasons: ["binding-unavailable"],
-    },
-  };
-  const logs: string[] = [];
-  const restoreByok = vi.fn(async () => undefined);
-  expect(
-    await resumeSourceInstance(
-      { ...options, log: (message) => logs.push(message) },
-      {
-        load: async () => instance,
-        engines: native(vi.fn(), true),
-        pending: async () => false,
-        restore: async () => failed,
-        restoreByok,
-      },
-    ),
-  ).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      origin: "http://localhost:3000",
-      source,
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "The local model stack is not ready.",
-        reasons: ["binding-unavailable"],
-      },
-    },
-  });
-  expect(restoreByok).toHaveBeenCalledTimes(1);
-  expect(logs.join("")).toContain("LOCAL_MODELS_RECOVERY_REQUIRED");
-});
-
-test("reports a local model restore that throws without blocking resume or BYOK", async () => {
-  const logs: string[] = [];
-  const restoreByok = vi.fn(async () => undefined);
-  expect(
-    await resumeSourceInstance(
-      { ...options, log: (message) => logs.push(message) },
-      {
-        load: async () => instance,
-        engines: native(vi.fn(), true),
-        pending: async () => false,
-        restore: async () => {
-          throw new Error("Invalid upstream local model binding.");
-        },
-        restoreByok,
-      },
-    ),
-  ).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      origin: "http://localhost:3000",
-      source,
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "Invalid upstream local model binding.",
-      },
-    },
-  });
-  expect(restoreByok).toHaveBeenCalledTimes(1);
-  expect(logs.join("")).toContain("Invalid upstream local model binding.");
-});
-
-test("leaves the local models to a full start", async () => {
-  const restore = vi.fn(async () => undefined);
+test("leaves the BYOK gateway to a full start", async () => {
   const restoreByok = vi.fn(async () => undefined);
   await resumeSourceInstance(options, {
     load: async () => instance,
@@ -338,10 +160,8 @@ test("leaves the local models to a full start", async () => {
       })),
       false,
     ),
-    restore,
     restoreByok,
   });
-  expect(restore).not.toHaveBeenCalled();
   expect(restoreByok).not.toHaveBeenCalled();
 });
 
@@ -395,35 +215,12 @@ test("prepares the runtime in full when resuming onto another checkout", async (
   });
 });
 
-test("preserves structured local-model upgrade failure details when moving to a new source tree", async () => {
-  const failed = {
-    code: 4,
-    state: "action_required" as const,
-    message:
-      "Local model installation or verification did not finish: The saved local model plan no longer fits this computer's current memory or model catalog. Existing resources were preserved.",
-    details: {
-      code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      causeCode: "STACK_REPLAN_FAILED",
-      reasons: ["deployment-unavailable"],
-    },
-  };
-  const run = vi.fn<ResumeEngine["run"]>(async () => failed);
-  expect(
-    await resumeSourceInstance(options, {
-      load: async () =>
-        ({ ...instance, source: { repo: oldSource } }) as Instance,
-      engines: native(run, true),
-    }),
-  ).toEqual(failed);
-});
-
 test("reports the source the services serve from", async () => {
   expect(
     await resumeSourceInstance(options, {
       load: async () => instance,
       engines: native(vi.fn(), true),
       pending: async () => false,
-      restore: async () => undefined,
       restoreByok: async () => undefined,
     }),
   ).toMatchObject({ code: 0, details: { source } });
@@ -489,19 +286,17 @@ test("reports warm and cold resume timings via onTimings and log summary", async
       load: async () => instance,
       engines: native(vi.fn(), true),
       pending: async () => false,
-      restore: async () => undefined,
       restoreByok: async () => undefined,
     },
   );
   expect(warmTimings).toBeDefined();
   expect(warmTimings?.path).toBe("warm");
   expect(warmTimings?.probeMs).toBeGreaterThanOrEqual(0);
-  expect(warmTimings?.restoreLocalModelsMs).toBeGreaterThanOrEqual(0);
   expect(warmTimings?.restoreByokGatewayMs).toBeGreaterThanOrEqual(0);
   expect(warmTimings?.coldStartMs).toBeUndefined();
   expect(warmTimings?.totalMs).toBeGreaterThanOrEqual(0);
   expect(warmLogs.join("")).toMatch(
-    /Resume timings \(warm, ms\): probe \d+, restoreLocalModels \d+, restoreByokGateway \d+, total \d+\./,
+    /Resume timings \(warm, ms\): probe \d+, restoreByokGateway \d+, total \d+\./,
   );
 
   const coldLogs: string[] = [];
@@ -531,7 +326,6 @@ test("reports warm and cold resume timings via onTimings and log summary", async
   expect(coldTimings?.path).toBe("cold");
   expect(coldTimings?.probeMs).toBe(0);
   expect(coldTimings?.coldStartMs).toBeGreaterThanOrEqual(0);
-  expect(coldTimings?.restoreLocalModelsMs).toBeUndefined();
   expect(coldTimings?.restoreByokGatewayMs).toBeUndefined();
   expect(coldTimings?.totalMs).toBeGreaterThanOrEqual(0);
   expect(coldLogs.join("")).toMatch(

@@ -65,7 +65,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Inspect hardware and available runtimes without installing */
+    /** Inspect available runtimes without installing */
     get: operations["getInstallerSetup"];
     put?: never;
     post?: never;
@@ -473,31 +473,8 @@ export interface components {
       modelId: string;
       contextWindow: number;
     };
-    /** @description Continue the private saved job input, replacing only model approval or explicit review. Omit both for an ordinary retry without spent authority. */
-    LocalModelsAuthority: {
-      localModelsApproval?: string;
-      localModelsReplan?: boolean;
-    };
-    LocalModelsPlan: {
-      planId: string;
-      gpuIndex: number;
-      gpuName: string;
-      llm: string;
-      contextWindow: number;
-      downloadBytes: number;
-      diskBytes: number;
-      memoryBytes: number;
-      components: string[];
-      warnings: string[];
-    };
     InstallationInput: {
-      /** @description Explicit consent to share currently free GPU memory with existing tasks; defaults to false and never stops other processes. */
-      shareGpu?: boolean;
       setupChoice?: components["schemas"]["SetupChoice"];
-      /** @description Approve only this saved plan. Must not be combined with localModelsReplan. */
-      localModelsApproval?: string;
-      /** @description Explicitly review an updated plan on the previously selected GPU; approval requires a separate request. */
-      localModelsReplan?: boolean;
       /**
        * @description Prepare a dependency without starting product services.
        * @enum {string}
@@ -515,8 +492,6 @@ export interface components {
       model?: components["schemas"]["ModelConfiguration"];
     };
     InstallerConfig: {
-      /** @description Explicit consent to share currently free GPU memory with existing tasks; defaults to false and never stops other processes. */
-      shareGpu?: boolean;
       setupChoice?: components["schemas"]["SetupChoice"];
       runtimeModel?: {
         baseUrl: string;
@@ -609,8 +584,6 @@ export interface components {
       reason?: "unavailable" | "timed_out" | "ended";
     };
     InstallationJob: {
-      /** @description Explicit consent to share currently free GPU memory with existing tasks; defaults to false and never stops other processes. */
-      shareGpu?: boolean;
       /** @description Runtime paths from this completed desktop installation, available when polling the live job. */
       runtime?: components["schemas"]["InstanceRuntime"];
       runtimeAuth?: {
@@ -637,12 +610,7 @@ export interface components {
       services?: components["schemas"]["ServiceStatus"][];
       computer?: components["schemas"]["ComputerStatus"];
       knowledge?: string;
-      localModelsPlan?: components["schemas"]["LocalModelsPlan"];
       errorCode?: string;
-      /** @description Structured upstream cause code explaining why a local model plan or deployment step failed. */
-      errorCauseCode?: string;
-      /** @description Structured upstream reason codes explaining why a local model binding or setup step is not ready. */
-      errorReasons?: string[];
       cancelRequested?: boolean;
     };
     InstallationEvent: {
@@ -685,96 +653,16 @@ export interface components {
       ok: true;
     };
     /** @enum {string} */
-    SetupChoice: "local-models" | "codex" | "claude" | "pi";
+    SetupChoice: "codex" | "claude" | "pi";
     InstanceRuntime: {
       setupChoice?: components["schemas"]["SetupChoice"];
-      /** @description Absolute paths only, never credentials. LINGER_CODEX_PATH, LINGER_CLAUDE_PATH and LINGER_PI_PATH name the executable; CODEX_HOME, CLAUDE_CONFIG_DIR and PI_CODING_AGENT_DIR its profile when it is not the user's default. LINGER_LOCALMODELS_PYTHON, LINGER_LOCALMODELS_MODULE_DIR, LINGER_LOCALMODELS_STATE and LINGER_LOCALMODELS_BASE_DIR, all four or none, name the localmodels tool the Computer runs for its model library. */
+      /** @description Absolute paths only, never credentials. LINGER_CODEX_PATH, LINGER_CLAUDE_PATH and LINGER_PI_PATH name the executable; CODEX_HOME, CLAUDE_CONFIG_DIR and PI_CODING_AGENT_DIR its profile when it is not the user's default. LINGER_LOCALMODELS_PYTHON, LINGER_LOCALMODELS_MODULE_DIR, LINGER_LOCALMODELS_STATE and LINGER_LOCALMODELS_BASE_DIR, all four or none, name the localmodels tool the Computer runs for its model source and BYOK gateway. */
       environment: {
         [key: string]: string;
       };
     };
-    SetupReason: {
-      code: string;
-      message: string;
-      /** @description On gpu-memory-required, the card other programs hold memory on. */
-      gpuIndex?: number;
-      /** @description On gpu-memory-required (that card's VRAM) and free-memory-required (RAM), the memory free now. */
-      freeBytes?: number;
-      /** @description The memory the install needs free, for the same resource as freeBytes. */
-      requiredBytes?: number;
-      /** @description On cuda-driver-update-required, the CUDA version the installed NVIDIA driver reports. */
-      detectedCudaVersion?: string;
-      /** @description On cuda-driver-update-required and cuda-driver-version-unknown, the minimum CUDA version the pinned engine requires. */
-      requiredCudaVersion?: string;
-      /** @description On CUDA driver reasons, the installed NVIDIA driver version when known. */
-      driverVersion?: string;
-    };
-    SetupLocalModelsEstimate: {
-      downloadBytes: number | null;
-      diskBytes: number | null;
-      memoryBytes: number | null;
-      durationSeconds: {
-        min: number;
-        max: number;
-      } | null;
-      assumption: string;
-      model: string;
-    };
-    SetupUpgradeGpuApp: {
-      name: string;
-      pids: number[];
-      bytes: number;
-    };
-    /** @description Upstream stack.upgrade, present when freeing memory unlocks a stronger local model than the currently selected plan. */
-    SetupUpgrade: {
-      modelName?: string;
-      selectedGpuIndex: number | null;
-      estimate: components["schemas"]["SetupLocalModelsEstimate"];
-      reasons: components["schemas"]["SetupReason"][];
-      gpuApps?: components["schemas"]["SetupUpgradeGpuApp"][];
-    };
     SetupReport: {
-      hardware: {
-        platform: string;
-        arch: string;
-        totalMemoryBytes: number;
-        diskFreeBytes: number | null;
-        gpus: {
-          index: number;
-          name: string;
-          totalMemoryBytes: number;
-          freeMemoryBytes: number;
-          busy: boolean;
-        }[];
-      };
       choices: components["schemas"]["SetupChoice"][];
-      localModels: {
-        eligible: boolean;
-        /**
-         * @description Upstream stack.state. blocked-now means the hardware can run the plan, but installing now would stop until a local blocker clears (such as freeing memory or updating the NVIDIA driver); a tool without stack.state reports memory blocks as basis capacity or reason free-memory-required.
-         * @enum {string}
-         */
-        state: "ready" | "blocked-now" | "unavailable";
-        /** @description Upstream stack.hardwareCapable, separate from whether local models can install now; null when the tool cannot read the facts. */
-        hardwareCapable?: boolean | null;
-        /** @description Upstream stack.memory, present on a capacity basis; memory free now against what the plan needs. */
-        memory?: {
-          ramAvailableBytes: number;
-          ramRequiredBytes: number;
-          vramFreeBytes?: number;
-          vramRequiredBytes?: number;
-        };
-        /** @description Upstream stack.reasons. Clients choose their copy by code and its counts; message is upstream diagnostic text for logs, never shown or matched on. */
-        reasons: components["schemas"]["SetupReason"][];
-        /**
-         * @description Present when the upstream plan fits this computer's hardware only once other programs release the memory they hold now (reason free-memory-required); installing plans again against the memory free then.
-         * @enum {string}
-         */
-        basis?: "capacity";
-        selectedGpuIndex: number | null;
-        estimate: components["schemas"]["SetupLocalModelsEstimate"];
-        upgrade?: components["schemas"]["SetupUpgrade"];
-      };
       runtimes: {
         /** @enum {string} */
         choice: "codex" | "claude" | "pi";
@@ -1508,11 +1396,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["LocalModelsAuthority"];
-      };
-    };
+    requestBody?: never;
     responses: {
       /** @description Successful response */
       202: {

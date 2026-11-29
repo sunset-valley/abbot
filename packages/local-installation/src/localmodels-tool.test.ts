@@ -31,25 +31,22 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   BUNDLED_LOCALMODELS_KIT_FILENAME,
   bundledToolArchivePath,
-  clearResumeLocalModels,
   configuredDevTool,
   ensureLocalmodelsTool,
   localmodelsBifrostAddrFile,
   localmodelsBifrostDirectory,
+  localModelsLockFile,
   localmodelsLegacyToolsMarkerFile,
-  localmodelsResumeModelsFile,
   localmodelsStateDirectory,
   localmodelsToolsDirectory,
   prefetchLocalmodelsBifrost,
-  readOnDiskLoadedLibraryModels,
   readPublishedTool,
-  readResumeLocalModels,
   resolveLocalmodelsBifrostAddr,
   runLocalmodels,
   stopLocalmodels,
   validateToolSource,
+  withLocalModelsLock,
   withLocalmodelsToolCache,
-  writeResumeLocalModels,
 } from "./localmodels-tool.js";
 const roots: string[] = [];
 async function reopenDirectories(directory: string): Promise<void> {
@@ -2996,143 +2993,6 @@ print(json.dumps({"ok": True}))
   120_000,
 );
 
-test("stopLocalmodels records active models before unloading, preserves pending list across chained stops, and marks explicit empty stops", async () => {
-  const f = await fixture();
-  vi.stubEnv("LINGER_LOCALMODELS_TOOL_JSON", JSON.stringify(f.source));
-  let statusCalls = 0;
-  const runProc = vi.fn<typeof import("./process.js").runProcess>(
-    async (_file, args) => {
-      if (args.includes("status")) {
-        statusCalls += 1;
-        return {
-          code: 0,
-          stdout: JSON.stringify({
-            schema: "localmodels.library-status/v1",
-            models:
-              statusCalls === 1
-                ? [
-                    { id: "spark-x2.6-4b:Q4_K_M", state: "loaded" },
-                    { id: "qwen3.8-27b:UD-Q4_K_M", state: "loading" },
-                    {
-                      id: "crashed-model:Q4_K_M",
-                      state: "failed",
-                      error: { code: "HEALTH_CHECK_FAILED" },
-                    },
-                    {
-                      id: "stopped-dl:Q4_K_M",
-                      state: "failed",
-                      error: { code: "NETWORK_UNAVAILABLE" },
-                    },
-                    { id: "idle-model:Q4_K_M", state: "idle" },
-                  ]
-                : [
-                    { id: "spark-x2.6-4b:Q4_K_M", state: "idle" },
-                    { id: "qwen3.8-27b:UD-Q4_K_M", state: "idle" },
-                    { id: "crashed-model:Q4_K_M", state: "idle" },
-                    { id: "idle-model:Q4_K_M", state: "idle" },
-                  ],
-          }),
-          stderr: "",
-        };
-      }
-      return { code: 0, stdout: "{}", stderr: "" };
-    },
-  );
-  await stopLocalmodels(
-    f.home,
-    { signal: AbortSignal.timeout(5000), keepController: true },
-    { runProcess: runProc, cancelPollMs: 1, cancelWaitMs: 50 },
-  );
-  expect(await readResumeLocalModels(f.home)).toEqual([
-    "spark-x2.6-4b:Q4_K_M",
-    "qwen3.8-27b:UD-Q4_K_M",
-    "crashed-model:Q4_K_M",
-  ]);
-  if (process.platform !== "win32") {
-    expect((await stat(localmodelsResumeModelsFile(f.home))).mode & 0o777).toBe(
-      0o600,
-    );
-  }
-
-  // A follow-up stop (e.g. Windows setup `--stop` after the app already quit)
-  // sees all models idle and preserves the pending list rather than wiping it.
-  await stopLocalmodels(
-    f.home,
-    { signal: AbortSignal.timeout(5000) },
-    { runProcess: runProc },
-  );
-  expect(await readResumeLocalModels(f.home)).toEqual([
-    "spark-x2.6-4b:Q4_K_M",
-    "qwen3.8-27b:UD-Q4_K_M",
-    "crashed-model:Q4_K_M",
-  ]);
-
-  // If a previous restore finished one model and left another pending before a
-  // second quit, newly loaded models merge with the remaining pending list.
-  await writeResumeLocalModels(f.home, ["still-pending:Q4_K_M"]);
-  statusCalls = 0;
-  await stopLocalmodels(
-    f.home,
-    { signal: AbortSignal.timeout(5000), keepController: true },
-    { runProcess: runProc, cancelPollMs: 1, cancelWaitMs: 50 },
-  );
-  expect(await readResumeLocalModels(f.home)).toEqual([
-    "spark-x2.6-4b:Q4_K_M",
-    "qwen3.8-27b:UD-Q4_K_M",
-    "crashed-model:Q4_K_M",
-    "still-pending:Q4_K_M",
-  ]);
-
-  // After resume clears the record, a quit with downloaded models all idle
-  // records an explicit empty list so intentional unloads stay unloaded.
-  await clearResumeLocalModels(f.home);
-  statusCalls = 2;
-  await stopLocalmodels(
-    f.home,
-    { signal: AbortSignal.timeout(5000), keepController: true },
-    { runProcess: runProc },
-  );
-  expect(await readResumeLocalModels(f.home)).toEqual([]);
-});
-
-test("readOnDiskLoadedLibraryModels returns regular owned loaded model records and ignores idle or invalid files", async () => {
-  const f = await fixture();
-  const modelsDir = path.join(
-    localmodelsStateDirectory(f.home),
-    "library",
-    "models",
-  );
-  await mkdir(modelsDir, { recursive: true, mode: 0o700 });
-  // localmodels writes model records under default umask (0644), not 0600.
-  await writeFile(
-    path.join(modelsDir, "a.json"),
-    JSON.stringify({ id: "alpha:Q4_K_M", state: "loaded" }),
-    { mode: 0o644 },
-  );
-  await writeFile(
-    path.join(modelsDir, "b.json"),
-    JSON.stringify({ id: "beta:Q8_0", state: "idle" }),
-    { mode: 0o644 },
-  );
-  await writeFile(
-    path.join(modelsDir, "c.json"),
-    JSON.stringify({ id: "gamma:UD-Q4_K_XL", state: "loaded" }),
-    { mode: 0o644 },
-  );
-  await writeFile(
-    path.join(modelsDir, "bad.json"),
-    JSON.stringify({ id: "../evil", state: "loaded" }),
-    { mode: 0o644 },
-  );
-  await writeFile(path.join(modelsDir, "corrupt.json"), "{not json", {
-    mode: 0o644,
-  });
-  expect(await readOnDiskLoadedLibraryModels(f.home)).toEqual([
-    "alpha:Q4_K_M",
-    "gamma:UD-Q4_K_XL",
-  ]);
-});
-
 test("installs from a verified bundled kit archive offline without calling fetcher or deleting the archive", async () => {
   const f = await fixture();
   const bytes = await packed(f);
@@ -3293,4 +3153,65 @@ test("falls through to the normal download path when the bundled kit archive is 
   expect(tool.moduleDir).toBe(
     path.join(f.home, "tools", "localmodels", source.sha256, "modules"),
   );
+});
+
+// The Computer Daemon probes the lock for a moment after it starts.
+async function holdLocalModelsLock(home: string) {
+  await mkdir(path.join(home, "runtime/localmodels"), { recursive: true });
+  let release!: () => void;
+  let acquired!: () => void;
+  const locked = new Promise<void>((resolve) => (acquired = resolve));
+  const held = withLocalModelsLock(
+    home,
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+        acquired();
+      }),
+  );
+  await locked;
+  return async () => {
+    release();
+    await held;
+  };
+}
+test("the lock file sits beside the localmodels state directory, where the Computer Daemon looks for it", () => {
+  const home = path.join(os.tmpdir(), "home");
+  expect(localModelsLockFile(home)).toBe(
+    path.join(
+      path.dirname(localmodelsStateDirectory(home)),
+      "operation.sqlite",
+    ),
+  );
+});
+test("the lock waits out a holder that lets go within its retry window", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "local-models-lock-"));
+  roots.push(home);
+  const release = await holdLocalModelsLock(home);
+  setTimeout(() => void release(), 50);
+  const callback = vi.fn(async () => "ran");
+  await expect(
+    withLocalModelsLock(home, callback, {
+      busyWindowMs: 2000,
+      busyRetryMs: 10,
+    }),
+  ).resolves.toBe("ran");
+  expect(callback).toHaveBeenCalledTimes(1);
+});
+test("the lock reports INSTANCE_BUSY after its retry window", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "local-models-lock-"));
+  roots.push(home);
+  const release = await holdLocalModelsLock(home);
+  try {
+    const callback = vi.fn(async () => "ran");
+    await expect(
+      withLocalModelsLock(home, callback, {
+        busyWindowMs: 50,
+        busyRetryMs: 10,
+      }),
+    ).rejects.toMatchObject({ code: "INSTANCE_BUSY" });
+    expect(callback).not.toHaveBeenCalled();
+  } finally {
+    await release();
+  }
 });

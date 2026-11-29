@@ -5,7 +5,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { atomicPrivate, readPrivate, type Instance } from "./instance.js";
 import { runProcess } from "./process.js";
 import path from "node:path";
-import { localModelsEnvironment } from "./local-models.js";
 import { readByokEnvironment } from "./byok-source.js";
 import {
   localModelsConfig,
@@ -102,7 +101,6 @@ async function environment(instance: Instance): Promise<NodeJS.ProcessEnv> {
   return {
     ...inherited,
     ...(await managedRuntimeEnvironment(home, instance.root)),
-    ...(await localModelsEnvironment(instance)),
     ...(byok?.mode === "byok" ? byok.environment : {}),
     PATH: await runtimePath(instance),
     LINGER_COMPUTER_INSECURE_DEVELOPMENT_ORIGIN: instance.origin,
@@ -232,7 +230,6 @@ async function managedRuntimeState(instance: Instance) {
     instance.root,
   );
   const managed = runtimeEnvironmentFromDescriptors(descriptors);
-  Object.assign(managed, await localModelsEnvironment(instance));
   const byok = await readByokEnvironment(home);
   if (byok?.mode === "byok") Object.assign(managed, byok.environment);
   managed.PATH = await runtimePath(instance);

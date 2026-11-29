@@ -1,12 +1,5 @@
-import { INKLING_2_MINI_HF_URL } from "@linger/service-kit/featured-models";
 import { describe, expect, it } from "vitest";
 
-import {
-  INKLING_2_MINI_ANNOUNCEMENT_URL,
-  NVIDIA_DRIVER_DOWNLOAD_URL,
-  NVIDIA_DRIVER_GUIDE_URL,
-  SETUP_EXTERNAL_URLS,
-} from "../shared/setup.js";
 import { parseSetupCommand } from "./setup-command.js";
 
 describe("parseSetupCommand", () => {
@@ -27,9 +20,9 @@ describe("parseSetupCommand", () => {
     expect(
       parseSetupCommand({
         op: "local.start",
-        runtime: "local",
+        runtime: "pi",
       }),
-    ).toEqual({ op: "local.start", runtime: "local" });
+    ).toEqual({ op: "local.start", runtime: "pi" });
     expect(
       parseSetupCommand({ op: "diagnostics.send", action: "confirm" }),
     ).toEqual({ op: "diagnostics.send", action: "confirm" });
@@ -39,24 +32,6 @@ describe("parseSetupCommand", () => {
     expect(parseSetupCommand({ op: "local.location.reset" })).toEqual({
       op: "local.location.reset",
     });
-    expect(parseSetupCommand({ op: "local.recheck" })).toEqual({
-      op: "local.recheck",
-    });
-    expect(parseSetupCommand({ op: "driver.open-nvidia-app" })).toEqual({
-      op: "driver.open-nvidia-app",
-    });
-    expect(
-      parseSetupCommand({
-        op: "external.open",
-        url: NVIDIA_DRIVER_DOWNLOAD_URL,
-      }),
-    ).toEqual({ op: "external.open", url: NVIDIA_DRIVER_DOWNLOAD_URL });
-    expect(
-      parseSetupCommand({
-        op: "external.open",
-        url: NVIDIA_DRIVER_GUIDE_URL,
-      }),
-    ).toEqual({ op: "external.open", url: NVIDIA_DRIVER_GUIDE_URL });
     expect(parseSetupCommand({ op: "local.signin.start" })).toEqual({
       op: "local.signin.start",
     });
@@ -283,54 +258,17 @@ describe("parseSetupCommand", () => {
     ).toThrow();
   });
 
-  it("accepts only exact allowlisted HTTPS URLs for external.open", () => {
-    for (const url of SETUP_EXTERNAL_URLS)
-      expect(parseSetupCommand({ op: "external.open", url })).toEqual({
-        op: "external.open",
-        url,
-      });
-
-    for (const url of [
-      INKLING_2_MINI_HF_URL,
-      "https://evil.example.com/",
-      "http://thinkingmachines.ai/news/inkling-2-mini/",
-      `${INKLING_2_MINI_ANNOUNCEMENT_URL}?ref=test`,
-      `${INKLING_2_MINI_ANNOUNCEMENT_URL}#top`,
-      `${INKLING_2_MINI_ANNOUNCEMENT_URL}extra`,
-      "javascript:alert(1)",
-      "file:///etc/passwd",
-      "",
+  it("refuses the commands of removed features", () => {
+    // The schema offers no local model runtime, external links, NVIDIA
+    // driver actions or manual inspection; the page ships with this app.
+    for (const command of [
+      { op: "local.start", runtime: "local" },
+      { op: "local.recheck" },
+      { op: "external.open", url: "https://example.com/" },
+      { op: "driver.open-nvidia-app" },
+      { op: "driver.start-install" },
+      { op: "driver.clear-state" },
     ])
-      expect(() => parseSetupCommand({ op: "external.open", url })).toThrow();
-
-    expect(() => parseSetupCommand({ op: "external.open" })).toThrow();
-    expect(() =>
-      parseSetupCommand({
-        op: "external.open",
-        url: INKLING_2_MINI_ANNOUNCEMENT_URL,
-        extra: true,
-      }),
-    ).toThrow();
-  });
-
-  it("validates driver update setup commands strictly", () => {
-    expect(
-      parseSetupCommand({
-        op: "driver.start-install",
-        requiredCuda: "13.0",
-      }),
-    ).toEqual({
-      op: "driver.start-install",
-      requiredCuda: "13.0",
-    });
-    expect(parseSetupCommand({ op: "driver.clear-state" })).toEqual({
-      op: "driver.clear-state",
-    });
-    expect(() =>
-      parseSetupCommand({
-        op: "driver.start-install",
-        requiredCuda: "13.0; rm -rf /",
-      }),
-    ).toThrow();
+      expect(() => parseSetupCommand(command)).toThrow();
   });
 });

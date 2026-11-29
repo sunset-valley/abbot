@@ -13,7 +13,7 @@ Options:
   --checkout <dir>             Explicit LINGER_CHECKOUT directory for Quick Install
   --localmodels <dir>          Path to an llm-inference-lab checkout (Python edits apply live without restarts)
   --localmodels-python <path>  Explicit Python executable for --localmodels (defaults to <dir>/.venv)
-  --debug <spec>               Set LOCALMODELS_DEBUG (e.g. simulate, tiny, simulate:download_ms=1500,vram_gb=24)
+  --debug <spec>               Set LOCALMODELS_DEBUG for the localmodels kit (packages/local-installation/AGENTS.md)
   --profile <name>             Isolated profile under .linger-runtime/desktop-dev/<name> (default: dev)
   --reset                      Wipe the isolated profile's user-data and home before launch
   --skip-daemon                Skip Go daemon rebuilds when a daemon binary is already present
