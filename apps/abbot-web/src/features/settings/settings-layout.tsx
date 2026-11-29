@@ -1,4 +1,4 @@
-import { Bot, Monitor, SlidersHorizontal } from "lucide-react";
+import { Monitor, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, Outlet, useParams } from "react-router";
 import { cn } from "@/components/ui/cn";
@@ -54,11 +54,6 @@ export function SettingsLayout() {
           to={`${base}/computers`}
           icon={<Monitor />}
           label={t("settings.computers")}
-        />
-        <Tab
-          to={`${base}/agents`}
-          icon={<Bot />}
-          label={t("settings.agents")}
         />
       </nav>
       <div className="min-w-0 flex-1 overflow-y-auto">

@@ -95,11 +95,11 @@ function initialPlacement(agent: TenantAgent | undefined): Partial<Placement> {
 
 function AgentForm({
   tenantId,
-  computers,
+  computer,
   agent,
 }: {
   tenantId: string;
-  computers: LocalComputer[];
+  computer: LocalComputer;
   agent?: TenantAgent;
 }) {
   const navigate = useNavigate();
@@ -111,15 +111,14 @@ function AgentForm({
   const [shared, setShared] = useState(
     agent ? agent.visibility_scope === "workspace" : false,
   );
+  // The agent runs on the computer whose page this form opened from.
+  const computers = [computer];
   const [placement, setPlacement] = useState(() =>
     settlePlacement(computers, initialPlacement(agent)),
   );
   const mutation = agent ? update : create;
-  const listPath = `/t/${tenantId}/settings/agents`;
+  const listPath = `/t/${tenantId}/settings/computers/${computer.computer_id}`;
 
-  const computer = computers.find(
-    (c) => c.computer_id === placement.computerId,
-  );
   const runtimes = readyRuntimes(computer, initialPlacement(agent).runtimeType);
   const runtime = runtimes.find((r) => r.type === placement.runtimeType);
   const model = runtime?.models.find((m) => m.id === placement.model);
@@ -200,23 +199,10 @@ function AgentForm({
           />
         </Labeled>
       </SettingsSection>
-      <SettingsSection title={t("agents.runtime")}>
+      <SettingsSection
+        title={t("agents.runtimeOn", { computer: computer.display_name })}
+      >
         <div className="grid gap-4 sm:grid-cols-2">
-          <Labeled id="agent-computer" label={t("agents.computer")}>
-            <Select
-              id="agent-computer"
-              value={placement.computerId}
-              onChange={(computerId) => choose({ computerId })}
-              options={computers.map((c) => ({
-                value: c.computer_id,
-                label: `${c.display_name} · ${t(
-                  c.status === "online"
-                    ? "computers.online"
-                    : "computers.offline",
-                )}`,
-              }))}
-            />
-          </Labeled>
           <Labeled id="agent-runtime" label={t("agents.runtime")}>
             <Select
               id="agent-runtime"
@@ -307,9 +293,9 @@ function AgentForm({
   );
 }
 
-/** settings/agents/new and settings/agents/:agentId. */
+/** settings/computers/:computerId/agents/new and .../agents/:agentId. */
 export function AgentFormPage() {
-  const { tenantId = "", agentId } = useParams();
+  const { tenantId = "", computerId, agentId } = useParams();
   const computers = useComputers(tenantId);
   const agents = useAgents(tenantId);
   if (computers.isPending || (agentId && agents.isPending))
@@ -318,20 +304,24 @@ export function AgentFormPage() {
         <Spinner />
       </div>
     );
+  const computer = computers.data?.find((c) => c.computer_id === computerId);
+  if (!computer) return <p className="text-muted">{t("computers.notFound")}</p>;
   const agent = agentId
-    ? agents.data?.find((item) => item.actor.id === agentId)
+    ? agents.data?.find(
+        (item) =>
+          item.actor.id === agentId &&
+          item.runtime.placement?.computer_id === computerId,
+      )
     : undefined;
   if (agentId && !agent)
     return <p className="text-muted">{t("agents.notFound")}</p>;
-  if (!computers.data || computers.data.length === 0)
-    return <p className="text-muted">{t("agents.needComputer")}</p>;
   return (
     <AgentForm
       // After a conflict the refetched revision arrives as a prop, so the
       // reader's edits stay and the next save is checked against it.
       key={agent?.actor.id ?? "new"}
       tenantId={tenantId}
-      computers={computers.data}
+      computer={computer}
       agent={agent}
     />
   );

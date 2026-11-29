@@ -1,14 +1,14 @@
-import { Check, Copy, Folder, Monitor } from "lucide-react";
+import { Check, ChevronRight, Copy, Monitor } from "lucide-react";
 import { useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
 import { SettingsSection } from "@/features/settings/settings-layout";
-import { t, type MessageKey } from "@/i18n";
-import { ApiError } from "@/lib/api";
+import { t } from "@/i18n";
 import { formatListTime } from "@/features/rooms/format";
-import { useComputers, useRemoveComputer, type LocalComputer } from "./queries";
+import { AgentList, agentsByComputer } from "./agent-list";
+import { useAgents, useComputers, type LocalComputer } from "./queries";
 
 type Platform = "unix" | "windows";
 
@@ -71,144 +71,56 @@ function ConnectPanel() {
   );
 }
 
-const removeErrors: Record<string, MessageKey> = {
-  LOCAL_COMPUTER_HAS_AGENTS: "computers.hasAgents",
-  LOCAL_COMPUTER_BUSY: "computers.busy",
-};
-
-function ComputerCard({
-  computer,
-  tenantId,
-}: {
-  computer: LocalComputer;
-  tenantId: string;
-}) {
-  const remove = useRemoveComputer(tenantId);
+/** Online state, shared by the list and the computer page. */
+export function ComputerStatus({ computer }: { computer: LocalComputer }) {
   const online = computer.status === "online";
-  const errorCode =
-    remove.error instanceof ApiError ? remove.error.code : undefined;
-
-  const onRemove = () => {
-    if (
-      window.confirm(
-        t("computers.removeConfirm", { name: computer.display_name }),
-      )
-    )
-      remove.mutate(computer.computer_id);
-  };
-
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-line bg-raised p-4">
-      <div className="flex items-start gap-3">
-        <Monitor className="mt-0.5 size-5 shrink-0 text-faint" />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">{computer.display_name}</span>
-            <span
-              className={cn(
-                "flex items-center gap-1 text-[12px]",
-                online ? "text-success" : "text-faint",
-              )}
-            >
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  online ? "bg-success" : "bg-faint",
-                )}
-              />
-              {t(online ? "computers.online" : "computers.offline")}
-            </span>
-            {computer.upgrade_required && (
-              <span className="rounded-sm bg-marker-soft px-1.5 text-[11.5px] font-medium text-marker">
-                {t("computers.upgrade")}
-              </span>
-            )}
-          </div>
-          <div className="text-[12.5px] text-faint">
-            {[
-              computer.platform,
-              computer.daemon_version && `v${computer.daemon_version}`,
-              !online &&
-                computer.last_seen_at &&
-                t("computers.lastSeen", {
-                  time: formatListTime(computer.last_seen_at),
-                }),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
-        </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          loading={remove.isPending}
-          onClick={onRemove}
-        >
-          {t("computers.remove")}
-        </Button>
-      </div>
-      {remove.isError && (
-        <p className="text-[12.5px] text-danger">
-          {t(
-            (errorCode && removeErrors[errorCode]) || "computers.removeFailed",
-          )}
-        </p>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <h3 className="mb-1 text-[12px] font-medium text-muted">
-            {t("computers.runtimes")}
-          </h3>
-          {computer.runtimes.length === 0 ? (
-            <p className="text-[12.5px] text-faint">
-              {t("computers.noRuntimes")}
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-0.5 text-[12.5px]">
-              {computer.runtimes.map((runtime) => (
-                <li key={runtime.type} className="flex items-center gap-2">
-                  <span className="font-medium">{runtime.type}</span>
-                  {runtime.version && (
-                    <span className="text-faint">{runtime.version}</span>
-                  )}
-                  <span
-                    className={cn(
-                      "ml-auto",
-                      runtime.status === "ready"
-                        ? "text-success"
-                        : "text-warning",
-                    )}
-                  >
-                    {t(`runtime.${runtime.status}`)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {computer.workspace_grants.length > 0 && (
-          <div>
-            <h3 className="mb-1 text-[12px] font-medium text-muted">
-              {t("computers.workspaces")}
-            </h3>
-            <ul className="flex flex-col gap-0.5 text-[12.5px]">
-              {computer.workspace_grants.map((grant) => (
-                <li key={grant.grant_id} className="flex items-center gap-1.5">
-                  <Folder className="size-3.5 text-faint" />
-                  <span className="truncate">{grant.label}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+    <>
+      <span
+        className={cn(
+          "flex items-center gap-1 text-[12px]",
+          online ? "text-success" : "text-faint",
         )}
-      </div>
-    </div>
+      >
+        <span
+          className={cn(
+            "size-1.5 rounded-full",
+            online ? "bg-success" : "bg-faint",
+          )}
+        />
+        {t(online ? "computers.online" : "computers.offline")}
+      </span>
+      {computer.upgrade_required && (
+        <span className="rounded-sm bg-marker-soft px-1.5 text-[11.5px] font-medium text-marker">
+          {t("computers.upgrade")}
+        </span>
+      )}
+    </>
   );
+}
+
+export function computerMeta(computer: LocalComputer) {
+  return [
+    computer.platform,
+    computer.daemon_version && `v${computer.daemon_version}`,
+    computer.status !== "online" &&
+      computer.last_seen_at &&
+      t("computers.lastSeen", { time: formatListTime(computer.last_seen_at) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function ComputersPage() {
   const { tenantId = "" } = useParams();
   const computers = useComputers(tenantId);
+  const agents = useAgents(tenantId);
+  const groups = agentsByComputer(agents.data ?? []);
+  const known = new Set(computers.data?.map((c) => c.computer_id));
+  // Agents whose computer is gone or was never set have no page of their own.
+  const unplaced = [...groups]
+    .filter(([computerId]) => !known.has(computerId))
+    .flatMap(([, list]) => list);
   return (
     <>
       <p className="text-muted">{t("computers.intro")}</p>
@@ -223,14 +135,39 @@ export function ComputersPage() {
           <p className="text-faint">{t("computers.empty")}</p>
         ) : (
           computers.data.map((computer) => (
-            <ComputerCard
+            <Link
               key={computer.computer_id}
-              computer={computer}
-              tenantId={tenantId}
-            />
+              to={`/t/${tenantId}/settings/computers/${computer.computer_id}`}
+              className="flex items-center gap-3 rounded-md border border-line bg-raised p-4 hover:border-line-strong"
+            >
+              <Monitor className="size-5 shrink-0 text-faint" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">{computer.display_name}</span>
+                  <ComputerStatus computer={computer} />
+                </div>
+                <div className="text-[12.5px] text-faint">
+                  {computerMeta(computer)}
+                </div>
+              </div>
+              <span className="shrink-0 text-[12.5px] text-muted">
+                {t("computers.agentCount", {
+                  count: String(groups.get(computer.computer_id)?.length ?? 0),
+                })}
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-faint" />
+            </Link>
           ))
         )}
       </SettingsSection>
+      {unplaced.length > 0 && (
+        <SettingsSection title={t("computers.unplaced")}>
+          <p className="text-[13px] text-muted">
+            {t("computers.unplacedHint")}
+          </p>
+          <AgentList tenantId={tenantId} agents={unplaced} />
+        </SettingsSection>
+      )}
       <ConnectPanel />
     </>
   );

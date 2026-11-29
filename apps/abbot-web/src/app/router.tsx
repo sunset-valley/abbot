@@ -1,5 +1,6 @@
 import {
   Navigate,
+  useParams,
   Outlet,
   createBrowserRouter,
   useLocation,
@@ -9,7 +10,7 @@ import { LoginPage } from "@/features/auth/login-page";
 import { primaryTenantId, useSession } from "@/features/auth/session";
 import { LibraryHome, WikiHome } from "@/features/library/library-home";
 import { AgentFormPage } from "@/features/computers/agent-form-page";
-import { AgentsPage } from "@/features/computers/agents-page";
+import { ComputerPage } from "@/features/computers/computer-page";
 import { ComputersPage } from "@/features/computers/computers-page";
 import { ConnectComputerPage } from "@/features/computers/connect-computer-page";
 import { SettingsLayout } from "@/features/settings/settings-layout";
@@ -61,6 +62,12 @@ function HomeRedirect() {
   return <Navigate to={`/t/${tenantId}/rooms`} replace />;
 }
 
+/** Agents now live under their computer; keeps old settings links working. */
+function ToComputers() {
+  const { tenantId = "" } = useParams();
+  return <Navigate to={`/t/${tenantId}/settings/computers`} replace />;
+}
+
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage />, errorElement: <RouteError /> },
   {
@@ -91,9 +98,18 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <GeneralSettings /> },
               { path: "computers", element: <ComputersPage /> },
-              { path: "agents", element: <AgentsPage /> },
-              { path: "agents/new", element: <AgentFormPage /> },
-              { path: "agents/:agentId", element: <AgentFormPage /> },
+              { path: "computers/:computerId", element: <ComputerPage /> },
+              {
+                path: "computers/:computerId/agents/new",
+                element: <AgentFormPage />,
+              },
+              {
+                path: "computers/:computerId/agents/:agentId",
+                element: <AgentFormPage />,
+              },
+              // Agents live under their computer; keep old links working.
+              { path: "agents", element: <ToComputers /> },
+              { path: "agents/:agentId", element: <ToComputers /> },
             ],
           },
         ],

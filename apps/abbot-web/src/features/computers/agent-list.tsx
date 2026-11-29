@@ -1,17 +1,13 @@
-import { MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router";
+import { MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { Link, useNavigate } from "react-router";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { Spinner } from "@/components/ui/spinner";
 import { useSession } from "@/features/auth/session";
-import { SettingsSection } from "@/features/settings/settings-layout";
 import { t, type MessageKey } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import {
   useAgentAvailability,
-  useAgents,
-  useComputers,
   useDeleteAgent,
   useOpenDirectRoom,
   type AgentAvailability,
@@ -33,13 +29,13 @@ const deleteErrors: Record<string, MessageKey> = {
 function AgentRow({
   agent,
   availability,
-  computerName,
+  editPath,
   tenantId,
   isOwner,
 }: {
   agent: TenantAgent;
   availability?: AgentAvailability;
-  computerName?: string;
+  editPath?: string;
   tenantId: string;
   isOwner: boolean;
 }) {
@@ -94,7 +90,6 @@ function AgentRow({
             {[
               placement?.runtime_type,
               agent.runtime.model,
-              computerName,
               t(
                 agent.visibility_scope === "workspace"
                   ? "agents.shared"
@@ -117,9 +112,9 @@ function AgentRow({
             <MessageSquare className="size-3.5" />
             {t("agents.message")}
           </Button>
-          {isOwner && (
+          {isOwner && editPath && (
             <Link
-              to={`/t/${tenantId}/settings/agents/${agent.actor.id}`}
+              to={editPath}
               title={t("agents.edit")}
               aria-label={t("agents.edit")}
               className="grid size-7 place-items-center rounded-sm text-muted hover:bg-hover hover:text-ink"
@@ -150,76 +145,42 @@ function AgentRow({
   );
 }
 
-export function AgentsPage() {
-  const { tenantId = "" } = useParams();
-  const agents = useAgents(tenantId);
+/** Agents placed on one computer, or with no computer when `computerId` is unset. */
+export function AgentList({
+  tenantId,
+  agents,
+  computerId,
+}: {
+  tenantId: string;
+  agents: readonly TenantAgent[];
+  computerId?: string;
+}) {
   const availability = useAgentAvailability(tenantId);
-  const computers = useComputers(tenantId);
   const session = useSession();
   const selfIds = new Set(
     session.data?.identity.actors.map((actor) => actor.id) ?? [],
   );
-  const computerNames = new Map(
-    computers.data?.map((computer) => [
-      computer.computer_id,
-      computer.display_name,
-    ]) ?? [],
-  );
-  const hasComputer = (computers.data?.length ?? 0) > 0;
+  return agents.map((agent) => (
+    <AgentRow
+      key={agent.actor.id}
+      agent={agent}
+      availability={availability.data?.get(agent.actor.id)}
+      editPath={
+        computerId &&
+        `/t/${tenantId}/settings/computers/${computerId}/agents/${agent.actor.id}`
+      }
+      tenantId={tenantId}
+      isOwner={selfIds.has(agent.created_by.id)}
+    />
+  ));
+}
 
-  return (
-    <>
-      <p className="text-muted">{t("agents.intro")}</p>
-      <SettingsSection
-        title={t("settings.agents")}
-        action={
-          hasComputer ? (
-            <Link
-              to={`/t/${tenantId}/settings/agents/new`}
-              className="flex h-7 items-center gap-1.5 rounded-sm bg-accent px-2.5 text-[13px] font-medium text-on-accent hover:bg-accent-hover"
-            >
-              <Plus className="size-3.5" />
-              {t("agents.new")}
-            </Link>
-          ) : undefined
-        }
-      >
-        {!computers.isPending && !hasComputer && (
-          <p className="rounded-md bg-sunken px-3 py-2 text-[13px] text-muted">
-            {t("agents.needComputer")}{" "}
-            <Link
-              to={`/t/${tenantId}/settings/computers`}
-              className="font-medium text-accent hover:underline"
-            >
-              {t("computers.connect")}
-            </Link>
-          </p>
-        )}
-        {agents.isPending ? (
-          <div className="grid place-items-center py-6 text-faint">
-            <Spinner />
-          </div>
-        ) : agents.isError ? (
-          <p className="text-danger">{t("error.title")}</p>
-        ) : agents.data.length === 0 ? (
-          <p className="text-faint">{t("agents.empty")}</p>
-        ) : (
-          agents.data.map((agent) => (
-            <AgentRow
-              key={agent.actor.id}
-              agent={agent}
-              availability={availability.data?.get(agent.actor.id)}
-              computerName={
-                agent.runtime.placement?.computer_id
-                  ? computerNames.get(agent.runtime.placement.computer_id)
-                  : undefined
-              }
-              tenantId={tenantId}
-              isOwner={selfIds.has(agent.created_by.id)}
-            />
-          ))
-        )}
-      </SettingsSection>
-    </>
-  );
+/** Groups agents by the computer they run on; "" holds the unplaced ones. */
+export function agentsByComputer(agents: readonly TenantAgent[]) {
+  const groups = new Map<string, TenantAgent[]>();
+  for (const agent of agents) {
+    const key = agent.runtime.placement?.computer_id ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), agent]);
+  }
+  return groups;
 }
