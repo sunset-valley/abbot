@@ -21,8 +21,7 @@ info:
     prepared (target operation or provider), cancel (target operation or
     model_invoke), execute and executed (kind session_compact, model_invoke,
     computer_tool, skills_scan, browser_connect, computer_permission,
-    local_models, model_source, debug_history or
-    cli_credential), agent_runner.state (state ready, removed or failed) and
+    model_source, debug_history or cli_credential), agent_runner.state (state ready, removed or failed) and
     operation.input_result (outcome accepted, rejected or closed); the
     Operation family carries operation.start, operation.input, operation.ack,
     operation.accepted, operation.event and the three terminal outcomes.
@@ -44,8 +43,8 @@ info:
     Codex, Claude, Pi or Antigravity Runtime that has no Context, takes no
     execution slot and is not in the Operation ledger. Its optional model
     selects the provider model explicitly (sent only to a Computer release that
-    decodes it), matching Agent Runs and loading a named Pi library model on
-    demand; when omitted, the Runtime uses its default. Pi and Antigravity
+    decodes it), matching Agent Runs; when omitted, the Runtime uses its
+    default. Its obsolete wake_local_model still decodes and is ignored. Pi and Antigravity
     calls have no workspace tools. The service sends Pi calls and Antigravity
     calls only to Computer releases that can decode them, and the Daemon
     reports antigravity_transcript history results only after a runner.welcome
@@ -67,23 +66,6 @@ info:
     started. Responses carry the same owner and connection epoch.
     Disconnect/timeout means an unknown outcome; the caller must inspect
     effects and must not automatically replay actions.
-    execute with kind local_models acts on the Computer's localmodels
-    library (download, cancel, load with unload_first, unload, remove, or
-    refresh). The Computer answers executed with outcome accepted or refused
-    at once and supervises the long-running localmodels job itself; progress
-    and outcomes reach the service only as runner.local_models snapshots,
-    which the Computer sends after a runner.welcome whose service_features
-    names local_models, after every library change, and at most every 2
-    seconds while a download or load runs. Extended diagnostic reasons,
-    refusal codes, and optional debug-mode metadata travel only after a
-    runner.welcome whose service_features names local_models_diagnostics.
-    Per-model inference engine fields (engine, engine_label, concurrency,
-    host_ram_bytes) travel only after a runner.welcome whose service_features
-    names local_models_engine, advertised to Computer 0.61.0 and later.
-    Per-model concurrency_probing (indicating a post-load max-concurrency probe
-    is running before reporting loaded) travels only after a runner.welcome
-    whose service_features names local_models_concurrency_probe, advertised to
-    Computer 0.64.0 and later.
     execute with kind session_compact compacts the native session of the process
     parked for a Context with the Runtime's own compaction (Codex, Claude, Pi,
     or Antigravity), answering executed with kind session_compact (or no_process
@@ -92,17 +74,14 @@ info:
     (runtime_type "antigravity") is sent only to Computer 0.66.0 and later,
     because older Computers reject those runtime_type values and close the
     connection.
-    Elastic admission metadata (minimum_memory_bytes, degraded,
-    requested_posture, effective_posture, degradation_reason,
-    memory_pressure_warning, oom_retries, forced, plus shortfall_bytes and
-    can_force on errors and refusals) travels only after a runner.welcome whose
-    service_features names local_models_admission_v2. Pre-run.started
-    status.changed events with stage loading_local_model travel only after a
-    runner.welcome whose service_features names local_model_loading_status.
     execute with kind model_source reads or switches the Computer's model
-    source. A BYOK input names its address as base_url, path and endpoint
-    with an explicit protocol, and the Computer sends one request there; the
-    service sends a BYOK input only to a Computer release that decodes it.
+    source between subscription and byok. The retired local mode (and its
+    local_model_id) still decodes so an older Agent Service cannot close the
+    connection, and the Computer refuses it; a Computer whose kit still
+    records it reports mode local in its status. A BYOK input names its
+    address as base_url, path and endpoint with an explicit protocol, and the
+    Computer sends one request there; the service sends a BYOK input only to a
+    Computer release that decodes it.
     The Computer's BYOK summary carries path and endpoint only after a
     runner.welcome whose service_features names byok_endpoint.
     Reasoning efforts beyond the legacy 7-value set travel in
@@ -114,8 +93,13 @@ info:
     "unknown") only after a runner.welcome whose service_features names
     antigravity_usage_provider, so older Agent Services that do not accept
     "antigravity" in RunUsage.provider never close the connection.
-    The local_voice_asr service feature is obsolete: Agent Services no longer
-    advertise it and Computers ignore it, so no local speech frames travel.
+    The local_voice_asr service feature and the local_models feature family
+    are obsolete: Agent Services no longer advertise them and Computers
+    ignore them, so no local speech or local model library frames travel
+    (runner.local_models, execute and executed with kind local_models, and
+    pre-run.started status.changed events with stage loading_local_model).
+    The loading_local_model stage and the local_model_unavailable failure
+    code stay decodable for older Computers.
 x-frame-limits:
   maxBytes: 4194304
   maxDepth: 32

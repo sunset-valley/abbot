@@ -14,7 +14,6 @@ export type AgentToDaemonEnvelope =
   | CapabilitySkillsScan
   | CapabilityBrowserConnect
   | CapabilityComputerPermission
-  | CapabilityLocalModelsExecute
   | CapabilityModelSource
   | OperationPrepare
   | ProviderPrepare
@@ -30,7 +29,7 @@ export type ProtocolVersion = "2";
 export type Id = string;
 export type PositiveInteger = number;
 /**
- * An optional Runner behavior the Agent Service accepts. An older service rejects its frames as a protocol violation.
+ * An optional Runner behavior the Agent Service accepts. An older service rejects its frames as a protocol violation. The local_models family (local_models, local_models_diagnostics, local_models_engine, local_models_concurrency_probe, local_model_unavailable, local_models_external_holders, local_models_storage, local_models_admission_v2, local_model_loading_status) and local_voice_asr are obsolete: services no longer advertise them and Computers ignore them.
  */
 export type ServiceFeature =
   | "local_models"
@@ -115,36 +114,19 @@ export type CapabilityComputerPermission = LocalSkillCommandIdentity & {
   permission?: "screen_recording" | "accessibility";
   kind: "computer_permission";
 };
-/**
- * Ask the Computer to act on its model library. The Computer answers at once with accepted or refused and supervises the localmodels job itself; progress and the outcome arrive as runner.local_models snapshots. refresh rereads the library and needs no model_id; every other action names one. unload_first is only for load.
- */
-export type CapabilityLocalModelsExecute = LocalSkillCommandIdentity & {
-  type: "execute";
-  kind: "local_models";
-  action: "download" | "cancel" | "load" | "unload" | "remove" | "refresh";
-  model_id?: LocalModelId;
-  /**
-   * @maxItems 64
-   */
-  unload_first?: LocalModelId[];
-  /**
-   * Only for load. Override the memory safety guard when the Computer allows forced loading.
-   */
-  force?: boolean;
-} & {
-  [k: string]: unknown;
-};
-/**
- * Stable localmodels library id: catalog id and variant, such as qwen3-4b:Q4_K_M.
- */
-export type LocalModelId = string;
 export type CapabilityModelSource = LocalSkillCommandIdentity & {
   type: "execute";
   kind: "model_source";
   action: "status" | "test" | "models" | "apply";
+  /**
+   * local is the retired local model source, decoded only so an older Agent Service cannot close the connection; the Computer refuses it with MODEL_SOURCE_INVALID.
+   */
   mode?: "local" | "subscription" | "byok";
   runtime?: "claude" | "codex" | "pi";
-  local_model_id?: LocalModelId;
+  /**
+   * Sent only by an older Agent Service for the retired local source; the Computer ignores it.
+   */
+  local_model_id?: string;
   byok?: ByokConfigInput;
 };
 /**
@@ -230,7 +212,6 @@ export type DaemonToAgentEnvelope =
   | RunnerHello
   | RunnerHeartbeat
   | RunnerRuntimeDiagnostics
-  | RunnerLocalModels
   | RuntimeRegistrationObserved
   | AgentRunnerReady
   | AgentRunnerRemoved
@@ -244,8 +225,6 @@ export type DaemonToAgentEnvelope =
   | CapabilityBrowserFailed
   | CapabilityComputerPermissionSucceeded
   | CapabilityComputerPermissionFailed
-  | CapabilityLocalModelsAccepted
-  | CapabilityLocalModelsRefused
   | CapabilityModelSourceSucceeded
   | CapabilityModelSourceFailed
   | OperationPrepared
@@ -340,71 +319,6 @@ export type ActiveOperation = OperationScope & {
   last_acked_seq: NonNegativeInteger;
 };
 export type NonNegativeInteger = number;
-/**
- * Why a Computer reports no model library: TOOL_NOT_INSTALLED when the Computer config names no localmodels tool, TOOL_FAILED when the tool did not answer library status.
- */
-export type LocalModelsUnavailableCode = "TOOL_NOT_INSTALLED" | "TOOL_FAILED";
-/**
- * A place a model can live: gpu:<index>, system (RAM beside GPUs) or unified (RAM of a GPU-less or Apple silicon host).
- */
-export type LocalModelPoolId = string;
-/**
- * Closed localmodels library error set. Extend it only together with the localmodels library contract; UNKNOWN_ERROR preserves forward compatibility with newer localmodels releases.
- */
-export type LocalModelErrorCode =
-  | "MODEL_UNKNOWN"
-  | "INVALID_STATE"
-  | "JOB_RUNNING"
-  | "MEMORY_INSUFFICIENT"
-  | "DISK_INSUFFICIENT"
-  | "PLATFORM_UNSUPPORTED"
-  | "GPU_UNSUPPORTED"
-  | "DRIVER_UPDATE_REQUIRED"
-  | "RUNTIME_DEPENDENCY_MISSING"
-  | "LOAD_NO_ROOM"
-  | "DOWNLOAD_FAILED"
-  | "CHECKSUM_MISMATCH"
-  | "NETWORK_UNAVAILABLE"
-  | "ENGINE_START_FAILED"
-  | "HEALTH_CHECK_FAILED"
-  | "OUT_OF_MEMORY"
-  | "MODEL_FILES_MISSING"
-  | "GATEWAY_REGISTRATION_FAILED"
-  | "CANCELLED"
-  | "UNKNOWN_ERROR";
-/**
- * Model family for brand presentation; never inferred from name.
- */
-export type LocalModelFamily =
-  | "qwen"
-  | "gemma"
-  | "llama"
-  | "openai"
-  | "deepseek"
-  | "mistral"
-  | "phi"
-  | "glm"
-  | "kimi"
-  | "claude"
-  | "grok"
-  | "other";
-/**
- * Weight activation topology: dense activates all parameters per token; moe activates a subset.
- */
-export type LocalModelArchitecture = "dense" | "moe";
-/**
- * Model capability verified by localmodels on this platform.
- */
-export type LocalModelCapability =
-  | "vision"
-  | "tool_use"
-  | "reasoning"
-  | "coding"
-  | "multilingual";
-/**
- * Symmetric KV-cache quantization of a model posture; omitted when asymmetric or unknown.
- */
-export type LocalModelKvQuant = "f16" | "q8_0" | "q4_0";
 export type AgentRunnerReady = AgentRunnerWireIdentity & {
   type: "agent_runner.state";
   runner_pid: PositiveInteger;
@@ -490,53 +404,6 @@ export type CapabilityComputerPermissionFailed = LocalSkillCommandIdentity & {
   kind: "computer_permission";
   outcome: "failed";
 };
-/**
- * The Computer started the action, or for refresh queued a fresh snapshot.
- */
-export type CapabilityLocalModelsAccepted = LocalSkillCommandIdentity & {
-  type: "executed";
-  kind: "local_models";
-  action: "download" | "cancel" | "load" | "unload" | "remove" | "refresh";
-  model_id?: LocalModelId;
-  outcome: "accepted";
-};
-/**
- * The Computer did not start the action; nothing changed on it.
- */
-export type CapabilityLocalModelsRefused = LocalSkillCommandIdentity & {
-  type: "executed";
-  kind: "local_models";
-  action: "download" | "cancel" | "load" | "unload" | "remove" | "refresh";
-  model_id?: LocalModelId;
-  refusal: LocalModelActionRefusal;
-  outcome: "refused";
-};
-/**
- * Why the Computer refused an action before it started: a localmodels library error or a reason the library is unavailable.
- */
-export type LocalModelActionRefusalCode =
-  | "MODEL_UNKNOWN"
-  | "INVALID_STATE"
-  | "JOB_RUNNING"
-  | "MEMORY_INSUFFICIENT"
-  | "DISK_INSUFFICIENT"
-  | "PLATFORM_UNSUPPORTED"
-  | "GPU_UNSUPPORTED"
-  | "DRIVER_UPDATE_REQUIRED"
-  | "RUNTIME_DEPENDENCY_MISSING"
-  | "LOAD_NO_ROOM"
-  | "DOWNLOAD_FAILED"
-  | "CHECKSUM_MISMATCH"
-  | "NETWORK_UNAVAILABLE"
-  | "ENGINE_START_FAILED"
-  | "HEALTH_CHECK_FAILED"
-  | "OUT_OF_MEMORY"
-  | "MODEL_FILES_MISSING"
-  | "GATEWAY_REGISTRATION_FAILED"
-  | "CANCELLED"
-  | "UNKNOWN_ERROR"
-  | "TOOL_NOT_INSTALLED"
-  | "TOOL_FAILED";
 export type CapabilityModelSourceSucceeded = LocalSkillCommandIdentity & {
   type: "executed";
   kind: "model_source";
@@ -880,7 +747,7 @@ export interface RunnerWelcome {
    */
   context_content_url?: string;
   /**
-   * Runner behaviors this Agent Service accepts beyond the protocol 2 base. A Computer sends runner.local_models and runs execute with kind local_models only when the list names local_models. The service sends the field only to a Computer release that decodes it.
+   * Runner behaviors this Agent Service accepts beyond the protocol 2 base. The service sends the field only to a Computer release that decodes it.
    */
   service_features?: ServiceFeature[];
 }
@@ -1110,7 +977,7 @@ export interface ModelInvoke {
    */
   session_key?: string;
   /**
-   * Whether the Computer may load an unloaded local model to answer this call. Omitted defaults to true for backward compatibility; sent only to a Computer release that decodes it.
+   * Obsolete. An older Agent Service set it to keep background calls from waking a standby local model; Computers decode it and ignore it.
    */
   wake_local_model?: boolean;
 }
@@ -1335,540 +1202,6 @@ export interface RunnerRuntimeDiagnostics {
   sent_at: Timestamp;
   revision: PositiveInteger;
   runtime_diagnostics: RuntimeDiagnostics;
-}
-/**
- * The Computer's model library. Sent after a runner.welcome whose service_features names local_models, after every library change, and at most every 2 seconds while a download or load runs. revision grows within one connection.
- */
-export interface RunnerLocalModels {
-  type: "runner.local_models";
-  protocol_version: ProtocolVersion;
-  runner_id: Id;
-  sent_at: Timestamp;
-  revision: PositiveInteger;
-  local_models: LocalModelsSnapshot;
-}
-/**
- * The Computer's model library, mapped from localmodels.library-status/v1. When available is false only reason and observed_at are meaningful and the lists are empty.
- */
-export interface LocalModelsSnapshot {
-  available: boolean;
-  reason?: LocalModelsUnavailableReason;
-  observed_at: Timestamp;
-  tool_version?: string;
-  host?: LocalModelHost;
-  /**
-   * @maxItems 65
-   */
-  pools: LocalModelPool[];
-  /**
-   * @maxItems 256
-   */
-  models: LocalModel[];
-  debug?: LocalModelsDebugInfo;
-}
-/**
- * Present only when available is false.
- */
-export interface LocalModelsUnavailableReason {
-  code: LocalModelsUnavailableCode;
-  /**
-   * Diagnostic text for display; never matched on.
-   */
-  detail?: string;
-}
-/**
- * Present when available.
- */
-export interface LocalModelHost {
-  platform: "linux" | "darwin" | "windows";
-  arch: "x86_64" | "arm64";
-  /**
-   * Display only.
-   */
-  os_label: string;
-  /**
-   * Display only.
-   */
-  engine_label: string;
-  ram_total_bytes: NonNegativeInteger;
-  disk_free_bytes: NonNegativeInteger;
-  /**
-   * Absolute directory on the Computer where model weight files are stored (<base_dir>/models). Sent only when service_features declares local_models_storage.
-   */
-  models_dir?: string;
-  /**
-   * Whether models_dir currently exists on disk on the Computer. Sent only when service_features declares local_models_storage.
-   */
-  models_dir_exists?: boolean;
-  /**
-   * @maxItems 64
-   */
-  gpus: LocalModelGpu[];
-}
-export interface LocalModelGpu {
-  index: NonNegativeInteger;
-  uuid?: string;
-  name: string;
-  total_bytes: NonNegativeInteger;
-  free_bytes: NonNegativeInteger;
-}
-/**
- * One place models load into. The system and unified budgets are 80% of RAM, as localmodels computes them.
- */
-export interface LocalModelPool {
-  id: LocalModelPoolId;
-  kind: "gpu" | "system" | "unified";
-  /**
-   * Present only for kind gpu; matches LocalModelGpu.index.
-   */
-  gpu_index?: number;
-  total_bytes: NonNegativeInteger;
-  used_bytes: NonNegativeInteger;
-  /**
-   * @maxItems 256
-   */
-  holders: LocalModelPoolHolder[];
-  /**
-   * Closeable desktop applications holding this pool's memory, as localmodels reports them. [] means localmodels looked and found none; an absent field means not reported. Sent only when service_features declares local_models_external_holders.
-   *
-   * @minItems 0
-   * @maxItems 256
-   */
-  external_holders?: LocalModelPoolExternalHolder[];
-}
-/**
- * Something holding pool memory. A component is a foundation service (embedding, reranker, speech) that is never a model row.
- */
-export interface LocalModelPoolHolder {
-  kind: "model" | "component";
-  id: string;
-  name: string;
-  bytes: NonNegativeInteger;
-}
-/**
- * A desktop application outside localmodels holding pool memory, such as a browser, video player, or game, that the user could close.
- */
-export interface LocalModelPoolExternalHolder {
-  name: string;
-  bytes: NonNegativeInteger;
-}
-/**
- * One validated chat model of the catalog on this platform, with its state on this Computer. Bytes everywhere; the reader formats them.
- */
-export interface LocalModel {
-  id: LocalModelId;
-  name: string;
-  description: string;
-  quant: string;
-  context_tokens: NonNegativeInteger;
-  vision: boolean;
-  download_bytes: NonNegativeInteger;
-  /**
-   * Footprint when loaded at its context policy, from the localmodels estimator.
-   */
-  memory_bytes: number;
-  /**
-   * Where the model can live judged on total capacity; stable across loads. system means localmodels can run it from RAM, slower.
-   */
-  fit: "gpu" | "unified" | "system" | "none";
-  /**
-   * At most one model, only an absent downloadable one.
-   */
-  recommended: boolean;
-  availability: LocalModelAvailability;
-  /**
-   * A place a model can live: gpu:<index>, system (RAM beside GPUs) or unified (RAM of a GPU-less or Apple silicon host).
-   */
-  pool?: string;
-  state: "absent" | "downloading" | "idle" | "loading" | "loaded" | "failed";
-  download?: LocalModelDownloadProgress;
-  endpoint?: LocalModelEndpoint;
-  /**
-   * The runtime_model an Agent on runtime pi stores for this model, <pi provider>/<pi model id>; present while the model is on the Computer.
-   */
-  pi_model?: string;
-  /**
-   * Warm speed measured at the last load; absent when unknown.
-   */
-  tokens_per_second?: number;
-  error?: LocalModelError;
-  note?: LocalModelNote;
-  family?: LocalModelFamily;
-  /**
-   * Organization or author that published the weights.
-   */
-  publisher?: string;
-  architecture?: LocalModelArchitecture;
-  /**
-   * Total parameter scale for display, such as 30B or 4B.
-   */
-  parameters?: string;
-  /**
-   * Parameters active per token on an moe model, such as 3B.
-   */
-  active_parameters?: string;
-  /**
-   * Capabilities verified by localmodels on this platform.
-   */
-  capabilities?: LocalModelCapability[];
-  /**
-   * SPDX identifier or license name, such as Apache-2.0 or Gemma Terms of Use.
-   */
-  license?: string;
-  /**
-   * HTTPS model card or repository URL.
-   */
-  source_url?: string;
-  /**
-   * Warm prompt-processing speed in tokens/s measured at the last load; absent when unknown.
-   */
-  prompt_tokens_per_second?: number;
-  /**
-   * Inference engine family for this model. Sent only when runner.welcome service_features names local_models_engine.
-   */
-  engine?: "llama.cpp" | "polystrata" | "strata";
-  /**
-   * Display-only engine version and backend for this model. Sent only when runner.welcome service_features names local_models_engine.
-   */
-  engine_label?: string;
-  /**
-   * Maximum concurrent request slots configured or probed for this model when loaded. Sent only when runner.welcome service_features names local_models_engine.
-   */
-  concurrency?: number;
-  /**
-   * True while a model is running its post-load max-concurrency probe before reporting loaded. Sent only when runner.welcome service_features names local_models_concurrency_probe.
-   */
-  concurrency_probing?: boolean;
-  /**
-   * Additional host system RAM used alongside GPU VRAM for hybrid offload engines. Sent only when runner.welcome service_features names local_models_engine.
-   */
-  host_ram_bytes?: number;
-  storage?: LocalModelStorage;
-  /**
-   * Estimated footprint at the lowest elastic posture rung (floor context and 1 slot). Sent only when runner.welcome service_features names local_models_admission_v2.
-   */
-  minimum_memory_bytes?: number;
-  /**
-   * True when loaded on a lower-memory posture rung than requested or after an OOM retry. Sent only when runner.welcome service_features names local_models_admission_v2.
-   */
-  degraded?: boolean;
-  requested_posture?: LocalModelPosture;
-  effective_posture?: LocalModelPosture1;
-  /**
-   * Why the loaded model stepped down or overrode normal memory headroom. Sent only when runner.welcome service_features names local_models_admission_v2.
-   */
-  degradation_reason?:
-    | "reduced_slots"
-    | "reduced_context"
-    | "above_soft_budget"
-    | "oom_retry"
-    | "forced_overcommit";
-  memory_pressure_warning?: LocalModelPressureWarning;
-  /**
-   * Number of automatic OOM step-down retries taken before this load succeeded; omitted when 0. Sent only when runner.welcome service_features names local_models_admission_v2.
-   */
-  oom_retries?: number;
-  /**
-   * True when loaded via --force overriding normal memory headroom checks; omitted when false. Sent only when runner.welcome service_features names local_models_admission_v2.
-   */
-  forced?: boolean;
-}
-export interface LocalModelAvailability {
-  downloadable: boolean;
-  reason?: LocalModelAvailabilityReason;
-}
-/**
- * Present only when downloadable is false.
- */
-export interface LocalModelAvailabilityReason {
-  code:
-    | "MEMORY_INSUFFICIENT"
-    | "DISK_INSUFFICIENT"
-    | "PLATFORM_UNSUPPORTED"
-    | "GPU_UNSUPPORTED"
-    | "DRIVER_UPDATE_REQUIRED"
-    | "RUNTIME_DEPENDENCY_MISSING"
-    | "UNAVAILABLE";
-  need_bytes?: NonNegativeInteger;
-  have_bytes?: NonNegativeInteger;
-  /**
-   * With MEMORY_INSUFFICIENT: which memory space was short.
-   */
-  memory_kind?: "vram" | "ram" | "unified";
-  /**
-   * With GPU_UNSUPPORTED: detected GPU vendor class on this Computer.
-   */
-  gpu_vendor?: "amd" | "intel" | "none" | "unknown";
-  /**
-   * With DRIVER_UPDATE_REQUIRED: minimum CUDA version required by the pinned engine.
-   */
-  required_cuda?: string;
-  /**
-   * With DRIVER_UPDATE_REQUIRED: CUDA version reported by the installed driver.
-   */
-  detected_cuda?: string;
-  /**
-   * With DRIVER_UPDATE_REQUIRED: installed NVIDIA driver version.
-   */
-  driver_version?: string;
-  /**
-   * With RUNTIME_DEPENDENCY_MISSING: missing shared libraries such as libgomp.so.1.
-   *
-   * @minItems 1
-   * @maxItems 16
-   */
-  missing_libraries?:
-    | [string]
-    | [string, string]
-    | [string, string, string]
-    | [string, string, string, string]
-    | [string, string, string, string, string]
-    | [string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string, string, string]
-    | [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-      ]
-    | [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-      ]
-    | [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-      ]
-    | [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-      ]
-    | [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-      ]
-    | [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-      ]
-    | [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-      ];
-  /**
-   * With RUNTIME_DEPENDENCY_MISSING: minimum glibc version required by the engine.
-   */
-  required_glibc?: string;
-  /**
-   * With RUNTIME_DEPENDENCY_MISSING: glibc version detected on this Computer.
-   */
-  detected_glibc?: string;
-}
-/**
- * Present only while downloading.
- */
-export interface LocalModelDownloadProgress {
-  step: "download" | "verify";
-  done_bytes: NonNegativeInteger;
-  total_bytes: NonNegativeInteger;
-  bytes_per_second?: NonNegativeInteger;
-}
-/**
- * Present only while loaded.
- */
-export interface LocalModelEndpoint {
-  base_url: string;
-}
-/**
- * Present only when failed.
- */
-export interface LocalModelError {
-  code: LocalModelErrorCode;
-  /**
-   * Diagnostic text for display; never matched on.
-   */
-  detail?: string;
-  /**
-   * Why a GATEWAY_REGISTRATION_FAILED happened, from the failed job's error line. GATEWAY_HOME_NOT_PRIVATE: the local gateway's private folder at path has another owner.
-   */
-  cause?: "GATEWAY_HOME_NOT_PRIVATE";
-  /**
-   * The folder the cause names.
-   */
-  path?: string;
-  /**
-   * A place a model can live: gpu:<index>, system (RAM beside GPUs) or unified (RAM of a GPU-less or Apple silicon host).
-   */
-  pool?: string;
-  /**
-   * With LOAD_NO_ROOM.
-   */
-  need_bytes?: number;
-  /**
-   * With LOAD_NO_ROOM.
-   */
-  free_bytes?: number;
-  /**
-   * Minimum additional free memory needed to load even at the lowest posture rung.
-   */
-  shortfall_bytes?: number;
-  /**
-   * True when the owner may override admission with Load Anyway (--force).
-   */
-  can_force?: boolean;
-}
-/**
- * Present only when idle and the automatic load after download was skipped.
- */
-export interface LocalModelNote {
-  code: "NO_ROOM_TO_LOAD";
-}
-/**
- * On-disk storage location and files for this model. Sent only when runner.welcome service_features names local_models_storage.
- */
-export interface LocalModelStorage {
-  /**
-   * Absolute native OS directory containing primary_path.
-   */
-  dir: string;
-  /**
-   * Absolute native OS path to the primary weight file for this model.
-   */
-  primary_path: string;
-  dedicated_dir: boolean;
-  disk_bytes: NonNegativeInteger;
-  files_present: boolean;
-  /**
-   * @minItems 1
-   * @maxItems 256
-   */
-  files: [LocalModelStorageFile, ...LocalModelStorageFile[]];
-}
-/**
- * One local weight or companion file belonging to a model on disk.
- */
-export interface LocalModelStorageFile {
-  /**
-   * Absolute native OS path to the file on the Computer.
-   */
-  path: string;
-  role: "weights" | "mmproj" | "other";
-  size_bytes: NonNegativeInteger;
-  present: boolean;
-  shared: boolean;
-}
-/**
- * Requested posture before elastic step-down. Sent only when runner.welcome service_features names local_models_admission_v2.
- */
-export interface LocalModelPosture {
-  context_tokens: PositiveInteger;
-  slots: number;
-  kv_cache_quant?: LocalModelKvQuant;
-}
-/**
- * Effective loaded posture. Sent only when runner.welcome service_features names local_models_admission_v2.
- */
-export interface LocalModelPosture1 {
-  context_tokens: PositiveInteger;
-  slots: number;
-  kv_cache_quant?: LocalModelKvQuant;
-}
-/**
- * Present when loaded under tight memory without failing. Sent only when runner.welcome service_features names local_models_admission_v2.
- */
-export interface LocalModelPressureWarning {
-  level: "soft" | "high";
-  pool?: LocalModelPoolId;
-  free_bytes?: NonNegativeInteger;
-  budget_bytes?: NonNegativeInteger;
-}
-/**
- * Present only when localmodels debug mode is active and the Agent Service declared local_models_diagnostics.
- */
-export interface LocalModelsDebugInfo {
-  mode: "tiny" | "simulate";
-  source: "env" | "state_config" | "user_config";
-  /**
-   * Local config file path when source is state_config or user_config; stripped for non-owners in the public view.
-   */
-  config_path?: string;
 }
 export interface RuntimeRegistrationObserved {
   type: "runtime.registration.observed";
@@ -2259,34 +1592,10 @@ export interface ComputerPermissionStatus {
         },
       ];
 }
-export interface LocalModelActionRefusal {
-  code: LocalModelActionRefusalCode;
-  /**
-   * Diagnostic text for display; never matched on.
-   */
-  detail?: string;
-  /**
-   * A place a model can live: gpu:<index>, system (RAM beside GPUs) or unified (RAM of a GPU-less or Apple silicon host).
-   */
-  pool?: string;
-  /**
-   * With LOAD_NO_ROOM, MEMORY_INSUFFICIENT or DISK_INSUFFICIENT.
-   */
-  need_bytes?: number;
-  /**
-   * With LOAD_NO_ROOM, MEMORY_INSUFFICIENT or DISK_INSUFFICIENT.
-   */
-  free_bytes?: number;
-  /**
-   * With LOAD_NO_ROOM. Sent only when runner.welcome service_features names local_models_admission_v2.
-   */
-  shortfall_bytes?: number;
-  /**
-   * With LOAD_NO_ROOM. Sent only when runner.welcome service_features names local_models_admission_v2.
-   */
-  can_force?: boolean;
-}
 export interface ModelSourceStatus {
+  /**
+   * local is reported only by a Computer whose kit still records the retired local model source.
+   */
   mode: "local" | "subscription" | "byok";
   runtime: "claude" | "codex" | "pi";
   /**

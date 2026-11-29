@@ -471,57 +471,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v0/tenants/{tenantId}/local-computers/{computerId}/local-models": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        tenantId: components["parameters"]["TenantId"];
-        computerId: components["parameters"]["ComputerId"];
-      };
-      cookie?: never;
-    };
-    /**
-     * Read the model library one Local Computer last reported.
-     * @description TeamHub answers from the latest snapshot the Computer sent, so an offline Computer shows what it last reported. Each model lists the Agents that use it. Tenant members who can see the Computer may read; only its owner may act. A local-models invalidation hint with the Computer ID follows every stored snapshot.
-     */
-    get: operations["getLocalComputerModels"];
-    put?: never;
-    /**
-     * Ask an owned Local Computer to recheck memory and refresh its model library.
-     * @description Only the Computer owner may ask it to refresh. TeamHub forwards a refresh command to the Computer, which answers at once; 202 means the Computer will re-probe free memory and models and send a fresh snapshot.
-     */
-    post: operations["refreshLocalComputerModels"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v0/tenants/{tenantId}/local-computers/{computerId}/local-models/{modelId}/actions": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        tenantId: components["parameters"]["TenantId"];
-        computerId: components["parameters"]["ComputerId"];
-        modelId: components["parameters"]["LocalModelId"];
-      };
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Download, cancel, load, unload, or remove one model on an owned Local Computer.
-     * @description The click is the approval. TeamHub forwards the action to the Computer, which answers at once; 202 means the Computer started it. Progress and the outcome arrive as new snapshots, announced by local-models invalidation hints. A retried request sends the action again.
-     */
-    post: operations["actOnLocalComputerModel"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v0/tenants/{tenantId}/local-computers/{computerId}/model-source": {
     parameters: {
       query?: never;
@@ -4694,485 +4643,8 @@ export interface components {
       extension_token: string;
       profile?: components["schemas"]["BrowserProfile"];
     };
-    LocalModelGpu: {
-      index: number;
-      uuid?: string;
-      name: string;
-      /** Format: int64 */
-      total_bytes: number;
-      /** Format: int64 */
-      free_bytes: number;
-    };
-    /** @description Hardware and software of the Computer as localmodels reports it. */
-    LocalModelHost: {
-      /** @enum {string} */
-      platform: "linux" | "darwin" | "windows";
-      /** @enum {string} */
-      arch: "x86_64" | "arm64";
-      /** @description Display only, such as Ubuntu 24.04. */
-      os_label: string;
-      /** @description Display only, such as llama.cpp b11370 with CUDA. */
-      engine_label: string;
-      /** Format: int64 */
-      ram_total_bytes: number;
-      /** Format: int64 */
-      disk_free_bytes: number;
-      /** @description Absolute directory on the Computer where local model weight files are stored (<base_dir>/models). Sent only when service_features declares local_models_storage; omitted for non-owners in the public view. */
-      models_dir?: string;
-      /** @description Whether models_dir currently exists on disk on the Computer. Sent only when service_features declares local_models_storage; omitted for non-owners in the public view. */
-      models_dir_exists?: boolean;
-      gpus: components["schemas"]["LocalModelGpu"][];
-    };
-    LocalModelsComputer: {
-      computer_id: components["schemas"]["Id"];
-      display_name: string;
-      /** @enum {string} */
-      status: "online" | "offline";
-      last_seen_at?: components["schemas"]["Timestamp"];
-      /** @description From the last snapshot that carried one. */
-      host?: components["schemas"]["LocalModelHost"];
-    };
-    LocalModelsViewUnavailableReason: {
-      /**
-       * @description NOT_REPORTED: the Computer never sent a snapshot. Otherwise the reason from its last snapshot.
-       * @enum {string}
-       */
-      code: "TOOL_NOT_INSTALLED" | "TOOL_FAILED" | "NOT_REPORTED";
-      /** @description Diagnostic text for display; never matched on. */
-      detail?: string;
-    };
-    /** @description A place a model can live: gpu:<index>, system (RAM beside GPUs), or unified (RAM of a host without discrete GPUs). */
-    LocalModelPoolId: string;
-    /** @description Something holding pool memory. A component is a foundation service such as an embedding, reranker, or speech model; it is never a model row. */
-    LocalModelPoolHolder: {
-      /** @enum {string} */
-      kind: "model" | "component";
-      id: string;
-      name: string;
-      /** Format: int64 */
-      bytes: number;
-    };
-    /** @description A desktop application outside localmodels holding pool memory, such as a browser, video player, or game, that the user could close. */
-    LocalModelPoolExternalHolder: {
-      name: string;
-      /** Format: int64 */
-      bytes: number;
-    };
-    /** @description One place models load into. The system and unified budgets are 80% of RAM, as localmodels computes them. */
-    LocalModelPool: {
-      id: components["schemas"]["LocalModelPoolId"];
-      /** @enum {string} */
-      kind: "gpu" | "system" | "unified";
-      /** @description Present only for kind gpu; matches LocalModelGpu.index. */
-      gpu_index?: number;
-      /** Format: int64 */
-      total_bytes: number;
-      /** Format: int64 */
-      used_bytes: number;
-      holders: components["schemas"]["LocalModelPoolHolder"][];
-      /** @description Closeable desktop applications holding this pool's memory, as localmodels reports them. An empty list means localmodels looked and found no closeable app; absent means not reported, and the rest of used_bytes is then not known to be other apps. */
-      external_holders?: components["schemas"]["LocalModelPoolExternalHolder"][];
-    };
-    /** @description Stable localmodels library id: catalog id and variant, such as qwen3-4b:Q4_K_M. */
-    LocalModelId: string;
     /**
-     * @description Where the model can live, judged on total capacity so it stays stable across loads. system means localmodels can run it from RAM, slower.
-     * @enum {string}
-     */
-    LocalModelFit: "gpu" | "unified" | "system" | "none";
-    LocalModelAvailabilityReason: {
-      /** @enum {string} */
-      code:
-        | "MEMORY_INSUFFICIENT"
-        | "DISK_INSUFFICIENT"
-        | "PLATFORM_UNSUPPORTED"
-        | "GPU_UNSUPPORTED"
-        | "DRIVER_UPDATE_REQUIRED"
-        | "RUNTIME_DEPENDENCY_MISSING"
-        | "UNAVAILABLE";
-      /** Format: int64 */
-      need_bytes?: number;
-      /** Format: int64 */
-      have_bytes?: number;
-      /**
-       * @description With MEMORY_INSUFFICIENT: which memory space was short.
-       * @enum {string}
-       */
-      memory_kind?: "vram" | "ram" | "unified";
-      /**
-       * @description With GPU_UNSUPPORTED: detected GPU vendor class on this Computer.
-       * @enum {string}
-       */
-      gpu_vendor?: "amd" | "intel" | "none" | "unknown";
-      /** @description With DRIVER_UPDATE_REQUIRED: minimum CUDA version required by the pinned engine. */
-      required_cuda?: string;
-      /** @description With DRIVER_UPDATE_REQUIRED: CUDA version reported by the installed driver. */
-      detected_cuda?: string;
-      /** @description With DRIVER_UPDATE_REQUIRED: installed NVIDIA driver version. */
-      driver_version?: string;
-      /** @description With RUNTIME_DEPENDENCY_MISSING: missing shared libraries such as libgomp.so.1. */
-      missing_libraries?: string[];
-      /** @description With RUNTIME_DEPENDENCY_MISSING: minimum glibc version required by the engine. */
-      required_glibc?: string;
-      /** @description With RUNTIME_DEPENDENCY_MISSING: glibc version detected on this Computer. */
-      detected_glibc?: string;
-    };
-    LocalModelAvailability: {
-      downloadable: boolean;
-      /** @description Present only when downloadable is false. */
-      reason?: components["schemas"]["LocalModelAvailabilityReason"];
-    };
-    /**
-     * @description absent: not on disk. idle: on disk, holding no memory. loading reserves its memory before it finishes; loaded is registered with the local gateway and Pi.
-     * @enum {string}
-     */
-    LocalModelState:
-      | "absent"
-      | "downloading"
-      | "idle"
-      | "loading"
-      | "loaded"
-      | "failed";
-    LocalModelDownloadProgress: {
-      /** @enum {string} */
-      step: "download" | "verify";
-      /** Format: int64 */
-      done_bytes: number;
-      /** Format: int64 */
-      total_bytes: number;
-      /** Format: int64 */
-      bytes_per_second?: number;
-    };
-    LocalModelEndpoint: {
-      base_url: string;
-    };
-    /**
-     * @description Closed localmodels library error set. It is extended only together with the localmodels library contract; UNKNOWN_ERROR preserves forward compatibility with newer localmodels releases.
-     * @enum {string}
-     */
-    LocalModelErrorCode:
-      | "MODEL_UNKNOWN"
-      | "INVALID_STATE"
-      | "JOB_RUNNING"
-      | "MEMORY_INSUFFICIENT"
-      | "DISK_INSUFFICIENT"
-      | "PLATFORM_UNSUPPORTED"
-      | "GPU_UNSUPPORTED"
-      | "DRIVER_UPDATE_REQUIRED"
-      | "RUNTIME_DEPENDENCY_MISSING"
-      | "LOAD_NO_ROOM"
-      | "DOWNLOAD_FAILED"
-      | "CHECKSUM_MISMATCH"
-      | "NETWORK_UNAVAILABLE"
-      | "ENGINE_START_FAILED"
-      | "HEALTH_CHECK_FAILED"
-      | "OUT_OF_MEMORY"
-      | "MODEL_FILES_MISSING"
-      | "GATEWAY_REGISTRATION_FAILED"
-      | "CANCELLED"
-      | "UNKNOWN_ERROR";
-    LocalModelError: {
-      code: components["schemas"]["LocalModelErrorCode"];
-      /** @description Diagnostic text for display; never matched on. */
-      detail?: string;
-      /**
-       * @description Why a GATEWAY_REGISTRATION_FAILED happened, when the Computer supervised the failed job. GATEWAY_HOME_NOT_PRIVATE: the local gateway's private folder at path has another owner; closing Linger and renaming that folder lets the model load.
-       * @enum {string}
-       */
-      cause?: "GATEWAY_HOME_NOT_PRIVATE";
-      /** @description The folder the cause names, on the Computer. The public view carries it only for the Computer's owner. */
-      path?: string;
-      /** @description With LOAD_NO_ROOM. */
-      pool?: components["schemas"]["LocalModelPoolId"];
-      /** Format: int64 */
-      need_bytes?: number;
-      /** Format: int64 */
-      free_bytes?: number;
-      /**
-       * Format: int64
-       * @description Minimum additional free memory needed to load even at the lowest posture rung.
-       */
-      shortfall_bytes?: number;
-      /** @description True when the owner may override admission with Load Anyway (--force). */
-      can_force?: boolean;
-    };
-    LocalModelNote: {
-      /** @enum {string} */
-      code: "NO_ROOM_TO_LOAD";
-    };
-    /**
-     * @description Model family for brand presentation; never inferred from name.
-     * @enum {string}
-     */
-    LocalModelFamily:
-      | "qwen"
-      | "gemma"
-      | "llama"
-      | "openai"
-      | "deepseek"
-      | "mistral"
-      | "phi"
-      | "glm"
-      | "kimi"
-      | "claude"
-      | "grok"
-      | "other";
-    /**
-     * @description Weight activation topology: dense activates all parameters per token; moe activates a subset.
-     * @enum {string}
-     */
-    LocalModelArchitecture: "dense" | "moe";
-    /**
-     * @description Model capability verified by localmodels on this platform.
-     * @enum {string}
-     */
-    LocalModelCapability:
-      | "vision"
-      | "tool_use"
-      | "reasoning"
-      | "coding"
-      | "multilingual";
-    /**
-     * @description Inference engine family that runs this model entry. Never inferred from name or description.
-     * @enum {string}
-     */
-    LocalModelEngine: "llama.cpp" | "polystrata" | "strata";
-    /** @description One local weight or companion file belonging to a model on disk. Omitted for non-owners in the public view. */
-    LocalModelStorageFile: {
-      /** @description Absolute native OS path to the file on the Computer. */
-      path: string;
-      /** @enum {string} */
-      role: "weights" | "mmproj" | "other";
-      /**
-       * Format: int64
-       * @description Actual bytes currently on disk (or partial download bytes); 0 when missing.
-       */
-      size_bytes: number;
-      /** @description Whether the final file currently exists on disk. */
-      present: boolean;
-      /** @description Whether another downloaded model or deployment shares this file. */
-      shared: boolean;
-    };
-    /** @description On-disk storage location and files for a model on the Computer. Present only for non-absent models when reported by localmodels and service_features declares local_models_storage; omitted for non-owners in the public view. */
-    LocalModelStorage: {
-      /** @description Absolute native OS directory containing primary_path. */
-      dir: string;
-      /** @description Absolute native OS path to the primary weight file for this model. */
-      primary_path: string;
-      /** @description True when dir holds only this model's files rather than a shared flat folder. */
-      dedicated_dir: boolean;
-      /**
-       * Format: int64
-       * @description Total actual bytes currently on disk across files.
-       */
-      disk_bytes: number;
-      /** @description True when every required file in files currently exists on disk. */
-      files_present: boolean;
-      files: components["schemas"]["LocalModelStorageFile"][];
-    };
-    /**
-     * @description Symmetric KV-cache quantization of a model posture; omitted when asymmetric or unknown.
-     * @enum {string}
-     */
-    LocalModelKvQuant: "f16" | "q8_0" | "q4_0";
-    /** @description Context length, concurrent slots, and optional KV-cache quantization for a loaded or requested model posture. */
-    LocalModelPosture: {
-      /** Format: int64 */
-      context_tokens: number;
-      slots: number;
-      kv_cache_quant?: components["schemas"]["LocalModelKvQuant"];
-    };
-    /**
-     * @description Why a loaded model stepped down from its requested posture or overrode normal memory headroom.
-     * @enum {string}
-     */
-    LocalModelDegradationReason:
-      | "reduced_slots"
-      | "reduced_context"
-      | "above_soft_budget"
-      | "oom_retry"
-      | "forced_overcommit";
-    /** @description Present when loaded under tight memory without failing. */
-    LocalModelPressureWarning: {
-      /** @enum {string} */
-      level: "soft" | "high";
-      pool?: components["schemas"]["LocalModelPoolId"];
-      /** Format: int64 */
-      free_bytes?: number;
-      /** Format: int64 */
-      budget_bytes?: number;
-    };
-    /** @description One validated chat model of the catalog on this platform and its state on this Computer. Sizes are bytes; readers format them. */
-    LocalModel: {
-      id: components["schemas"]["LocalModelId"];
-      name: string;
-      description: string;
-      quant: string;
-      /** Format: int64 */
-      context_tokens: number;
-      vision: boolean;
-      /** Format: int64 */
-      download_bytes: number;
-      /**
-       * Format: int64
-       * @description Footprint when loaded at its context policy, from the localmodels estimator.
-       */
-      memory_bytes: number;
-      fit: components["schemas"]["LocalModelFit"];
-      /** @description True on at most one model, an absent downloadable one. */
-      recommended: boolean;
-      availability: components["schemas"]["LocalModelAvailability"];
-      /** @description Planned placement while absent, actual placement afterwards; absent when fit is none. */
-      pool?: components["schemas"]["LocalModelPoolId"];
-      state: components["schemas"]["LocalModelState"];
-      /** @description Present only while downloading. */
-      download?: components["schemas"]["LocalModelDownloadProgress"];
-      /** @description Present only while loaded. */
-      endpoint?: components["schemas"]["LocalModelEndpoint"];
-      /** @description The runtime_model an Agent on runtime pi stores for this model, <pi provider>/<pi model id>; present while the model is on the Computer. */
-      pi_model?: string;
-      /** @description Warm speed measured at the last load; absent when unknown. */
-      tokens_per_second?: number;
-      /** @description Present only when failed. */
-      error?: components["schemas"]["LocalModelError"];
-      /** @description Present only when idle and the automatic load after download was skipped. */
-      note?: components["schemas"]["LocalModelNote"];
-      family?: components["schemas"]["LocalModelFamily"];
-      /** @description Organization or author that published the weights. */
-      publisher?: string;
-      architecture?: components["schemas"]["LocalModelArchitecture"];
-      /** @description Total parameter scale for display, such as 30B or 4B. */
-      parameters?: string;
-      /** @description Parameters active per token on an moe model, such as 3B. */
-      active_parameters?: string;
-      /** @description Capabilities verified by localmodels on this platform. */
-      capabilities?: components["schemas"]["LocalModelCapability"][];
-      /** @description SPDX identifier or license name, such as Apache-2.0 or Gemma Terms of Use. */
-      license?: string;
-      /** @description HTTPS model card or repository URL. */
-      source_url?: string;
-      /** @description Warm prompt-processing speed in tokens/s measured at the last load; absent when unknown. */
-      prompt_tokens_per_second?: number;
-      engine?: components["schemas"]["LocalModelEngine"];
-      /** @description Display-only engine version and backend for this model, such as PolyStrata 0.2.19-poly.1 · CUDA. */
-      engine_label?: string;
-      /** @description Maximum concurrent request slots configured or probed for this model when loaded. */
-      concurrency?: number;
-      /** @description True while a loaded or loading local model is running its post-load max-concurrency probe before reporting loaded. */
-      concurrency_probing?: boolean;
-      /**
-       * Format: int64
-       * @description Additional host system RAM used alongside GPU VRAM for hybrid offload engines (such as PolyStrata); absent when all weights stay in the model's primary pool.
-       */
-      host_ram_bytes?: number;
-      /** @description On-disk storage location and files for this model; owner-only in the public view. */
-      storage?: components["schemas"]["LocalModelStorage"];
-      /**
-       * Format: int64
-       * @description Estimated footprint at the lowest elastic posture rung (floor context and 1 slot).
-       */
-      minimum_memory_bytes?: number;
-      /** @description True when loaded on a lower-memory posture rung than requested or after an OOM retry. */
-      degraded?: boolean;
-      requested_posture?: components["schemas"]["LocalModelPosture"];
-      effective_posture?: components["schemas"]["LocalModelPosture"];
-      degradation_reason?: components["schemas"]["LocalModelDegradationReason"];
-      memory_pressure_warning?: components["schemas"]["LocalModelPressureWarning"];
-      /** @description Number of automatic OOM step-down retries taken before this load succeeded; omitted when 0. */
-      oom_retries?: number;
-      /** @description True when loaded via --force overriding normal memory headroom checks; omitted when false. */
-      forced?: boolean;
-    };
-    /** @description An Agent whose runtime model is this model on this Computer. */
-    LocalModelUser: {
-      agent_id: components["schemas"]["Id"];
-      name: string;
-    };
-    LocalModelView: {
-      model: components["schemas"]["LocalModel"];
-      /** @description Active Agents placed on this Computer with runtime pi whose runtime model is this model's gateway model. */
-      used_by: components["schemas"]["LocalModelUser"][];
-    };
-    /** @description Present only when localmodels debug mode (tiny or simulate) is active on the Computer. config_path is shown only to the Computer owner. */
-    LocalModelsDebugInfo: {
-      /** @enum {string} */
-      mode: "tiny" | "simulate";
-      /** @enum {string} */
-      source: "env" | "state_config" | "user_config";
-      /** @description Local debug.json path when source is state_config or user_config; owner-only in the public view. */
-      config_path?: string;
-    };
-    /** @description One Computer's model library as last reported. Only the Computer owner can act (viewer_is_owner); other Tenant members who can see the Computer read it. */
-    LocalModelsView: {
-      computer: components["schemas"]["LocalModelsComputer"];
-      viewer_is_owner: boolean;
-      available: boolean;
-      /** @description Present only when available is false. */
-      reason?: components["schemas"]["LocalModelsViewUnavailableReason"];
-      /** @description When the Computer observed the snapshot; absent when it never sent one. */
-      observed_at?: components["schemas"]["Timestamp"];
-      tool_version?: string;
-      pools: components["schemas"]["LocalModelPool"][];
-      models: components["schemas"]["LocalModelView"][];
-      /** @description Present only when localmodels debug mode is active on the Computer; config_path is omitted for non-owners. */
-      debug?: components["schemas"]["LocalModelsDebugInfo"];
-    };
-    LocalModelsRefreshAccepted: {
-      computer_id: components["schemas"]["Id"];
-      /** @enum {string} */
-      action: "refresh";
-    };
-    /**
-     * @description error.code of a refused local-models action (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. LOCAL_MODEL_ACTION_FORBIDDEN: the viewer is not the Computer owner. LOCAL_MODELS_UNAVAILABLE: the Computer has no usable localmodels tool. LOCAL_MODEL_ACTION_FAILED: the Computer refused with a library error that has no code of its own here (502). LOCAL_MODELS_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). LOCAL_MODEL_ACTION_UNCONFIRMED: the connected Computer had not decided by the action's deadline; it may still run the action, and the library snapshots show the outcome (504). The other LOCAL_MODEL_ codes are the Computer's refusal codes of the same name (409).
-     * @enum {string}
-     */
-    LocalModelsErrorCode:
-      | "LOCAL_COMPUTER_OFFLINE"
-      | "LOCAL_MODEL_ACTION_FORBIDDEN"
-      | "LOCAL_MODELS_UNAVAILABLE"
-      | "LOCAL_MODEL_UNKNOWN"
-      | "LOCAL_MODEL_INVALID_STATE"
-      | "LOCAL_MODEL_JOB_RUNNING"
-      | "LOCAL_MODEL_NO_ROOM"
-      | "LOCAL_MODEL_MEMORY_INSUFFICIENT"
-      | "LOCAL_MODEL_DISK_INSUFFICIENT"
-      | "LOCAL_MODEL_PLATFORM_UNSUPPORTED"
-      | "LOCAL_MODEL_GPU_UNSUPPORTED"
-      | "LOCAL_MODEL_DRIVER_UPDATE_REQUIRED"
-      | "LOCAL_MODEL_RUNTIME_DEPENDENCY_MISSING"
-      | "LOCAL_MODEL_ACTION_FAILED"
-      | "LOCAL_MODEL_ACTION_UNCONFIRMED"
-      | "LOCAL_MODELS_SERVICE_UNAVAILABLE";
-    /** @description The common error body with error.code narrowed to LocalModelsErrorCode. */
-    LocalModelsError: {
-      code: components["schemas"]["LocalModelsErrorCode"];
-      /** @description Human-readable summary safe to display; clients branch on code, not message. */
-      message: string;
-      request_id: string;
-      details?: components["schemas"]["ErrorDetail"][];
-      /** @default false */
-      retryable: boolean;
-    };
-    LocalModelsErrorResponse: {
-      error: components["schemas"]["LocalModelsError"];
-    };
-    /** @description A Human's action on one model. The click is the approval; there is no separate confirm step on the Computer. unload_first and force only with load. */
-    LocalModelActionRequest: {
-      /** @enum {string} */
-      action: "download" | "cancel" | "load" | "unload" | "remove";
-      /** @description Loaded models in the same pool to unload before the load starts. */
-      unload_first?: components["schemas"]["LocalModelId"][];
-      /** @description Only with load. Override the memory safety guard when the Computer allows forced loading. */
-      force?: boolean;
-    };
-    LocalModelActionAccepted: {
-      computer_id: components["schemas"]["Id"];
-      model_id: components["schemas"]["LocalModelId"];
-      /** @enum {string} */
-      action: "download" | "cancel" | "load" | "unload" | "remove";
-    };
-    /**
-     * @description Active model source mode on a Local Computer.
+     * @description Active model source mode on a Local Computer. local is the retired local model source, reported only by a Computer whose kit still records it; switch such a Computer to subscription or byok.
      * @enum {string}
      */
     ModelSourceMode: "local" | "subscription" | "byok";
@@ -5219,7 +4691,7 @@ export interface components {
       terminated_run_count?: number;
     };
     /**
-     * @description error.code of a refused model-source request (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. MODEL_SOURCE_FORBIDDEN: the viewer is not the Computer owner. MODEL_SOURCE_UNAVAILABLE: the Computer has no localmodels tool or cannot switch model sources. AGENT_HAS_ACTIVE_RUNS: Agents on the Computer have running work and force_terminate was false; details carries one entry per such Agent, with field "agent" and the Agent's display name as reason. RUNTIME_NOT_ENABLED, LOCAL_MODEL_NO_ROOM, LOCAL_MODEL_UNKNOWN, and the BYOK endpoint refusals (BYOK_INVALID_CONFIG, BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE, BYOK_UPSTREAM_REJECTED) are the Computer's refusals (409); for BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE and BYOK_UPSTREAM_REJECTED, message is the Computer's own and names the address it sent to and the endpoint's HTTP status. BYOK_GATEWAY_FAILED: the Computer could not start, stop, or configure its local BYOK gateway (502); when the Computer reported a diagnostic message, message carries it and details carries one entry with field "gateway" and that diagnostic as reason. MODEL_SOURCE_FAILED: the Computer failed with an error that has no code of its own here (502). MODEL_SOURCE_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). MODEL_SOURCE_UNCONFIRMED: the Computer had not answered by the deadline; it may still switch (504).
+     * @description error.code of a refused model-source request (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. MODEL_SOURCE_FORBIDDEN: the viewer is not the Computer owner. MODEL_SOURCE_UNAVAILABLE: the Computer has no localmodels tool or cannot switch model sources. AGENT_HAS_ACTIVE_RUNS: Agents on the Computer have running work and force_terminate was false; details carries one entry per such Agent, with field "agent" and the Agent's display name as reason. RUNTIME_NOT_ENABLED and the BYOK endpoint refusals (BYOK_INVALID_CONFIG, BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE, BYOK_UPSTREAM_REJECTED) are the Computer's refusals (409); for BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE and BYOK_UPSTREAM_REJECTED, message is the Computer's own and names the address it sent to and the endpoint's HTTP status. BYOK_GATEWAY_FAILED: the Computer could not start, stop, or configure its local BYOK gateway (502); when the Computer reported a diagnostic message, message carries it and details carries one entry with field "gateway" and that diagnostic as reason. MODEL_SOURCE_FAILED: the Computer failed with an error that has no code of its own here (502). MODEL_SOURCE_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). MODEL_SOURCE_UNCONFIRMED: the Computer had not answered by the deadline; it may still switch (504).
      * @enum {string}
      */
     ModelSourceErrorCode:
@@ -5228,8 +4700,6 @@ export interface components {
       | "MODEL_SOURCE_UNAVAILABLE"
       | "AGENT_HAS_ACTIVE_RUNS"
       | "RUNTIME_NOT_ENABLED"
-      | "LOCAL_MODEL_NO_ROOM"
-      | "LOCAL_MODEL_UNKNOWN"
       | "BYOK_INVALID_CONFIG"
       | "BYOK_AUTH_FAILED"
       | "BYOK_NOT_FOUND"
@@ -5250,6 +4720,11 @@ export interface components {
     ModelSourceErrorResponse: {
       error: components["schemas"]["ModelSourceError"];
     };
+    /**
+     * @description Model source mode a switch can select on a Local Computer.
+     * @enum {string}
+     */
+    ModelSourceTargetMode: "subscription" | "byok";
     /** @description Upstream endpoint configuration supplied by the Computer owner. Requests go to base_url + path + endpoint in protocol, and models are listed at base_url + path + /models. The API key is never persisted in TeamHub or Agent Service; only the Local Computer stores it in a private 0600 file. */
     ByokInput: {
       base_url: string;
@@ -5261,11 +4736,10 @@ export interface components {
       context_window?: number;
       reuse_saved_key?: boolean;
     };
-    /** @description Owner request to switch a Computer between local models, native subscriptions, and BYOK on Bifrost. When active Runs exist on the Computer's affected Agents and force_terminate is false, TeamHub refuses with 409 AGENT_HAS_ACTIVE_RUNS; retrying with force_terminate true terminates those Runs and applies the switch. */
+    /** @description Owner request to switch a Computer between native subscriptions and BYOK on Bifrost. When active Runs exist on the Computer's affected Agents and force_terminate is false, TeamHub refuses with 409 AGENT_HAS_ACTIVE_RUNS; retrying with force_terminate true terminates those Runs and applies the switch. */
     ModelSourceSwitchRequest: {
-      mode: components["schemas"]["ModelSourceMode"];
+      mode: components["schemas"]["ModelSourceTargetMode"];
       runtime?: components["schemas"]["ModelSourceRuntime"];
-      local_model_id?: components["schemas"]["LocalModelId"];
       byok?: components["schemas"]["ByokInput"];
       /** @description True ends running work on the Computer's Agents; absent means false. */
       force_terminate?: boolean;
@@ -6691,14 +6165,14 @@ export interface components {
       /** @enum {string} */
       status: "queued" | "working" | "thinking" | "waiting_background";
       /**
-       * @description Optional structured stage for queued status (for example loading_local_model while a standby local model loads before the Runtime starts). Clients branch on stage, never title prose.
+       * @description Optional structured stage for queued status. loading_local_model is obsolete: only a Computer from before the local model library was retired sent it, while a standby local model loaded. Clients branch on stage, never title prose.
        * @enum {string}
        */
       stage?: "loading_local_model";
       /** @description Optional public queue label for queued, or the full provider-visible reasoning summary title for thinking. Omit for working and waiting_background; raw reasoning is never allowed. */
       title?: string;
     };
-    /** @description Public classified failure; contains no credentials, raw secrets, or task input. Each code is set where the failure is observed, from structured signals only. detail is an optional redacted, single-line diagnostic summary for Activity display. model_unavailable means the model service refused the selected model for the Runtime's account, so the Agent needs another model or another sign-in. model_not_offered means the Agent's Computer does not offer the selected model for its Runtime, or the model does not support the selected reasoning effort, so the Runtime could not start; the Agent needs a model and reasoning effort that Computer offers. local_model_unavailable means the Agent's Computer could not load the Agent's local model (not enough free memory, not fully downloaded, or loading took too long), so the Runtime did not start; the person can manage it on the Computer's Models page or choose another model. model_gateway_unavailable means the Agent's Computer could not start or reach its local model gateway (such as Bifrost for BYOK), so the Runtime did not start; the person can check the Computer's Models page or Local Computer diagnostics before retrying. context_too_long means the conversation no longer fits the model's context window. model_service_error means the model service reported a server-side error. timeout means the Runtime hit its local execution deadline. execution_outcome_unknown means a command was dispatched but no validated exit was observed before unexpected transport or Runtime failure. Intentional cancellation, authorization loss or unavailability, and normal retirement do not create this classification. Authorization loss or unavailability includes explicit revocation, authorization checks that fail or time out, and authorization expiry. This code does not currently cover unknown effects caused by control-plane disconnection. It remains a failed Run and must not be automatically replayed; verify its effects before starting another Run. reply_undelivered means a Room Run finished while a Human who mentioned the Agent waited for its reply, every message write the Agent tried to post failed, and no reply reached the Room. reply_not_sent means a Room Run finished while a Human who mentioned the Agent waited for its reply and no reply reached the Room without any failed message write attempt (for instance, the Runtime ended the turn in text nobody sees, which is not posted for it). interrupted means the Run stopped before it finished for a reason other than a user cancellation, such as a restart or a Runner stopped on its Computer; part of its work may have taken effect and it is not replayed. computer_unavailable means the Agent's Computer could not run it: the Computer is unreachable, the Agent's Runner is stopped there, or the Runtime is not enabled. cleanup_unconfirmed means the Runtime process could not be confirmed stopped. response_too_large means the reply exceeded the Room's size limit. unclassified means no structured signal identified the cause. runtime_type is present when the failure belongs to a selected Runtime; it is absent for failures the Agent Service or TeamHub observes without one. */
+    /** @description Public classified failure; contains no credentials, raw secrets, or task input. Each code is set where the failure is observed, from structured signals only. detail is an optional redacted, single-line diagnostic summary for Activity display. model_unavailable means the model service refused the selected model for the Runtime's account, so the Agent needs another model or another sign-in. model_not_offered means the Agent's Computer does not offer the selected model for its Runtime, or the model does not support the selected reasoning effort, so the Runtime could not start; the Agent needs a model and reasoning effort that Computer offers. local_model_unavailable is obsolete: only a Computer from before the local model library was retired reported it, when it could not load the Agent's local model; the person chooses another model. model_gateway_unavailable means the Agent's Computer could not start or reach its local model gateway (such as Bifrost for BYOK), so the Runtime did not start; the person can check the Computer's Models page or Local Computer diagnostics before retrying. context_too_long means the conversation no longer fits the model's context window. model_service_error means the model service reported a server-side error. timeout means the Runtime hit its local execution deadline. execution_outcome_unknown means a command was dispatched but no validated exit was observed before unexpected transport or Runtime failure. Intentional cancellation, authorization loss or unavailability, and normal retirement do not create this classification. Authorization loss or unavailability includes explicit revocation, authorization checks that fail or time out, and authorization expiry. This code does not currently cover unknown effects caused by control-plane disconnection. It remains a failed Run and must not be automatically replayed; verify its effects before starting another Run. reply_undelivered means a Room Run finished while a Human who mentioned the Agent waited for its reply, every message write the Agent tried to post failed, and no reply reached the Room. reply_not_sent means a Room Run finished while a Human who mentioned the Agent waited for its reply and no reply reached the Room without any failed message write attempt (for instance, the Runtime ended the turn in text nobody sees, which is not posted for it). interrupted means the Run stopped before it finished for a reason other than a user cancellation, such as a restart or a Runner stopped on its Computer; part of its work may have taken effect and it is not replayed. computer_unavailable means the Agent's Computer could not run it: the Computer is unreachable, the Agent's Runner is stopped there, or the Runtime is not enabled. cleanup_unconfirmed means the Runtime process could not be confirmed stopped. response_too_large means the reply exceeded the Room's size limit. unclassified means no structured signal identified the cause. runtime_type is present when the failure belongs to a selected Runtime; it is absent for failures the Agent Service or TeamHub observes without one. */
     AgentRuntimeExecutionFailure: {
       /** @enum {string} */
       code:
@@ -8834,15 +8308,6 @@ export interface components {
         "application/json": components["schemas"]["ErrorResponse"];
       };
     };
-    /** @description The Computer or TeamHub refused the local-models request; error.code is one of LocalModelsErrorCode. */
-    LocalModelsRefused: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        "application/json": components["schemas"]["LocalModelsErrorResponse"];
-      };
-    };
     /** @description The Computer or TeamHub refused the model-source request; error.code is one of ModelSourceErrorCode. */
     ModelSourceRefused: {
       headers: {
@@ -8908,7 +8373,6 @@ export interface components {
   parameters: {
     DecisionId: components["schemas"]["Id"];
     ComputerId: components["schemas"]["Id"];
-    LocalModelId: components["schemas"]["LocalModelId"];
     TenantId: components["schemas"]["Id"];
     ActorId: components["schemas"]["Id"];
     AgentId: components["schemas"]["Id"];
@@ -9679,97 +9143,6 @@ export interface operations {
       409: components["responses"]["Conflict"];
       502: components["responses"]["BadGateway"];
       503: components["responses"]["ServiceUnavailable"];
-    };
-  };
-  getLocalComputerModels: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        tenantId: components["parameters"]["TenantId"];
-        computerId: components["parameters"]["ComputerId"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The Computer and its model library. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["LocalModelsView"];
-        };
-      };
-      401: components["responses"]["Unauthenticated"];
-      404: components["responses"]["NotFound"];
-    };
-  };
-  refreshLocalComputerModels: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        tenantId: components["parameters"]["TenantId"];
-        computerId: components["parameters"]["ComputerId"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The Computer started refreshing its model library. */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["LocalModelsRefreshAccepted"];
-        };
-      };
-      401: components["responses"]["Unauthenticated"];
-      403: components["responses"]["LocalModelsRefused"];
-      404: components["responses"]["NotFound"];
-      409: components["responses"]["LocalModelsRefused"];
-      502: components["responses"]["LocalModelsRefused"];
-      503: components["responses"]["LocalModelsRefused"];
-      504: components["responses"]["LocalModelsRefused"];
-    };
-  };
-  actOnLocalComputerModel: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        tenantId: components["parameters"]["TenantId"];
-        computerId: components["parameters"]["ComputerId"];
-        modelId: components["parameters"]["LocalModelId"];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["LocalModelActionRequest"];
-      };
-    };
-    responses: {
-      /** @description The Computer started the action. */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["LocalModelActionAccepted"];
-        };
-      };
-      400: components["responses"]["BadRequest"];
-      401: components["responses"]["Unauthenticated"];
-      403: components["responses"]["LocalModelsRefused"];
-      404: components["responses"]["NotFound"];
-      409: components["responses"]["LocalModelsRefused"];
-      502: components["responses"]["LocalModelsRefused"];
-      503: components["responses"]["LocalModelsRefused"];
-      504: components["responses"]["LocalModelsRefused"];
     };
   };
   getLocalComputerModelSource: {

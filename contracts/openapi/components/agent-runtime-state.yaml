@@ -1122,9 +1122,10 @@ components:
           type: string
           enum: [loading_local_model]
           description: >-
-            Optional structured stage for queued status (for example
-            loading_local_model while a standby local model loads before the
-            Runtime starts). Clients branch on stage, never title prose.
+            Optional structured stage for queued status. loading_local_model is
+            obsolete: only a Computer from before the local model library was
+            retired sent it, while a standby local model loaded. Clients branch
+            on stage, never title prose.
         title:
           type: string
           minLength: 1
@@ -1146,10 +1147,9 @@ components:
         model_not_offered means the Agent's Computer does not offer the selected model for
         its Runtime, or the model does not support the selected reasoning effort, so the
         Runtime could not start; the Agent needs a model and reasoning effort that Computer offers.
-        local_model_unavailable means the Agent's Computer could not load the Agent's local
-        model (not enough free memory, not fully downloaded, or loading took too long), so the
-        Runtime did not start; the person can manage it on the Computer's Models page or
-        choose another model.
+        local_model_unavailable is obsolete: only a Computer from before the local model
+        library was retired reported it, when it could not load the Agent's local model;
+        the person chooses another model.
         model_gateway_unavailable means the Agent's Computer could not start or reach its
         local model gateway (such as Bifrost for BYOK), so the Runtime did not start; the
         person can check the Computer's Models page or Local Computer diagnostics before
