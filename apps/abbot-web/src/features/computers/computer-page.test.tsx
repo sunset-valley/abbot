@@ -20,10 +20,15 @@ function computer(
   } as unknown as LocalComputer;
 }
 
-function agent(id: string, name: string, computerId?: string): TenantAgent {
+function agent(
+  id: string,
+  name: string,
+  computerId?: string,
+  agentType = "custom",
+): TenantAgent {
   return {
     actor: { id, tenant_id: "t1", kind: "agent", display_name: name },
-    agent_type: "custom",
+    agent_type: agentType,
     visibility_scope: "sponsor",
     created_by: {
       id: "h1",
@@ -52,6 +57,7 @@ function renderAt(path: string, runtimes: LocalComputer["runtimes"] = []) {
     agent("a1", "Scout", "c1"),
     agent("a2", "Ranger", "c2"),
     agent("a3", "Stray", "c9"),
+    agent("a4", "Linger", "c1", "anotherme"),
   ]);
   client.setQueryData(settingsKeys.availability("t1"), new Map());
   // Ada created the agents, so she may edit them.
@@ -99,10 +105,12 @@ it("shows only the agents on the chosen computer", () => {
     "href",
     "/t/t1/settings/computers/c1/agents/new",
   );
-  expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
+  expect(screen.getAllByRole("link", { name: "Edit" })[0]).toHaveAttribute(
     "href",
     "/t/t1/settings/computers/c1/agents/a1",
   );
+  // The delegate can be deleted like any agent its owner sponsors.
+  expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(2);
 });
 
 it("turns a provider off and names the agents that block it", async () => {

@@ -54,8 +54,11 @@ function AgentRow({
     });
 
   const onDelete = () => {
-    if (window.confirm(t("agents.deleteConfirm", { name })))
-      remove.mutate(agent.actor.id);
+    const prompt =
+      agent.agent_type === "anotherme"
+        ? "agents.deleteAnotherMeConfirm"
+        : "agents.deleteConfirm";
+    if (window.confirm(t(prompt, { name }))) remove.mutate(agent.actor.id);
   };
 
   return (
@@ -122,7 +125,7 @@ function AgentRow({
               <Pencil className="size-3.5" />
             </Link>
           )}
-          {isOwner && agent.agent_type !== "anotherme" && (
+          {isOwner && (
             <button
               type="button"
               onClick={onDelete}
