@@ -123,6 +123,12 @@ export const en = {
   "rooms.unread": "{count} unread",
   "rooms.unreadMentions": "{count} mentions",
   "chat.lastRead": "Last read here",
+  "preview.label": "Preview of {name}",
+  "preview.download": "Download",
+  "preview.close": "Close preview",
+  "preview.unsupported":
+    "This file type can't be previewed. Download it to open.",
+  "preview.failed": "Couldn't load this file.",
   "chat.jumpToLatest": "Jump to latest",
   "chat.beginning": "This is the beginning of the room.",
   "chat.today": "Today",
