@@ -65,6 +65,13 @@ export function useLiveEvents(
             void client.invalidateQueries({ queryKey: listKey });
         },
         onInvalidated: (hint) => {
+          // Settings lists: a Computer connecting or an Agent changing.
+          if (hint.resource === "computers" || hint.resource === "agents") {
+            void client.invalidateQueries({
+              queryKey: [hint.resource, tenantId],
+            });
+            return;
+          }
           if (hint.resource !== "room") return;
           void client.invalidateQueries({ queryKey: listKey });
           void client.invalidateQueries({

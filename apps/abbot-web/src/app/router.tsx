@@ -1,5 +1,6 @@
 import {
   Navigate,
+  useParams,
   Outlet,
   createBrowserRouter,
   useLocation,
@@ -8,7 +9,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { LoginPage } from "@/features/auth/login-page";
 import { primaryTenantId, useSession } from "@/features/auth/session";
 import { LibraryHome, WikiHome } from "@/features/library/library-home";
-import { SettingsPage } from "@/features/settings/settings-page";
+import { AgentFormPage } from "@/features/computers/agent-form-page";
+import { ComputerPage } from "@/features/computers/computer-page";
+import { ComputersPage } from "@/features/computers/computers-page";
+import { ConnectComputerPage } from "@/features/computers/connect-computer-page";
+import { SettingsLayout } from "@/features/settings/settings-layout";
+import { GeneralSettings } from "@/features/settings/settings-page";
 import { RoomPage } from "@/features/rooms/room-page";
 import { ChatHome, RoomsLayout } from "@/features/rooms/rooms-layout";
 import { AppShell } from "./app-shell";
@@ -34,7 +40,13 @@ function RequireSession() {
       </div>
     );
   if (!session.data)
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: location.pathname + location.search }}
+      />
+    );
   return <Outlet />;
 }
 
@@ -50,6 +62,12 @@ function HomeRedirect() {
   return <Navigate to={`/t/${tenantId}/rooms`} replace />;
 }
 
+/** Agents now live under their computer; keeps old settings links working. */
+function ToComputers() {
+  const { tenantId = "" } = useParams();
+  return <Navigate to={`/t/${tenantId}/settings/computers`} replace />;
+}
+
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage />, errorElement: <RouteError /> },
   {
@@ -57,6 +75,8 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       { index: true, element: <HomeRedirect /> },
+      // The Computer CLI opens this exact path; keep it outside the tenant.
+      { path: "/connect-computer", element: <ConnectComputerPage /> },
       {
         path: "/t/:tenantId",
         element: <AppShell />,
@@ -72,7 +92,26 @@ export const router = createBrowserRouter([
           },
           { path: "library", element: <LibraryHome /> },
           { path: "wiki", element: <WikiHome /> },
-          { path: "settings", element: <SettingsPage /> },
+          {
+            path: "settings",
+            element: <SettingsLayout />,
+            children: [
+              { index: true, element: <GeneralSettings /> },
+              { path: "computers", element: <ComputersPage /> },
+              { path: "computers/:computerId", element: <ComputerPage /> },
+              {
+                path: "computers/:computerId/agents/new",
+                element: <AgentFormPage />,
+              },
+              {
+                path: "computers/:computerId/agents/:agentId",
+                element: <AgentFormPage />,
+              },
+              // Agents live under their computer; keep old links working.
+              { path: "agents", element: <ToComputers /> },
+              { path: "agents/:agentId", element: <ToComputers /> },
+            ],
+          },
         ],
       },
     ],

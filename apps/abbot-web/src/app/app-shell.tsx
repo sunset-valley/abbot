@@ -28,11 +28,14 @@ function NavItem({
   icon,
   label,
   collapsed,
+  quiet = false,
 }: {
   to: string;
   icon: ReactNode;
   label: string;
   collapsed: boolean;
+  /** Shows the active page by text color only; the background is for hover. */
+  quiet?: boolean;
 }) {
   return (
     <NavLink
@@ -43,9 +46,8 @@ function NavItem({
         cn(
           "flex h-9 items-center gap-2.5 rounded-md text-[13.5px] font-medium transition-colors [&_svg]:size-[18px] [&_svg]:shrink-0",
           collapsed ? "justify-center" : "px-2.5",
-          isActive
-            ? "bg-hover text-ink"
-            : "text-muted hover:bg-hover hover:text-ink",
+          "hover:bg-hover hover:text-ink",
+          isActive ? cn("text-ink", !quiet && "bg-hover") : "text-muted",
         )
       }
     >
@@ -121,6 +123,7 @@ export function AppShell() {
               icon={<Settings />}
               label={t("nav.settings")}
               collapsed={collapsed}
+              quiet
             />
           </div>
           <button

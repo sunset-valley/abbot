@@ -41,7 +41,7 @@ and [Milestones](https://github.com/sunset-valley/abbot/milestones).
 - [x] Rooms and chat v1 (timeline, live updates, agent status, attachments, mentions): [#2](https://github.com/sunset-valley/abbot/issues/2)
 - [ ] Remember and show the last read position (chat done, documents next): [#3](https://github.com/sunset-valley/abbot/issues/3)
 - [ ] Document library and Wiki (collaborative editing): [#4](https://github.com/sunset-valley/abbot/issues/4)
-- [ ] Computer connection, agent and model settings: [#5](https://github.com/sunset-valley/abbot/issues/5)
+- [ ] Computer connection, agent and model settings (computers and agents done; skills and connected apps next): [#5](https://github.com/sunset-valley/abbot/issues/5)
 - [ ] Not planned for now: voice
 
 ## Quick start (Docker Compose)
