@@ -50,9 +50,34 @@ type RuntimeMonitorOptions struct {
 	// monitor probes and merges them immediately after startup without waiting
 	// for the first periodic refresh tick.
 	BackfillRuntimes []string
+	// ActiveRuntimes names the Runtime types this Computer's Agents use. When
+	// set, the periodic authentication and full refreshes probe only those
+	// types, so an installed Runtime no Agent uses is not started every few
+	// seconds (an Antigravity or Pi probe also lists models, which can count
+	// against the account's usage). Other Runtimes keep their last
+	// diagnostics until a Refresh request, an environment change or an
+	// executable change, which still rediscover every Runtime. A type that
+	// becomes active gets a full probe on the next tick. Nil probes every
+	// Runtime on every refresh.
+	ActiveRuntimes func() []string
 }
 
 const transientRuntimeFailureThreshold = 2
+
+// periodicRuntimeTypes returns the enabled Runtime types an active Agent uses,
+// in canonical order. enabled empty means every supported Runtime.
+func periodicRuntimeTypes(enabled, active []string) []string {
+	if len(enabled) == 0 {
+		enabled = AllRuntimeTypes()
+	}
+	types := make([]string, 0, len(active))
+	for _, runtimeType := range AllRuntimeTypes() {
+		if slices.Contains(enabled, runtimeType) && slices.Contains(active, runtimeType) {
+			types = append(types, runtimeType)
+		}
+	}
+	return types
+}
 
 // MonitorRuntimeDiagnostics periodically refreshes Runtime authentication and
 // full discovery state until ctx ends or OnChanged/OnError aborts.
@@ -92,6 +117,9 @@ func MonitorRuntimeDiagnostics(ctx context.Context, options RuntimeMonitorOption
 	prevBundled := maps.Clone(activeDiscovery.BundledPaths)
 	transientFailures := make(map[string]int)
 	authenticationFailures := make(map[string]int)
+	// previousActive is what ActiveRuntimes returned on the last tick, so a
+	// newly used Runtime gets a full probe at once.
+	var previousActive []string
 	termCache := options.TerminalEnvironment
 	if termCache == nil && options.Discover == nil {
 		termCache = NewTerminalEnvironmentCache()
@@ -161,12 +189,41 @@ func MonitorRuntimeDiagnostics(ctx context.Context, options RuntimeMonitorOption
 			!maps.Equal(prevManaged, activeDiscovery.ManagedPaths) ||
 			!maps.Equal(prevBundled, activeDiscovery.BundledPaths)
 		executablesChanged := runtimeExecutablesChanged(current.Diagnostics)
+		// probed limits periodic probes to the Runtimes Agents use; nil means
+		// every Runtime (ActiveRuntimes unset).
+		var probed []string
+		newlyActive := false
+		if options.ActiveRuntimes != nil {
+			probed = periodicRuntimeTypes(activeDiscovery.Runtimes, options.ActiveRuntimes())
+			for _, runtimeType := range probed {
+				if !slices.Contains(previousActive, runtimeType) {
+					newlyActive = true
+				}
+			}
+		}
+		everyRuntime := requested || envChanged || executablesChanged || options.ActiveRuntimes == nil
+		periodicFull := tick%options.FullRefreshEveryTicks == 0 || newlyActive
 		var next DiscoveryResult
 		var err error
-		if (requested || envChanged || tick%options.FullRefreshEveryTicks == 0 || executablesChanged) &&
+		if (requested || envChanged || executablesChanged || periodicFull) &&
 			(options.FullRefreshAllowed == nil || options.FullRefreshAllowed()) {
-			next, err = discover(ctx, activeDiscovery, executablesChanged)
+			if everyRuntime {
+				next, err = discover(ctx, activeDiscovery, executablesChanged)
+			} else if len(probed) == 0 {
+				// No Agent uses any Runtime: nothing to probe this tick.
+				next = current
+			} else {
+				targeted := activeDiscovery
+				targeted.Runtimes = probed
+				var found DiscoveryResult
+				if found, err = discover(ctx, targeted, false); err == nil {
+					next = MergeRuntimeDiagnostics(current.Diagnostics, found.Diagnostics)
+				}
+			}
 			if err == nil {
+				if options.ActiveRuntimes != nil {
+					previousActive = probed
+				}
 				requested = false
 				prevEnv = maps.Clone(activeDiscovery.Environment)
 				prevPaths = maps.Clone(activeDiscovery.ConfiguredPaths)
@@ -180,7 +237,7 @@ func MonitorRuntimeDiagnostics(ctx context.Context, options RuntimeMonitorOption
 				next = retainReadyRuntimesDuringTransientFailures(current, published, next, transientFailures)
 			}
 		} else {
-			next, err = refreshRuntimeAuthentication(ctx, current, activeDiscovery, tick%options.FullRefreshEveryTicks == 0)
+			next, err = refreshRuntimeAuthentication(ctx, current, activeDiscovery, tick%options.FullRefreshEveryTicks == 0, probed)
 			if err == nil {
 				if options.RuntimeBusy != nil && options.RuntimeBusy() {
 					next = retainReadyRuntimesDuringInconclusiveProbes(current, published, next)
@@ -303,19 +360,24 @@ func findRuntimeDiagnostic(diagnostics []RuntimeDiagnostic, runtimeType string) 
 }
 
 func RefreshRuntimeAuthentication(ctx context.Context, current DiscoveryResult, options DiscoveryOptions) (DiscoveryResult, error) {
-	return refreshRuntimeAuthentication(ctx, current, options, false)
+	return refreshRuntimeAuthentication(ctx, current, options, false, nil)
 }
 
 // A full discovery cannot run during an active operation. Retry only previously
 // verified executables whose authentication probe failed, at the slower full
 // discovery cadence, so a transient error can recover without restarting.
-func refreshRuntimeAuthentication(ctx context.Context, current DiscoveryResult, options DiscoveryOptions, retryFailed bool) (DiscoveryResult, error) {
+// only, when non-nil, limits the probes to those Runtime types; the others keep
+// their current diagnostics.
+func refreshRuntimeAuthentication(ctx context.Context, current DiscoveryResult, options DiscoveryOptions, retryFailed bool, only []string) (DiscoveryResult, error) {
 	diagnostics := append([]RuntimeDiagnostic(nil), current.Diagnostics...)
 	for index := range diagnostics {
 		if err := ctx.Err(); err != nil {
 			return DiscoveryResult{}, context.Cause(ctx)
 		}
 		diagnostic := diagnostics[index]
+		if only != nil && !slices.Contains(only, diagnostic.Type) {
+			continue
+		}
 		if runtimeExecutableChanged(diagnostic) {
 			// Active operations keep their process. Only full discovery can
 			// validate a replacement executable, never an auth-only probe.

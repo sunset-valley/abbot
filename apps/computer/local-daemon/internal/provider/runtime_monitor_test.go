@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -362,7 +363,7 @@ echo '{"id":2,"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}}
 
 func TestAuthenticationRecoveryDoesNotReprobeIncompatibleRuntime(t *testing.T) {
 	initial := DiscoveryResult{Diagnostics: []RuntimeDiagnostic{{Type: "codex", Status: "incompatible", ExecutablePath: "/absent", Error: &DiagnosticError{Code: "RUNTIME_INCOMPATIBLE"}}}}
-	result, err := refreshRuntimeAuthentication(context.Background(), initial, DiscoveryOptions{}, true)
+	result, err := refreshRuntimeAuthentication(context.Background(), initial, DiscoveryOptions{}, true, nil)
 	if err != nil || result.Diagnostics[0].Status != "incompatible" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -370,7 +371,7 @@ func TestAuthenticationRecoveryDoesNotReprobeIncompatibleRuntime(t *testing.T) {
 
 func TestAuthenticationRecoveryDoesNotSkipFailedVersionProbe(t *testing.T) {
 	initial := DiscoveryResult{Diagnostics: []RuntimeDiagnostic{{Type: "codex", Status: "error", Version: "0.100.0", ExecutablePath: "/absent", Error: &DiagnosticError{Code: "RUNTIME_DIAGNOSTIC_FAILED"}}}}
-	result, err := refreshRuntimeAuthentication(context.Background(), initial, DiscoveryOptions{}, true)
+	result, err := refreshRuntimeAuthentication(context.Background(), initial, DiscoveryOptions{}, true, nil)
 	if err != nil || result.Diagnostics[0].Status != "error" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -1714,4 +1715,160 @@ func TestRuntimeMonitorDebouncesTransientNotInstalledForReadyRuntime(t *testing.
 			t.Fatalf("published statuses = %v, want [not_installed]", statuses)
 		}
 	})
+}
+
+// With ActiveRuntimes set, periodic full refreshes probe only the Runtimes
+// Agents use; a requested refresh still rediscovers every Runtime.
+func TestRuntimeMonitorProbesOnlyActiveRuntimesPeriodically(t *testing.T) {
+	initial := DiscoveryResult{Diagnostics: []RuntimeDiagnostic{
+		{Type: "codex", Status: "not_installed"},
+		{Type: "antigravity", Status: "not_installed"},
+	}}
+	var mu sync.Mutex
+	var probed [][]string
+	refresh := make(chan struct{}, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := MonitorRuntimeDiagnostics(ctx, RuntimeMonitorOptions{
+		Initial: initial, RefreshInterval: 2 * time.Millisecond, FullRefreshEveryTicks: 1, Refresh: refresh,
+		ActiveRuntimes: func() []string { return []string{"codex"} },
+		Discover: func(_ context.Context, options DiscoveryOptions) (DiscoveryResult, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			probed = append(probed, slices.Clone(options.Runtimes))
+			switch len(probed) {
+			case 3:
+				refresh <- struct{}{}
+			case 5:
+				cancel()
+			}
+			return initial, nil
+		},
+		OnChanged: func(DiscoveryResult) error { return nil },
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("monitor ended with %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	sawEveryRuntime := false
+	for _, runtimes := range probed {
+		switch {
+		case len(runtimes) == 0:
+			sawEveryRuntime = true
+		case !slices.Equal(runtimes, []string{"codex"}):
+			t.Fatalf("periodic refresh probed %v, want only [codex]", runtimes)
+		}
+	}
+	if !sawEveryRuntime {
+		t.Fatalf("probes = %v, want the requested refresh to rediscover every Runtime", probed)
+	}
+}
+
+func TestRuntimeMonitorSkipsPeriodicProbesWithoutActiveRuntimes(t *testing.T) {
+	initial := DiscoveryResult{Diagnostics: []RuntimeDiagnostic{{Type: "antigravity", Status: "not_installed"}}}
+	var discovered atomic.Int32
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := MonitorRuntimeDiagnostics(ctx, RuntimeMonitorOptions{
+		Initial: initial, RefreshInterval: 2 * time.Millisecond, FullRefreshEveryTicks: 1,
+		ActiveRuntimes: func() []string { return nil },
+		Discover: func(context.Context, DiscoveryOptions) (DiscoveryResult, error) {
+			discovered.Add(1)
+			return initial, nil
+		},
+		OnChanged: func(DiscoveryResult) error { return nil },
+	})
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if discovered.Load() != 0 {
+		t.Fatalf("periodic discoveries = %d, want 0 when no Agent uses a Runtime", discovered.Load())
+	}
+}
+
+// A Runtime that becomes active is fully probed on the next tick, without
+// waiting for the full-refresh cadence.
+func TestRuntimeMonitorProbesANewlyActiveRuntimeAtOnce(t *testing.T) {
+	initial := DiscoveryResult{Diagnostics: []RuntimeDiagnostic{{Type: "pi", Status: "not_installed"}}}
+	var active atomic.Bool
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var probed []string
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		active.Store(true)
+	}()
+	err := MonitorRuntimeDiagnostics(ctx, RuntimeMonitorOptions{
+		Initial: initial, RefreshInterval: 2 * time.Millisecond, FullRefreshEveryTicks: 1_000_000,
+		ActiveRuntimes: func() []string {
+			if active.Load() {
+				return []string{"pi"}
+			}
+			return nil
+		},
+		Discover: func(_ context.Context, options DiscoveryOptions) (DiscoveryResult, error) {
+			probed = slices.Clone(options.Runtimes)
+			cancel()
+			return initial, nil
+		},
+		OnChanged: func(DiscoveryResult) error { return nil },
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("monitor ended with %v before probing the newly active Runtime", err)
+	}
+	if !slices.Equal(probed, []string{"pi"}) {
+		t.Fatalf("probed %v, want [pi]", probed)
+	}
+}
+
+// Authentication refreshes skip a ready Runtime no Agent uses.
+func TestRuntimeMonitorSkipsAuthenticationProbesOfUnusedRuntimes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses a POSIX script")
+	}
+	for _, tc := range []struct {
+		name   string
+		active []string
+		want   bool
+	}{
+		{"unused", []string{"codex"}, false},
+		{"used", []string{"claude"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			claude := filepath.Join(root, "claude")
+			authTrace := filepath.Join(root, "auth-trace")
+			script := "#!/bin/sh\necho called >> \"$AUTH_TRACE\"\necho '{\"loggedIn\":true}'\n"
+			if err := os.WriteFile(claude, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			primeTestExecutable(t, claude, "AUTH_TRACE="+os.DevNull)
+			initial := DiscoveryResult{Diagnostics: []RuntimeDiagnostic{{
+				Type: "claude", Status: "ready", Protocol: "stream-json", Version: "2.1.284", ExecutablePath: claude,
+			}}}
+			ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+			defer cancel()
+			err := MonitorRuntimeDiagnostics(ctx, RuntimeMonitorOptions{
+				Initial: initial, RefreshInterval: 5 * time.Millisecond, FullRefreshEveryTicks: 1_000_000,
+				ActiveRuntimes: func() []string { return tc.active },
+				Discovery: DiscoveryOptions{
+					Timeout: 5 * time.Second,
+					Environment: map[string]string{
+						"HOME": root, "CLAUDE_CONFIG_DIR": root, "ANTHROPIC_API_KEY": "fixture", "AUTH_TRACE": authTrace,
+					},
+				},
+				// A newly active Runtime gets one full probe; keep it cheap.
+				Discover:  func(context.Context, DiscoveryOptions) (DiscoveryResult, error) { return initial, nil },
+				OnChanged: func(DiscoveryResult) error { return nil },
+			})
+			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+			_, statErr := os.Stat(authTrace)
+			if called := statErr == nil; called != tc.want {
+				t.Fatalf("auth probe called = %v, want %v", called, tc.want)
+			}
+		})
+	}
 }

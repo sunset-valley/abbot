@@ -250,7 +250,7 @@ if [ "$1" = "--version" ]; then echo 'codex-cli 0.171.0'; exit 0; fi
 	if err := os.WriteFile(filepath.Join(root, "catalog.json"), []byte(`{"data":[{"id":"deepseek-v4.1-flash","supportedReasoningEfforts":[{"reasoningEffort":"max"}],"defaultReasoningEffort":"max"}],"nextCursor":null}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	refreshed, err = refreshRuntimeAuthentication(context.Background(), result, options, true)
+	refreshed, err = refreshRuntimeAuthentication(context.Background(), result, options, true, nil)
 	if err != nil || refreshed.Diagnostics[0].Status != "error" || len(refreshed.Diagnostics[0].Models) != 0 {
 		t.Fatalf("authentication retry reopened catalog before full discovery: result=%+v err=%v", refreshed, err)
 	}
