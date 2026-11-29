@@ -1,35 +1,48 @@
 import {
   BookOpen,
   LibraryBig,
-  LogOut,
   MessagesSquare,
-  Monitor,
-  Moon,
-  Sun,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { NavLink, Outlet, useParams } from "react-router";
+import { useState, type ReactNode } from "react";
+import { NavLink, Outlet, useMatch, useParams } from "react-router";
 import { cn } from "@/components/ui/cn";
-import { Logo } from "@/components/ui/logo";
-import { useLogout, useSession } from "@/features/auth/session";
-import { useTheme } from "./theme";
+import { Logo, LogoMark } from "@/components/ui/logo";
+import { useLiveEvents } from "@/features/rooms/live-events";
 import { t } from "@/i18n";
+
+const COLLAPSED_KEY = "abbot.sidebarCollapsed";
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 function NavItem({
   to,
   icon,
-  children,
+  label,
+  collapsed,
 }: {
   to: string;
   icon: ReactNode;
-  children: ReactNode;
+  label: string;
+  collapsed: boolean;
 }) {
   return (
     <NavLink
       to={to}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
       className={({ isActive }) =>
         cn(
-          "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors [&_svg]:size-[18px]",
+          "flex h-9 items-center gap-2.5 rounded-md text-[13.5px] font-medium transition-colors [&_svg]:size-[18px] [&_svg]:shrink-0",
+          collapsed ? "justify-center" : "px-2.5",
           isActive
             ? "bg-hover text-ink"
             : "text-muted hover:bg-hover hover:text-ink",
@@ -37,70 +50,89 @@ function NavItem({
       }
     >
       {icon}
-      {children}
+      {!collapsed && label}
     </NavLink>
   );
 }
 
-const themeIcon = { system: <Monitor />, light: <Sun />, dark: <Moon /> };
-const themeLabel = {
-  system: "theme.system",
-  light: "theme.light",
-  dark: "theme.dark",
-} as const;
-
 export function AppShell() {
-  const { tenantId } = useParams();
-  const session = useSession();
-  const logout = useLogout();
-  const theme = useTheme();
+  const { tenantId = "" } = useParams();
+  const openRoom = useMatch("/t/:tenantId/rooms/:roomId");
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  useLiveEvents(tenantId, openRoom?.params.roomId);
   const base = `/t/${tenantId}`;
-  const email = session.data?.identity.account.email;
-  const themeTitle = t("theme.label", { name: t(themeLabel[theme.pref]) });
+  const toggleLabel = collapsed ? t("nav.expand") : t("nav.collapse");
+
+  const toggle = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
+    } catch {
+      // Private mode: the choice lasts for this page only.
+    }
+  };
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-surface">
-        <div className="px-4 pt-4 pb-5">
-          <Logo />
+      <aside
+        className={cn(
+          "flex shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-150",
+          collapsed ? "w-14" : "w-60",
+        )}
+      >
+        <div
+          className={cn(
+            "flex items-center pt-4 pb-5",
+            collapsed ? "justify-center" : "px-4",
+          )}
+        >
+          {collapsed ? <LogoMark className="size-7" /> : <Logo />}
         </div>
         <nav className="flex flex-col gap-0.5 px-2">
-          <NavItem to={`${base}/rooms`} icon={<MessagesSquare />}>
-            {t("nav.rooms")}
-          </NavItem>
-          <NavItem to={`${base}/library`} icon={<LibraryBig />}>
-            {t("nav.library")}
-          </NavItem>
-          <NavItem to={`${base}/wiki`} icon={<BookOpen />}>
-            {t("nav.wiki")}
-          </NavItem>
+          <NavItem
+            to={`${base}/rooms`}
+            icon={<MessagesSquare />}
+            label={t("nav.rooms")}
+            collapsed={collapsed}
+          />
+          <NavItem
+            to={`${base}/library`}
+            icon={<LibraryBig />}
+            label={t("nav.library")}
+            collapsed={collapsed}
+          />
+          <NavItem
+            to={`${base}/wiki`}
+            icon={<BookOpen />}
+            label={t("nav.wiki")}
+            collapsed={collapsed}
+          />
         </nav>
-        <div className="mt-auto border-t border-line p-2">
-          <div
-            className="truncate px-2.5 py-1.5 text-[12.5px] text-faint"
-            title={email}
+        <div
+          className={cn(
+            "mt-auto flex gap-0.5 border-t border-line p-2",
+            collapsed && "flex-col items-stretch",
+          )}
+        >
+          <div className="min-w-0 flex-1">
+            <NavItem
+              to={`${base}/settings`}
+              icon={<Settings />}
+              label={t("nav.settings")}
+              collapsed={collapsed}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={toggle}
+            title={toggleLabel}
+            aria-label={toggleLabel}
+            aria-expanded={!collapsed}
+            className="grid h-9 shrink-0 place-items-center rounded-md px-2.5 text-muted hover:bg-hover hover:text-ink [&_svg]:size-4"
           >
-            {email}
-          </div>
-          <div className="flex gap-0.5">
-            <button
-              type="button"
-              onClick={theme.cycle}
-              title={themeTitle}
-              aria-label={themeTitle}
-              className="grid size-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink [&_svg]:size-4"
-            >
-              {themeIcon[theme.pref]}
-            </button>
-            <button
-              type="button"
-              onClick={() => logout.mutate()}
-              className="flex h-8 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-muted hover:bg-hover hover:text-ink [&_svg]:size-4"
-            >
-              <LogOut />
-              {t("auth.signOut")}
-            </button>
-          </div>
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </button>
         </div>
       </aside>
       <main className="min-w-0 flex-1">
