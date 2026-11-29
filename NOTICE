@@ -5,17 +5,12 @@ repository and the terms that apply to them. It does not change the license of
 the repository's source code. Full license texts referenced below are in
 third_party/licenses/.
 
-1. Third-party integration logos
-   Path: apps/web/public/onboarding/provider-icons/ (GitHub, Gmail, LinkedIn,
-   Notion, Slack, X)
-   These logos are trademarks of their respective owners, used only to identify
-   the integrations. They are not covered by this repository's license.
+1. (Removed) The original Linger web frontend (apps/web), including its integration
+   logos, agent avatars, avatar animations, scene images and brand files, is
+   not part of this repository. The Abbot web client (apps/abbot-web) was
+   written independently and ships none of those assets.
 
-2. Agent avatars, scene images, and brand files
-   Paths: apps/web/public/agent-avatars/ (150 SVG avatars),
-   apps/web/public/agent-avatar-motion/ (avatar animations),
-   and apps/web/src/features/settings/profile-background.png
-   Designed by SimplexAI and released under this repository's license.
+2. (Reserved)
 
 3. Hindsight (vectorize-io/hindsight)
    Copyright (c) 2025 Vectorize AI, Inc. MIT License.

@@ -11,7 +11,7 @@ import { localEnvironment } from "./with-local-env.mjs";
 // workspace dependencies and the root project. Nothing else is installed.
 export const NATIVE_SERVICE_PROJECTS = Object.freeze([
   "@linger/node-services",
-  "@linger/web",
+  "@abbot/web",
 ]);
 // Only a checkout that builds its own Computer release needs these.
 export const NATIVE_COMPUTER_PROJECTS = Object.freeze([
@@ -255,7 +255,7 @@ export function planNativeCommand(
         };
       return {
         command: pnpm,
-        args: ["--filter", "@linger/web", "dev"],
+        args: ["--filter", "@abbot/web", "dev"],
         cwd: repo,
         env,
       };

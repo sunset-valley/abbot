@@ -76,7 +76,7 @@ export default [
     },
   },
   {
-    files: ["apps/web/src/**/*.{ts,tsx}"],
+    files: ["apps/abbot-web/src/**/*.{ts,tsx}"],
     plugins: { "react-hooks": reactHooks },
     rules: {
       "react-hooks/rules-of-hooks": "error",
@@ -85,7 +85,7 @@ export default [
   },
   {
     ...jsxA11y.flatConfigs.recommended,
-    files: ["apps/web/src/**/*.{ts,tsx}"],
+    files: ["apps/abbot-web/src/**/*.{ts,tsx}"],
   },
   {
     files: ["**/*.mjs"],

@@ -122,8 +122,8 @@ export const TARGETS = [
       ".env.example",
       ".husky/",
       "docker-compose.yml",
-      "apps/web/Dockerfile",
-      "apps/web/package.json",
+      "apps/abbot-web/Dockerfile",
+      "apps/abbot-web/package.json",
       "apps/node-services/Dockerfile",
       "apps/node-services/package.json",
       "apps/node-services/release-lockfiles/",
@@ -140,7 +140,7 @@ export const TARGETS = [
     target: "check-web",
     lane: "heavy",
     ci: "web",
-    packages: ["apps/web"],
+    packages: ["apps/abbot-web"],
   },
   {
     // Tests read daemon sources, run daemon Go tests, and read these

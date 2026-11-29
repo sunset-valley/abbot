@@ -1,6 +1,6 @@
 *
 
-!apps/web/Dockerfile
+!apps/abbot-web/Dockerfile
 !.dockerignore
 !NOTICE
 !third_party

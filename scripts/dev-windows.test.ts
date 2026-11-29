@@ -131,7 +131,7 @@ describe("Windows development launcher", () => {
     expect(plan.web.args.slice(2)).toEqual([
       "pnpm",
       "--filter",
-      "@linger/web",
+      "@abbot/web",
       "dev",
     ]);
     expect(plan.livekit.args.slice(2)).toEqual([

@@ -161,7 +161,7 @@ describe("active product development commands", () => {
     expect(dockerignore).toMatch(/^\*\*\/\.local$/m);
 
     for (const path of [
-      "apps/web/Dockerfile",
+      "apps/abbot-web/Dockerfile",
       "apps/node-services/Dockerfile",
     ]) {
       const dockerfile = await readRepositoryFile(path);
@@ -196,7 +196,7 @@ describe("active product development commands", () => {
       dependencies: Record<string, string>;
       devDependencies: Record<string, string>;
     };
-    const webDockerfile = await readRepositoryFile("apps/web/Dockerfile");
+    const webDockerfile = await readRepositoryFile("apps/abbot-web/Dockerfile");
     const nodeServicesDockerfile = await readRepositoryFile(
       "apps/node-services/Dockerfile",
     );
@@ -371,7 +371,7 @@ describe("active product development commands", () => {
 
   it("installs image dependencies from the root lockfile before application source", async () => {
     const dockerfiles = {
-      web: await readRepositoryFile("apps/web/Dockerfile"),
+      web: await readRepositoryFile("apps/abbot-web/Dockerfile"),
       "node-services": await readRepositoryFile(
         "apps/node-services/Dockerfile",
       ),
@@ -382,14 +382,14 @@ describe("active product development commands", () => {
     expect(dockerignore).toContain("!apps/**");
 
     const webInstall = dockerfiles.web.indexOf(
-      "pnpm install --filter @linger/web...",
+      "pnpm install --filter @abbot/web...",
     );
-    expect(dockerfiles.web.indexOf("COPY apps/web/package.json")).toBeLessThan(
-      webInstall,
-    );
-    expect(dockerfiles.web.indexOf("COPY apps/web ./apps/web")).toBeGreaterThan(
-      webInstall,
-    );
+    expect(
+      dockerfiles.web.indexOf("COPY apps/abbot-web/package.json"),
+    ).toBeLessThan(webInstall);
+    expect(
+      dockerfiles.web.indexOf("COPY apps/abbot-web ./apps/abbot-web"),
+    ).toBeGreaterThan(webInstall);
 
     for (const [service, dockerfile] of Object.entries(dockerfiles)) {
       expect(dockerfile).toContain(
@@ -430,7 +430,7 @@ describe("active product development commands", () => {
     expect(compose).toContain(
       "TEAMHUB_NODE_SERVICES_URL: http://node-services:4319",
     );
-    const dockerfile = await readRepositoryFile("apps/web/Dockerfile");
+    const dockerfile = await readRepositoryFile("apps/abbot-web/Dockerfile");
     expect(dockerfile).not.toMatch(/WEB_PUBLIC_ORIGIN|public\/install/);
     const nodeServices = await readRepositoryFile(
       "apps/node-services/Dockerfile",
@@ -527,7 +527,7 @@ describe("active product development commands", () => {
     expect(scripts["dev:web"]).toContain("${teamhub%/}/healthz");
     expect(
       scripts["dev:web"].indexOf("wait-for-http-services.ts"),
-    ).toBeLessThan(scripts["dev:web"].indexOf("pnpm --filter @linger/web dev"));
+    ).toBeLessThan(scripts["dev:web"].indexOf("pnpm --filter @abbot/web dev"));
     expect(scripts["dev:check"]).not.toContain(":4320/");
     expect(scripts["dev:check"]).not.toContain(":4323/");
     expect(preCommit).toContain("pnpm lint:staged");
@@ -592,7 +592,7 @@ ${scripts[name].replace(/^node scripts\/with-local-env\.mjs -- sh -c '(.*)'$/s, 
           expect(stdout.trim().split("\n")[0]).toBe(
             "node --import tsx scripts/wait-for-http-services.ts http://teamhub.test:8080/healthz",
           );
-          expect(stdout).toContain("pnpm --filter @linger/web");
+          expect(stdout).toContain("pnpm --filter @abbot/web");
         } else {
           expect(stdout).toContain("curl http://localhost:8080/healthz");
           expect(stdout).not.toContain(":4324/");
@@ -753,7 +753,7 @@ ${scripts[name].replace(/^node scripts\/with-local-env\.mjs -- sh -c '(.*)'$/s, 
 
   it("pins every Dockerfile FROM to an official upstream image digest", async () => {
     const dockerfiles = [
-      "apps/web/Dockerfile",
+      "apps/abbot-web/Dockerfile",
       "apps/node-services/Dockerfile",
       "apps/teamhub/Dockerfile",
     ];

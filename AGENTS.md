@@ -15,7 +15,7 @@ Memory, and Voice services.
   PostgreSQL.
 - `docker compose up --build`: build and run every service in containers,
   PostgreSQL and LiveKit included.
-- `pnpm --filter @linger/web test <test-file>`: run one Web test (the script sets the Node flags jsdom needs).
+- `pnpm --filter @abbot/web test <test-file>`: run one Web test (the script sets the Node flags jsdom needs).
 - `pnpm --filter @linger/node-services exec vitest run <test-file>`: run one
   Node Services test, including the Agent Service's under `tests/agent/`.
 - `make -C apps/teamhub test`: run TeamHub unit tests.
@@ -33,7 +33,7 @@ Memory, and Voice services.
 
 ## Structure
 
-- `apps/web`: React Product Client; active product data comes only from TeamHub.
+- `apps/abbot-web`: React Product Client; active product data comes only from TeamHub.
 - `apps/teamhub`: Go service owning Account, Room, Work Item, and persisted collaboration state.
 - `apps/node-services`: one Node process hosting the `agent` (Agent Service:
   Agent lifecycle, Runtime execution, and TeamHub callbacks), `memory`,
@@ -85,7 +85,7 @@ Memory, and Voice services.
 - Before opening a pull request, run the fast checks for every touched app:
   - Web: `make check-web` (typecheck, unit tests, and React Doctor). If the
     change adds a static import on the Room or app initial graph, also run
-    `pnpm --filter @linger/web run build:assets` to check the initial JS
+    `pnpm --filter @abbot/web run build:assets` to check the initial JS
     budget.
   - TeamHub: `make -C apps/teamhub fmt-check` and
     `go test ./tests/integration/layout -count=1` (structural layout rules, no
@@ -126,7 +126,7 @@ Memory, and Voice services.
   strings, prompts, Skills, tests, fixtures, and benchmark data.
   `make check-repository-gate` rejects CJK ideographs in changed files. The
   only exceptions are the translation catalogs under
-  `apps/web/src/i18n/locales/` (Web client) and `apps/desktop/src/i18n/locales/`
+  `apps/abbot-web/src/i18n/locales/` (Web client) and `apps/desktop/src/i18n/locales/`
   (desktop shell); text in another language goes nowhere else.
   - NO: a test fixture with a literal Chinese sentence.
   - OK: the same text as escaped code points (`"\u4f60\u597d"`), or kana,

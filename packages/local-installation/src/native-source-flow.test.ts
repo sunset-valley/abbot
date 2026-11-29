@@ -5497,10 +5497,10 @@ test("minimal 8-file release skeleton fails fast without Go or pnpm fallback whe
 
     await mkdir(path.join(f.repo, "apps/teamhub/cmd"), { recursive: true });
     await mkdir(path.join(f.repo, "apps/node-services"), { recursive: true });
-    await mkdir(path.join(f.repo, "apps/web"), { recursive: true });
+    await mkdir(path.join(f.repo, "apps/abbot-web"), { recursive: true });
     await writeFile(path.join(f.repo, "pnpm-lock.yaml"), "");
     await writeFile(path.join(f.repo, "apps/node-services/package.json"), "{}");
-    await writeFile(path.join(f.repo, "apps/web/package.json"), "{}");
+    await writeFile(path.join(f.repo, "apps/abbot-web/package.json"), "{}");
     expect(await isMinimalSourceSkeleton(f.repo)).toBe(false);
     expect(await canCompileTeamhubFromSource(f.repo)).toBe(true);
     expect(await canBuildNativeServicesFromSource(f.repo)).toBe(true);

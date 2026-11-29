@@ -199,7 +199,7 @@ afterAll(async () => {
 }, 30_000);
 
 // Concurrent tests must use the context expect; the global one records async assertions on whichever test started last.
-// apps/web/src/features/local-computer/computer-platform.test.ts holds the
+// apps/abbot-web/src/features/local-computer/computer-platform.test.ts holds the
 // Web client's side of these.
 describe("Computer environment names", () => {
   it.for([

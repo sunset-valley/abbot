@@ -591,7 +591,7 @@ Gateway and runs Agents. The daemon exits with the app.
   shared core `@linger/service-kit/messages`. `language.ts` matches a language
   and formats messages; `locales/zh-CN.json` is the shell's Chinese catalog,
   one namespace per `*.messages.ts`, following the Web glossary
-  (`apps/web/src/i18n/locales/zh-CN.glossary.md`). `catalog.test.ts` finds
+  (`apps/abbot-web/src/i18n/locales/zh-CN.glossary.md`). `catalog.test.ts` finds
   every `*.messages.ts` and fails on a missing or extra translation, a changed
   placeholder or tag, or a page naming a message it lacks.
 - `src/main/language.ts`: Language. The shell follows the language picked in

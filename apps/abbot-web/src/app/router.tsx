@@ -1,0 +1,68 @@
+import {
+  Navigate,
+  Outlet,
+  createBrowserRouter,
+  useLocation,
+} from "react-router";
+import { Spinner } from "@/components/ui/spinner";
+import { LoginPage } from "@/features/auth/login-page";
+import { primaryTenantId, useSession } from "@/features/auth/session";
+import { LibraryHome, WikiHome } from "@/features/library/library-home";
+import { ChatHome } from "@/features/rooms/chat-home";
+import { AppShell } from "./app-shell";
+
+function FullPageSpinner() {
+  return (
+    <div className="grid h-full place-items-center text-faint">
+      <Spinner />
+    </div>
+  );
+}
+
+function RequireSession() {
+  const session = useSession();
+  const location = useLocation();
+  if (session.isPending) return <FullPageSpinner />;
+  if (session.isError)
+    return (
+      <div className="grid h-full place-items-center text-muted">
+        无法连接服务器
+      </div>
+    );
+  if (!session.data)
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  return <Outlet />;
+}
+
+function HomeRedirect() {
+  const session = useSession();
+  const tenantId = session.data ? primaryTenantId(session.data) : undefined;
+  if (!tenantId)
+    return (
+      <div className="grid h-full place-items-center text-muted">
+        此账号没有可用的团队
+      </div>
+    );
+  return <Navigate to={`/t/${tenantId}/chat`} replace />;
+}
+
+export const router = createBrowserRouter([
+  { path: "/login", element: <LoginPage /> },
+  {
+    element: <RequireSession />,
+    children: [
+      { index: true, element: <HomeRedirect /> },
+      {
+        path: "/t/:tenantId",
+        element: <AppShell />,
+        children: [
+          { index: true, element: <Navigate to="chat" replace /> },
+          { path: "chat", element: <ChatHome /> },
+          { path: "library", element: <LibraryHome /> },
+          { path: "wiki", element: <WikiHome /> },
+        ],
+      },
+    ],
+  },
+  { path: "*", element: <Navigate to="/" replace /> },
+]);

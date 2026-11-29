@@ -8,7 +8,7 @@
 .PHONY: check-web-build check-node-services-build check-build check-voice-runtime-build
 .PHONY: check-release-cache-core check-release-cache
 .PHONY: check-container-web check-container-node-services check-container-other check-containers
-.PHONY: check-e2e-room-document check-e2e check-all
+.PHONY: check-all
 
 BASE ?=
 SCRIPT_TEST_FILTER ?= %
@@ -84,9 +84,9 @@ check-repository:
 # branch reports the all-zero commit, which is not a ref.
 DOCTOR_BASE = $(if $(filter-out 0000000000000000000000000000000000000000,$(BASE)),--base '$(BASE)')
 
-WEB_TYPES = pnpm --filter @linger/web typecheck
-WEB_LINT = pnpm --filter @linger/web lint
-WEB_TESTS = pnpm --filter @linger/web test
+WEB_TYPES = pnpm --filter @abbot/web typecheck
+WEB_LINT = pnpm --filter @abbot/web lint
+WEB_TESTS = pnpm --filter @abbot/web test
 WEB_DOCTOR = pnpm react:doctor $(DOCTOR_BASE)
 
 check-web:
@@ -209,8 +209,8 @@ check-repository-gate:
 	BASE="$(BASE)" scripts/ci/check-repository-gate.sh
 
 check-web-build:
-	pnpm --filter @linger/web test:build
-	pnpm --filter @linger/web run build:assets
+	pnpm --filter @abbot/web test:build
+	pnpm --filter @abbot/web run build:assets
 
 check-node-services-build:
 	pnpm --filter @linger/node-services build
@@ -228,7 +228,7 @@ check-release-cache-core:
 check-release-cache: check-release-cache-core check-container-web check-container-node-services
 
 check-container-web:
-	docker buildx build --check -f apps/web/Dockerfile .
+	docker buildx build --check -f apps/abbot-web/Dockerfile .
 
 check-container-node-services:
 	docker buildx build --check -f apps/node-services/Dockerfile .
@@ -245,16 +245,6 @@ check-container-other:
 
 check-containers: check-container-web check-container-node-services check-container-other
 
-check-e2e-room-document:
-	@if [ -z "$${ROOM_DOCUMENT_E2E_SHARD:-}" ] || [ "$${ROOM_DOCUMENT_E2E_SHARD%%/*}" = "1" ]; then \
-		pnpm test:e2e:config; \
-	fi
-	pnpm test:e2e:room-document
-
-check-e2e:
-	pnpm test:e2e:config
-	pnpm test:e2e:room-document
-
 check-all:
 	pnpm format:check
 	pnpm typecheck
@@ -266,7 +256,6 @@ check-all:
 	$(MAKE) check-docs
 	$(MAKE) check-teamhub-integration
 	$(MAKE) check-containers
-	pnpm test:e2e
 
 # The host's Computer release for `pnpm dev`, served by the Agent Service on
 # /install/. COMPUTER_RELEASE_TARGETS selects other targets.
