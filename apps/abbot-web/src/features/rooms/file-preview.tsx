@@ -4,9 +4,13 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { cn } from "@/components/ui/cn";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/i18n";
 import type { Schemas } from "@/lib/api";
@@ -198,7 +202,38 @@ function PreviewBody({ attachment }: { attachment: Attachment }) {
   }
 }
 
-/** Right-hand panel beside the timeline. */
+/** The panel never takes more than this share, so the chat keeps 38.2%. */
+export const MAX_PREVIEW_SHARE = 0.618;
+const MIN_PREVIEW_PX = 360;
+const SHARE_KEY = "abbot.previewShare";
+const KEY_STEP = 0.02;
+
+/** The panel's share of the Room, between its pixel minimum and the cap. */
+export function clampPreviewShare(share: number, roomWidth: number) {
+  const min = roomWidth > 0 ? MIN_PREVIEW_PX / roomWidth : 0;
+  return Math.min(MAX_PREVIEW_SHARE, Math.max(min, share));
+}
+
+function readShare() {
+  try {
+    const stored = Number(localStorage.getItem(SHARE_KEY));
+    return stored > 0 && stored <= MAX_PREVIEW_SHARE
+      ? stored
+      : MAX_PREVIEW_SHARE;
+  } catch {
+    return MAX_PREVIEW_SHARE;
+  }
+}
+
+function saveShare(share: number) {
+  try {
+    localStorage.setItem(SHARE_KEY, String(share));
+  } catch {
+    // Private mode: the width still applies for this visit.
+  }
+}
+
+/** Right-hand panel beside the timeline; its left edge drags to resize. */
 export function FilePreviewPanel({
   attachment,
   onClose,
@@ -206,6 +241,10 @@ export function FilePreviewPanel({
   attachment: Attachment;
   onClose: () => void;
 }) {
+  const panelRef = useRef<HTMLElement>(null);
+  const [share, setShare] = useState(readShare);
+  const [dragging, setDragging] = useState(false);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -214,11 +253,70 @@ export function FilePreviewPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const roomRect = () =>
+    panelRef.current?.parentElement?.getBoundingClientRect();
+
+  const resizeTo = (next: number) => {
+    const width = roomRect()?.width ?? 0;
+    const clamped = clampPreviewShare(next, width);
+    setShare(clamped);
+    saveShare(clamped);
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    const rect = roomRect();
+    if (!rect || rect.width === 0) return;
+    resizeTo((rect.right - event.clientX) / rect.width);
+  };
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.currentTarget.releasePointerCapture(event.pointerId);
+    setDragging(false);
+  };
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // The handle sits on the panel's left edge: left grows it, right shrinks it.
+    if (event.key === "ArrowLeft") resizeTo(share + KEY_STEP);
+    else if (event.key === "ArrowRight") resizeTo(share - KEY_STEP);
+    else return;
+    event.preventDefault();
+  };
+
   return (
     <aside
+      ref={panelRef}
       aria-label={t("preview.label", { name: attachment.filename })}
-      className="flex w-[61.8%] min-w-[360px] shrink-0 flex-col border-l border-line bg-surface"
+      style={{ width: `${share * 100}%` }}
+      className="relative flex min-w-[360px] shrink-0 flex-col border-l border-line bg-surface"
     >
+      {/* A focusable separator is ARIA's window splitter: it is interactive. */}
+      {/* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("preview.resize")}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(MAX_PREVIEW_SHARE * 100)}
+        aria-valuenow={Math.round(share * 100)}
+        tabIndex={0}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onKeyDown={onKeyDown}
+        className={cn(
+          "absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none",
+          dragging && "bg-accent/40",
+        )}
+      />
+      {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
+      {/* Frames would swallow the pointer while dragging over them. */}
+      {dragging && <div className="absolute inset-0 z-[5] cursor-col-resize" />}
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-4">
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13.5px] font-semibold">

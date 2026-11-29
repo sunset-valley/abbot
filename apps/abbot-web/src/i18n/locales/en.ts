@@ -138,6 +138,7 @@ export const en = {
   "preview.label": "Preview of {name}",
   "preview.download": "Download",
   "preview.close": "Close preview",
+  "preview.resize": "Resize preview",
   "preview.unsupported":
     "This file type can't be previewed. Download it to open.",
   "preview.failed": "Couldn't load this file.",
