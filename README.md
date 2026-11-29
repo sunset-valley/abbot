@@ -2,7 +2,7 @@
 
 <h1 align="center">Abbot</h1>
 
-<p align="center">English · <a href="README.zh-CN.md">中文</a></p>
+<p align="center">English · <a href="README.zh-CN.md">Chinese (zh-CN)</a></p>
 
 <p align="center">A self-hosted workspace for working alongside your agents. Built on <a href="https://github.com/simplexai-labs/linger">Linger</a>.</p>
 
