@@ -1,12 +1,10 @@
 package localmodels
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -293,15 +291,9 @@ func TestAgentRuntimeModelPrefersTargetThenCatalogDefault(t *testing.T) {
 		{ID: "default", IsDefault: true, AllowedReasoningEffort: []string{"medium"}, DefaultReasoningEffort: "medium"},
 		{ID: "localmodels-byok"},
 	}
-	localCatalog := []RuntimeModelOption{
-		{ID: "anthropic/claude-fable-5", IsDefault: true},
-		{ID: "localmodels/localmodels-byok", IsDefault: true},
-		{ID: "localmodels-library/localmodels-lib-qwen3-8-27b/Qwen3.8-27B-UD-Q4_K_M"},
-	}
 	for _, test := range []struct {
 		name, mode, runtime, target string
 		catalog                     []RuntimeModelOption
-		explicitLocalTarget         bool
 		model, effort               string
 	}{
 		{name: "target offered", mode: "byok", runtime: "claude", target: "localmodels-byok", catalog: catalog, model: "localmodels-byok"},
@@ -309,23 +301,11 @@ func TestAgentRuntimeModelPrefersTargetThenCatalogDefault(t *testing.T) {
 		{name: "no target", mode: "byok", runtime: "claude", catalog: catalog, model: "default", effort: "medium"},
 		{name: "first allowed effort", mode: "byok", runtime: "claude", target: "opus", catalog: catalog, model: "opus", effort: "low"},
 		{name: "no default", mode: "byok", runtime: "codex", catalog: catalog[2:], model: "localmodels-byok"},
-		{name: "no catalog keeps target", mode: "local", runtime: "pi", target: "localmodels/qwen", model: "localmodels/qwen"},
 		{name: "no catalog no target", mode: "subscription", runtime: "codex", model: "codex-default"},
-		{name: "local mode rejects stale byok target and picks local model", mode: "local", runtime: "pi", target: "localmodels/localmodels-byok", catalog: localCatalog, model: "localmodels-library/localmodels-lib-qwen3-8-27b/Qwen3.8-27B-UD-Q4_K_M"},
-		{name: "local mode prefers local model over cloud default", mode: "local", runtime: "pi", target: "", catalog: localCatalog, model: "localmodels-library/localmodels-lib-qwen3-8-27b/Qwen3.8-27B-UD-Q4_K_M"},
-		{name: "local mode never falls back to cloud model when no local candidate exists", mode: "local", runtime: "pi", target: "", catalog: []RuntimeModelOption{{ID: "anthropic/claude-fable-5", IsDefault: true}}, model: ""},
-		{name: "local mode returns empty instead of pi-default when catalog and target are empty", mode: "local", runtime: "pi", target: "", catalog: nil, model: ""},
-		{name: "local mode keeps non-byok local target when catalog only has cloud models", mode: "local", runtime: "pi", target: "localmodels/qwen", catalog: []RuntimeModelOption{{ID: "anthropic/claude-fable-5", IsDefault: true}}, model: "localmodels/qwen"},
-		{name: "local mode drops non-local cloud target when catalog has no local model", mode: "local", runtime: "pi", target: "anthropic/claude-fable-5", catalog: []RuntimeModelOption{{ID: "anthropic/claude-fable-5", IsDefault: true}}, model: ""},
-		{name: "explicit local target matches requested model in catalog", mode: "local", runtime: "pi", target: "localmodels-library/zeta-27b", catalog: []RuntimeModelOption{{ID: "localmodels-library/alpha-4b", IsDefault: true}, {ID: "localmodels-library/zeta-27b", AllowedReasoningEffort: []string{"low", "medium"}, DefaultReasoningEffort: "medium"}}, explicitLocalTarget: true, model: "localmodels-library/zeta-27b", effort: "medium"},
-		{name: "explicit local target refuses fallback to default local model when missing", mode: "local", runtime: "pi", target: "localmodels-library/zeta-27b", catalog: []RuntimeModelOption{{ID: "localmodels-library/alpha-4b", IsDefault: true}}, explicitLocalTarget: true, model: ""},
-		{name: "explicit local target refuses empty discovered catalog", mode: "local", runtime: "pi", target: "localmodels-library/zeta-27b", catalog: []RuntimeModelOption{}, explicitLocalTarget: true, model: ""},
-		{name: "explicit local target refuses cloud-only discovered catalog", mode: "local", runtime: "pi", target: "localmodels-library/zeta-27b", catalog: []RuntimeModelOption{{ID: "anthropic/claude-fable-5", IsDefault: true}}, explicitLocalTarget: true, model: ""},
-		{name: "explicit local target preserves valid target when discovery returned no catalog", mode: "local", runtime: "pi", target: "localmodels-library/zeta-27b", catalog: nil, explicitLocalTarget: true, model: "localmodels-library/zeta-27b"},
 		{name: "subscription mode ignores stale byok entry", mode: "subscription", runtime: "claude", target: "localmodels-byok", catalog: catalog, model: "default", effort: "medium"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			model, effort := agentRuntimeModel(test.mode, test.runtime, test.target, test.catalog, test.explicitLocalTarget)
+			model, effort := agentRuntimeModel(test.mode, test.runtime, test.target, test.catalog)
 			if model != test.model || effort != test.effort {
 				t.Fatalf("agentRuntimeModel = %q, %q; want %q, %q", model, effort, test.model, test.effort)
 			}
@@ -351,8 +331,8 @@ func TestModelSourceReportsUnsupportedWhenToolLacksSourceCommand(t *testing.T) {
 		if !errors.As(err, &sourceErr) {
 			t.Fatalf("%s: expected *ModelSourceError, got %v", name, err)
 		}
-		if sourceErr.Code != CodeModelSourceUnsupported || sourceErr.Retryable {
-			t.Fatalf("%s: got %+v, want non-retryable %s", name, sourceErr, CodeModelSourceUnsupported)
+		if sourceErr.Code != "MODEL_SOURCE_UNSUPPORTED" || sourceErr.Retryable {
+			t.Fatalf("%s: got %+v, want non-retryable MODEL_SOURCE_UNSUPPORTED", name, sourceErr)
 		}
 	}
 
@@ -404,7 +384,7 @@ func TestGatewayRuntimeFollowsTheManagedProfile(t *testing.T) {
 	}
 }
 
-func TestOverlayEnvironmentDiscoversToolsGatewayHomeAndIsolatesByokInLocalMode(t *testing.T) {
+func TestOverlayEnvironmentIsolatesManagedProfilesAndRetiresLocalMode(t *testing.T) {
 	root := t.TempDir()
 	stateDir := filepath.Join(root, "runtime", "localmodels", "state")
 	toolsGatewayPi := filepath.Join(ToolsDirectory(stateDir), "gateway-home", ".pi", "agent")
@@ -435,16 +415,15 @@ func TestOverlayEnvironmentDiscoversToolsGatewayHomeAndIsolatesByokInLocalMode(t
 		t.Fatalf("expected personal Pi profile preserved when model-source.json is absent, got %v", got)
 	}
 
-	// In local mode with empty overlay environment, OverlayEnvironment resolves
-	// ToolsDirectory(stateDir)/gateway-home/.pi/agent.
+	// The retired local mode no longer points Pi at the gateway-home profile.
 	writeModelSourceJSON(t, stateDir, map[string]any{
 		"schema":      modelSourceSchema,
 		"mode":        "local",
 		"runtime":     "pi",
 		"environment": map[string]string{},
 	})
-	if got := OverlayEnvironment(base, stateDir); got["PI_CODING_AGENT_DIR"] != toolsGatewayPi {
-		t.Fatalf("expected tools gateway-home %q in local mode, got %v", toolsGatewayPi, got)
+	if got := OverlayEnvironment(base, stateDir); got["PI_CODING_AGENT_DIR"] != "" {
+		t.Fatalf("expected no gateway-home in the retired local mode, got %v", got)
 	}
 
 	// Switching to subscription strips ToolsDirectory(stateDir)/gateway-home.
@@ -461,8 +440,8 @@ func TestOverlayEnvironmentDiscoversToolsGatewayHomeAndIsolatesByokInLocalMode(t
 		t.Fatalf("expected tools gateway-home stripped in subscription mode, got %v", got)
 	}
 
-	// Local mode rejects a stale byok-home Pi path in model-source.json and
-	// resolves ToolsDirectory(stateDir)/gateway-home/.pi/agent instead.
+	// The retired local mode drops managed Pi profiles from both the base
+	// environment and model-source.json.
 	writeModelSourceJSON(t, stateDir, map[string]any{
 		"schema":      modelSourceSchema,
 		"mode":        "local",
@@ -472,8 +451,8 @@ func TestOverlayEnvironmentDiscoversToolsGatewayHomeAndIsolatesByokInLocalMode(t
 	if got := OverlayEnvironment(map[string]string{
 		"HOME":                filepath.Join(root, "home"),
 		"PI_CODING_AGENT_DIR": byokPi,
-	}, stateDir); got["PI_CODING_AGENT_DIR"] != toolsGatewayPi {
-		t.Fatalf("expected local mode to replace stale byok-home with %q, got %v", toolsGatewayPi, got)
+	}, stateDir); got["PI_CODING_AGENT_DIR"] != "" {
+		t.Fatalf("expected the retired local mode to drop the stale byok-home, got %v", got)
 	}
 
 	// Even before gateway-home exists, local mode never keeps a stale byok-home Pi dir.
@@ -575,9 +554,9 @@ func TestModelSourceApplyRotatesUnownedBifrostAddrOnGatewayFailure(t *testing.T)
 		code    string
 		rotates bool
 	}{
-		{mode: "local", code: "GATEWAY_REGISTRATION_FAILED", rotates: true},
+		{mode: "byok", code: "GATEWAY_REGISTRATION_FAILED", rotates: true},
 		{mode: "byok", code: "BYOK_GATEWAY_FAILED", rotates: true},
-		{mode: "local", code: "MODEL_UNKNOWN"},
+		{mode: "byok", code: "BYOK_AUTH_FAILED"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			fake := newFakeTool(t)
@@ -618,7 +597,7 @@ func TestModelSourceParsesJsonlProgressAndClassifiesTimeouts(t *testing.T) {
 	jsonlSuccess := strings.Join([]string{
 		`{"kind":"stage","stage":"download","state":"connecting"}`,
 		`{"kind":"progress","unit":"bytes","completed":1024,"total":2048}`,
-		`{"schema":"localmodels.model-source-status/v1","mode":"local","runtime":"pi","runtime_model":"localmodels-library/qwen3.8","gateway_url":"http://127.0.0.1:18480","environment":{},"byok":{"configured":false,"key_saved":false}}`,
+		`{"schema":"localmodels.model-source-status/v1","mode":"byok","runtime":"pi","runtime_model":"localmodels/localmodels-byok","gateway_url":"http://127.0.0.1:18480","environment":{},"byok":{"configured":true,"key_saved":true}}`,
 	}, "\n") + "\n"
 	if err := os.WriteFile(filepath.Join(ft.state, "source-apply.json"), []byte(jsonlSuccess), 0o600); err != nil {
 		t.Fatal(err)
@@ -641,14 +620,14 @@ func TestModelSourceParsesJsonlProgressAndClassifiesTimeouts(t *testing.T) {
 			}
 		},
 	})
-	status, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"})
+	status, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "byok", Runtime: "pi"})
 	if err != nil {
 		t.Fatalf("Apply with JSONL progress failed: %v", err)
 	}
 	if refreshCtxErr != nil {
 		t.Fatalf("OnApplied received canceled context: %v", refreshCtxErr)
 	}
-	if status.Mode != "local" || status.RuntimeModel != "localmodels-library/qwen3.8" {
+	if status.Mode != "byok" || status.RuntimeModel != "localmodels/localmodels-byok" {
 		t.Fatalf("unexpected Apply status after JSONL progress: %+v", status)
 	}
 
@@ -663,7 +642,7 @@ func TestModelSourceParsesJsonlProgressAndClassifiesTimeouts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ft.state, "source-apply-exit"), []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = ms.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"})
+	_, err = ms.Apply(t.Context(), ModelSourceApply{Mode: "byok", Runtime: "pi"})
 	var sourceErr *ModelSourceError
 	if !errors.As(err, &sourceErr) || sourceErr.Code != "BYOK_UNREACHABLE" || !strings.Contains(sourceErr.Message, "refused connection") {
 		t.Fatalf("expected BYOK_UNREACHABLE from JSONL error, got %v", err)
@@ -680,7 +659,7 @@ func TestModelSourceParsesJsonlProgressAndClassifiesTimeouts(t *testing.T) {
 		JobDirectory: filepath.Join(t.TempDir(), "jobs"),
 		ApplyTimeout: 50 * time.Millisecond,
 	})
-	_, err = timeoutMS.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"})
+	_, err = timeoutMS.Apply(t.Context(), ModelSourceApply{Mode: "byok", Runtime: "pi"})
 	if !errors.As(err, &sourceErr) || sourceErr.Code != "MODEL_SOURCE_TIMEOUT" {
 		t.Fatalf("expected MODEL_SOURCE_TIMEOUT on apply deadline, got %v", err)
 	}
@@ -723,7 +702,7 @@ func TestModelSourceParsesJsonlProgressAndClassifiesTimeouts(t *testing.T) {
 	_ = os.Remove(filepath.Join(ft.state, "source-status-sleep"))
 }
 
-func TestByokAndSubscriptionToLocalNeverInjectByokOrPersonalPiDir(t *testing.T) {
+func TestSourceApplyNeverPassesByokOrPersonalPiDir(t *testing.T) {
 	homeDir := t.TempDir()
 	personalPi := filepath.Join(homeDir, ".pi", "agent")
 	if err := os.MkdirAll(personalPi, 0o700); err != nil {
@@ -736,7 +715,7 @@ func TestByokAndSubscriptionToLocalNeverInjectByokOrPersonalPiDir(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// 1. Switching subscription -> local when this home's gateway-home does not
+	// 1. Switching subscription -> byok when this home's gateway-home does not
 	// exist yet must omit PI_CODING_AGENT_DIR so localmodels never writes to
 	// ~/.pi/agent or another home's tools dir.
 	ft := newFakeTool(t)
@@ -754,9 +733,9 @@ func TestByokAndSubscriptionToLocalNeverInjectByokOrPersonalPiDir(t *testing.T) 
 	})
 	if err := os.WriteFile(filepath.Join(ft.state, "source-apply.json"), []byte(`{
 		"schema": "localmodels.model-source-status/v1",
-		"mode": "local",
+		"mode": "byok",
 		"runtime": "pi",
-		"runtime_model": "localmodels-library/qwen3.8",
+		"runtime_model": "localmodels/localmodels-byok",
 		"gateway_url": "http://127.0.0.1:18480",
 		"environment": {},
 		"byok": {"configured": false, "key_saved": false}
@@ -768,15 +747,15 @@ func TestByokAndSubscriptionToLocalNeverInjectByokOrPersonalPiDir(t *testing.T) 
 		Environment:  map[string]string{"LOCALMODELS_FAKE_TOOL": "1", "HOME": homeDir},
 		JobDirectory: filepath.Join(t.TempDir(), "jobs"),
 	})
-	if _, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"}); err != nil {
-		t.Fatalf("subscription -> local Apply failed: %v", err)
+	if _, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "byok", Runtime: "pi"}); err != nil {
+		t.Fatalf("subscription -> byok Apply failed: %v", err)
 	}
 	seenPi, err := os.ReadFile(filepath.Join(ft.state, "source-pi-dir.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(seenPi) != "UNSET" {
-		t.Fatalf("subscription -> local passed PI_CODING_AGENT_DIR=%q, want UNSET (never %s or %s)", string(seenPi), personalPi, legacyHomeGatewayPi)
+		t.Fatalf("subscription -> byok passed PI_CODING_AGENT_DIR=%q, want UNSET (never %s or %s)", string(seenPi), personalPi, legacyHomeGatewayPi)
 	}
 
 	// 2. Switching BYOK -> local with a pre-existing byok-home/.pi/agent in
@@ -797,20 +776,19 @@ func TestByokAndSubscriptionToLocalNeverInjectByokOrPersonalPiDir(t *testing.T) 
 		Environment:  map[string]string{"LOCALMODELS_FAKE_TOOL": "1", "HOME": homeDir, "PI_CODING_AGENT_DIR": byokPi},
 		JobDirectory: filepath.Join(t.TempDir(), "jobs"),
 	})
-	if _, err := msWithByokBase.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"}); err != nil {
-		t.Fatalf("byok -> local Apply failed: %v", err)
+	if _, err := msWithByokBase.Apply(t.Context(), ModelSourceApply{Mode: "byok", Runtime: "pi"}); err != nil {
+		t.Fatalf("byok -> byok Apply failed: %v", err)
 	}
 	seenPi, err = os.ReadFile(filepath.Join(ft.state, "source-pi-dir.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(seenPi) != "SET:"+gatewayPi {
-		t.Fatalf("byok -> local passed PI_CODING_AGENT_DIR=%q, want SET:%s", string(seenPi), gatewayPi)
+		t.Fatalf("byok -> byok passed PI_CODING_AGENT_DIR=%q, want SET:%s", string(seenPi), gatewayPi)
 	}
 
-	// 3. Even if model-source.json in local mode still has a stale byok-home
-	// PI_CODING_AGENT_DIR entry, OverlayEnvironment drops it and falls through
-	// to this home's tools/gateway-home/.pi/agent.
+	// 3. A Computer left in the retired local mode runs Pi on its own profile:
+	// neither the stale byok-home nor the gateway-home reaches discovery.
 	writeModelSourceJSON(t, ft.state, map[string]any{
 		"schema":        modelSourceSchema,
 		"mode":          "local",
@@ -819,8 +797,8 @@ func TestByokAndSubscriptionToLocalNeverInjectByokOrPersonalPiDir(t *testing.T) 
 		"environment":   map[string]string{"PI_CODING_AGENT_DIR": byokPi},
 	})
 	overlaid := OverlayEnvironment(map[string]string{"HOME": homeDir, "PI_CODING_AGENT_DIR": byokPi}, ft.state)
-	if overlaid["PI_CODING_AGENT_DIR"] != gatewayPi {
-		t.Fatalf("OverlayEnvironment in local mode with stale byok-home = %q, want %q", overlaid["PI_CODING_AGENT_DIR"], gatewayPi)
+	if got, ok := overlaid["PI_CODING_AGENT_DIR"]; ok {
+		t.Fatalf("OverlayEnvironment in the retired local mode kept PI_CODING_AGENT_DIR=%q", got)
 	}
 }
 
@@ -956,7 +934,7 @@ func TestModelSourceDefaultTimeoutsLeaveGatewayHeadroom(t *testing.T) {
 			return map[string][]RuntimeModelOption{"pi": {{ID: "localmodels-library/qwen3.8"}}}
 		},
 	})
-	if _, err := bounded.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"}); err != nil {
+	if _, err := bounded.Apply(t.Context(), ModelSourceApply{Mode: "byok", Runtime: "pi"}); err != nil {
 		t.Fatalf("bounded Apply failed: %v", err)
 	}
 	if onAppliedDeadline.IsZero() || onAppliedDeadline.After(started.Add(2500*time.Millisecond)) {
@@ -1247,7 +1225,7 @@ func TestModelSourceApplyPreservesPreviousAndHarnessRuntimePaths(t *testing.T) {
 		JobDirectory: filepath.Join(t.TempDir(), "jobs"),
 		HarnessRoot:  harness,
 	})
-	if _, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"}); err != nil {
+	if _, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "byok", Runtime: "pi"}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	overlay := ReadOverlay(ft.state)
@@ -1291,137 +1269,15 @@ func TestSanitizeModelSourceMessageRedactsURLQueryStrings(t *testing.T) {
 	}
 }
 
-func TestModelSourceApplyVerifiesExplicitLocalModelTarget(t *testing.T) {
-	snapshot := &wire.LocalModelsSnapshot{
-		Available: true,
-		Models: []wire.LocalModel{
-			{ID: "alpha-4b:Q4_K_M", State: "loaded", PiModel: "localmodels-library/alpha-4b"},
-			{ID: "zeta-27b:IQ3_S", State: "loaded", PiModel: "localmodels-library/zeta-27b"},
-		},
+func TestModelSourceApplyRefusesTheRetiredLocalMode(t *testing.T) {
+	ft := newFakeTool(t)
+	ms := NewModelSource(ModelSourceOptions{Tool: &ft.tool, Environment: map[string]string{"LOCALMODELS_FAKE_TOOL": "1"}})
+	_, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", Runtime: "pi"})
+	var sourceErr *ModelSourceError
+	if !errors.As(err, &sourceErr) || sourceErr.Code != "MODEL_SOURCE_INVALID" || sourceErr.Retryable {
+		t.Fatalf("Apply(local) err = %v, want non-retryable MODEL_SOURCE_INVALID", err)
 	}
-
-	writeApplyStatus := func(t *testing.T, ft *fakeTool, mode, runtimeName, runtimeModel string) {
-		t.Helper()
-		payload, err := json.Marshal(map[string]any{
-			"schema":        modelSourceStatusSchema,
-			"mode":          mode,
-			"runtime":       runtimeName,
-			"runtime_model": runtimeModel,
-			"gateway_url":   "http://127.0.0.1:18480",
-			"environment":   map[string]string{},
-			"byok":          map[string]any{"configured": false, "key_saved": false},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(ft.state, "source-apply.json"), payload, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if calls := ft.calls(); len(calls) != 1 || calls[0] != "" {
+		t.Fatalf("the retired local mode reached the tool: %v", calls)
 	}
-
-	t.Run("succeeds when applied runtime model matches requested library row and Pi catalog", func(t *testing.T) {
-		ft := newFakeTool(t)
-		writeApplyStatus(t, ft, "local", "pi", "localmodels-library/zeta-27b")
-		ms := NewModelSource(ModelSourceOptions{
-			Tool:            &ft.tool,
-			Environment:     map[string]string{"LOCALMODELS_FAKE_TOOL": "1"},
-			JobDirectory:    filepath.Join(t.TempDir(), "jobs"),
-			LibrarySnapshot: func() *wire.LocalModelsSnapshot { return snapshot },
-			OnApplied: func(context.Context) map[string][]RuntimeModelOption {
-				return map[string][]RuntimeModelOption{
-					"pi": {
-						{ID: "localmodels-library/alpha-4b", IsDefault: true},
-						{ID: "localmodels-library/zeta-27b", AllowedReasoningEffort: []string{"low", "medium"}, DefaultReasoningEffort: "medium"},
-					},
-				}
-			},
-		})
-
-		got, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", LocalModelID: "zeta-27b:IQ3_S"})
-		if err != nil {
-			t.Fatalf("Apply returned unexpected error: %v", err)
-		}
-		if got.RuntimeModel != "localmodels-library/zeta-27b" || got.ReasoningEffort != "medium" {
-			t.Fatalf("Apply status = %+v, want runtime_model=localmodels-library/zeta-27b effort=medium", got)
-		}
-	})
-
-	t.Run("refuses when source apply returns a different loaded model", func(t *testing.T) {
-		var logs bytes.Buffer
-		prev := slog.Default()
-		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-		t.Cleanup(func() { slog.SetDefault(prev) })
-
-		ft := newFakeTool(t)
-		writeApplyStatus(t, ft, "local", "pi", "localmodels-library/alpha-4b")
-		ms := NewModelSource(ModelSourceOptions{
-			Tool:            &ft.tool,
-			Environment:     map[string]string{"LOCALMODELS_FAKE_TOOL": "1"},
-			JobDirectory:    filepath.Join(t.TempDir(), "jobs"),
-			LibrarySnapshot: func() *wire.LocalModelsSnapshot { return snapshot },
-			OnApplied: func(context.Context) map[string][]RuntimeModelOption {
-				return map[string][]RuntimeModelOption{
-					"pi": {
-						{ID: "localmodels-library/alpha-4b", IsDefault: true},
-						{ID: "localmodels-library/zeta-27b"},
-					},
-				}
-			},
-		})
-
-		_, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", LocalModelID: "zeta-27b:IQ3_S"})
-		var sourceErr *ModelSourceError
-		if !errors.As(err, &sourceErr) || sourceErr.Code != "MODEL_SOURCE_FAILED" || !sourceErr.Retryable {
-			t.Fatalf("Apply err = %v (%+v), want retryable MODEL_SOURCE_FAILED", err, sourceErr)
-		}
-		logText := logs.String()
-		for _, want := range []string{`"msg":"model_source.target_mismatch"`, `"requested_model":"zeta-27b:IQ3_S"`, `"expected_runtime_model":"localmodels-library/zeta-27b"`, `"returned_runtime_model":"localmodels-library/alpha-4b"`} {
-			if !strings.Contains(logText, want) {
-				t.Fatalf("logs missing %s:\n%s", want, logText)
-			}
-		}
-	})
-
-	t.Run("refuses when Pi catalog omits the requested model instead of falling back to default", func(t *testing.T) {
-		ft := newFakeTool(t)
-		writeApplyStatus(t, ft, "local", "pi", "localmodels-library/zeta-27b")
-		ms := NewModelSource(ModelSourceOptions{
-			Tool:            &ft.tool,
-			Environment:     map[string]string{"LOCALMODELS_FAKE_TOOL": "1"},
-			JobDirectory:    filepath.Join(t.TempDir(), "jobs"),
-			LibrarySnapshot: func() *wire.LocalModelsSnapshot { return snapshot },
-			OnApplied: func(context.Context) map[string][]RuntimeModelOption {
-				return map[string][]RuntimeModelOption{
-					"pi": {
-						{ID: "localmodels-library/alpha-4b", IsDefault: true},
-					},
-				}
-			},
-		})
-
-		_, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", LocalModelID: "zeta-27b:IQ3_S"})
-		var sourceErr *ModelSourceError
-		if !errors.As(err, &sourceErr) || sourceErr.Code != "MODEL_SOURCE_FAILED" || !sourceErr.Retryable {
-			t.Fatalf("Apply err = %v (%+v), want retryable MODEL_SOURCE_FAILED", err, sourceErr)
-		}
-	})
-
-	t.Run("refuses when source apply returns empty or non-local model", func(t *testing.T) {
-		for _, returned := range []string{"", "anthropic/claude-opus-4-6", "localmodels/localmodels-byok"} {
-			ft := newFakeTool(t)
-			writeApplyStatus(t, ft, "local", "pi", returned)
-			ms := NewModelSource(ModelSourceOptions{
-				Tool:            &ft.tool,
-				Environment:     map[string]string{"LOCALMODELS_FAKE_TOOL": "1"},
-				JobDirectory:    filepath.Join(t.TempDir(), "jobs"),
-				LibrarySnapshot: func() *wire.LocalModelsSnapshot { return snapshot },
-			})
-
-			_, err := ms.Apply(t.Context(), ModelSourceApply{Mode: "local", LocalModelID: "zeta-27b:IQ3_S"})
-			var sourceErr *ModelSourceError
-			if !errors.As(err, &sourceErr) || sourceErr.Code != "MODEL_SOURCE_FAILED" {
-				t.Fatalf("returned=%q: Apply err = %v (%+v), want MODEL_SOURCE_FAILED", returned, err, sourceErr)
-			}
-		}
-	})
 }

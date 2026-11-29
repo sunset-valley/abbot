@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/provider/redact"
 	localworkspace "github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/workspace"
@@ -30,6 +30,7 @@ const (
 	modelSourceStatusSchema = "localmodels.model-source-status/v1"
 	modelSourceCheckSchema  = "localmodels.byok-check/v1"
 	modelSourceModelsSchema = "localmodels.byok-models/v1"
+	maxSourceOutput         = 1 << 20
 
 	// Leave headroom inside the Runner Gateway's 180s apply budget so the
 	// Computer returns a structured MODEL_SOURCE_TIMEOUT before the gateway aborts.
@@ -57,10 +58,9 @@ func (e *ModelSourceError) Error() string { return e.Message }
 
 // ModelSourceApply describes one model-source switch requested by the Computer owner.
 type ModelSourceApply struct {
-	Mode         string
-	Runtime      string
-	LocalModelID string
-	Byok         *wire.ByokConfigInput
+	Mode    string
+	Runtime string
+	Byok    *wire.ByokConfigInput
 }
 
 // OverlayState is the active model-source profile persisted by localmodels in
@@ -194,8 +194,7 @@ func isManagedProfilePath(stateDir, candidate string, homes ...string) bool {
 }
 
 // localGatewayPiProfile resolves the existing managed gateway-home Pi profile
-// shared by both localmodels tool invocations (when model-source.json exists)
-// and local-mode Runtime discovery. It keeps the verified legacy profile
+// localmodels tool invocations use when model-source.json exists. It keeps the verified legacy profile
 // while library models are loaded on that gateway. Otherwise it prefers
 // tools/gateway-home, then state/gateway-home, then a managed gateway-home
 // named in model-source.json (local mode) or the Daemon's base environment.
@@ -268,7 +267,10 @@ func OverlayEnvironment(base map[string]string, stateDir string) map[string]stri
 			delete(result, key)
 		}
 	}
-	if overlay.Mode == "subscription" {
+	// A Computer last switched to the retired local model source runs its
+	// Runtimes on their own profiles, as on a subscription, so no Agent keeps
+	// reaching a gateway that no longer serves a model.
+	if overlay.Mode == "subscription" || overlay.Mode == "local" {
 		return result
 	}
 	if len(overlay.Environment) > 0 {
@@ -279,18 +281,7 @@ func OverlayEnvironment(base map[string]string, stateDir string) map[string]stri
 				delete(result, name)
 			}
 		}
-		for key, value := range overlay.Environment {
-			if overlay.Mode == "local" && key == "PI_CODING_AGENT_DIR" && isManagedProfilePath(stateDir, value, "byok-home") {
-				continue
-			}
-			result[key] = value
-		}
-	}
-	if overlay.Mode == "local" {
-		legacy := legacyLoadedGateway(stateDir, base, overlay)
-		if piProfile := localGatewayPiProfile(base, stateDir, overlay, legacy); piProfile != "" {
-			result["PI_CODING_AGENT_DIR"] = piProfile
-		}
+		maps.Copy(result, overlay.Environment)
 	}
 	return result
 }
@@ -671,15 +662,10 @@ type ModelSourceOptions struct {
 	StatusTimeout time.Duration
 	TestTimeout   time.Duration
 	ApplyTimeout  time.Duration
-	// OnApplied runs synchronously after Apply mutates model-source.json or
-	// local models so Runtime discovery and library snapshots update before
-	// Apply returns to the caller. It returns each Runtime's model catalog as
+	// OnApplied runs synchronously after Apply mutates model-source.json so
+	// Runtime discovery updates before Apply returns to the caller. It returns each Runtime's model catalog as
 	// that discovery found it, nil when discovery failed.
 	OnApplied func(context.Context) map[string][]RuntimeModelOption
-	// LibrarySnapshot returns the latest local-models library snapshot so Apply
-	// can verify that an explicit local-model switch resolves to the requested
-	// model's pi_model instead of silently keeping another loaded model.
-	LibrarySnapshot func() *wire.LocalModelsSnapshot
 }
 
 // RuntimeModelOption is one model a Runtime offers, as Runtime discovery
@@ -692,19 +678,18 @@ type RuntimeModelOption struct {
 }
 
 // ModelSource inspects, tests and switches the Computer's active model source
-// (local models, native subscriptions, or BYOK mounted on Bifrost).
+// (native subscriptions, or BYOK mounted on Bifrost).
 type ModelSource struct {
-	tool            *Tool
-	environment     map[string]string
-	jobDirectory    string
-	harnessRoot     string
-	nodePath        string
-	statusTimeout   time.Duration
-	testTimeout     time.Duration
-	applyTimeout    time.Duration
-	onApplied       func(context.Context) map[string][]RuntimeModelOption
-	librarySnapshot func() *wire.LocalModelsSnapshot
-	mu              sync.Mutex
+	tool          *Tool
+	environment   map[string]string
+	jobDirectory  string
+	harnessRoot   string
+	nodePath      string
+	statusTimeout time.Duration
+	testTimeout   time.Duration
+	applyTimeout  time.Duration
+	onApplied     func(context.Context) map[string][]RuntimeModelOption
+	mu            sync.Mutex
 	// remountedAt and remountErr are the last gateway remount's finish time
 	// and outcome, under mu, so Runs that waited for it share its outcome.
 	remountedAt time.Time
@@ -733,16 +718,15 @@ func NewModelSource(options ModelSourceOptions) *ModelSource {
 		applyTimeout = defaultModelSourceTimeout
 	}
 	return &ModelSource{
-		tool:            options.Tool,
-		environment:     maps.Clone(options.Environment),
-		jobDirectory:    options.JobDirectory,
-		harnessRoot:     harnessRoot,
-		nodePath:        options.NodePath,
-		statusTimeout:   statusTimeout,
-		testTimeout:     testTimeout,
-		applyTimeout:    applyTimeout,
-		onApplied:       options.OnApplied,
-		librarySnapshot: options.LibrarySnapshot,
+		tool:          options.Tool,
+		environment:   maps.Clone(options.Environment),
+		jobDirectory:  options.JobDirectory,
+		harnessRoot:   harnessRoot,
+		nodePath:      options.NodePath,
+		statusTimeout: statusTimeout,
+		testTimeout:   testTimeout,
+		applyTimeout:  applyTimeout,
+		onApplied:     options.OnApplied,
 	}
 }
 
@@ -923,8 +907,8 @@ func (m *ModelSource) runEndpointCommand(ctx context.Context, input wire.ByokCon
 	return nil
 }
 
-// Apply switches the Computer's active model source (unloading local models or
-// mounting BYOK on Bifrost as needed) and triggers synchronous Runtime refresh.
+// Apply switches the Computer's active model source (mounting BYOK on Bifrost
+// as needed) and triggers synchronous Runtime refresh.
 func (m *ModelSource) Apply(ctx context.Context, apply ModelSourceApply) (wire.ModelSourceStatus, error) {
 	if m.tool == nil || !m.tool.installed() {
 		return wire.ModelSourceStatus{}, &ModelSourceError{
@@ -932,7 +916,7 @@ func (m *ModelSource) Apply(ctx context.Context, apply ModelSourceApply) (wire.M
 			Message: "The localmodels tool is not installed on this Computer.",
 		}
 	}
-	if !slices.Contains([]string{"local", "subscription", "byok"}, apply.Mode) {
+	if !slices.Contains([]string{"subscription", "byok"}, apply.Mode) {
 		return wire.ModelSourceStatus{}, &ModelSourceError{
 			Code:    "MODEL_SOURCE_INVALID",
 			Message: "Unsupported model source mode.",
@@ -942,12 +926,6 @@ func (m *ModelSource) Apply(ctx context.Context, apply ModelSourceApply) (wire.M
 		return wire.ModelSourceStatus{}, &ModelSourceError{
 			Code:    "MODEL_SOURCE_INVALID",
 			Message: "Unsupported AI runtime.",
-		}
-	}
-	if apply.LocalModelID != "" && !ValidModelID(apply.LocalModelID) {
-		return wire.ModelSourceStatus{}, &ModelSourceError{
-			Code:    "MODEL_UNKNOWN",
-			Message: "Invalid local model identifier.",
 		}
 	}
 	stdin, err := encodeByokStdin(apply.Byok)
@@ -972,7 +950,7 @@ func (m *ModelSource) Apply(ctx context.Context, apply ModelSourceApply) (wire.M
 	}
 	runCtx, cancel := context.WithDeadline(ctx, toolDeadline)
 	defer cancel()
-	args := m.applyArgs(apply.Mode, apply.Runtime, apply.LocalModelID, len(stdin) > 0)
+	args := m.applyArgs(apply.Mode, apply.Runtime, len(stdin) > 0)
 	stdout, exitCode, runErr := m.runTool(runCtx, "source_apply", args, stdin)
 	if runErr != nil {
 		if errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -1021,71 +999,14 @@ func (m *ModelSource) Apply(ctx context.Context, apply ModelSourceApply) (wire.M
 			refreshCancel()
 		}
 	}
-	explicitLocalTarget := apply.Mode == "local" && apply.LocalModelID != ""
-	returnedModel := strings.TrimSpace(status.RuntimeModel)
-	expectedPiModel, snapshotMismatch := m.verifyLocalModelTarget(apply.LocalModelID, returnedModel)
-	resolvedModel, resolvedEffort := agentRuntimeModel(status.Mode, status.Runtime, returnedModel, catalogs[status.Runtime], explicitLocalTarget)
-	if explicitLocalTarget {
-		if status.Mode != "local" || !isLocalRuntimeModel(returnedModel) || snapshotMismatch ||
-			resolvedModel == "" || resolvedModel != returnedModel ||
-			(expectedPiModel != "" && resolvedModel != expectedPiModel) {
-			slog.Warn("model_source.target_mismatch",
-				"mode", apply.Mode,
-				"runtime", status.Runtime,
-				"requested_model", redact.Text(apply.LocalModelID),
-				"expected_runtime_model", redact.Text(expectedPiModel),
-				"returned_runtime_model", redact.Text(returnedModel),
-				"resolved_runtime_model", redact.Text(resolvedModel),
-			)
-			return wire.ModelSourceStatus{}, &ModelSourceError{
-				Code:      "MODEL_SOURCE_FAILED",
-				Message:   "The Computer could not switch to the requested local model.",
-				Retryable: true,
-			}
-		}
-	}
+	resolvedModel, resolvedEffort := agentRuntimeModel(status.Mode, status.Runtime, strings.TrimSpace(status.RuntimeModel), catalogs[status.Runtime])
 	status.RuntimeModel, status.ReasoningEffort = resolvedModel, resolvedEffort
 	return status, nil
 }
 
-// verifyLocalModelTarget checks the runtime_model returned by `source apply`
-// against the refreshed library snapshot for an explicit local model ID. It
-// returns the requested model's expected pi_model (when known) and whether the
-// returned runtime_model contradicts the library state.
-func (m *ModelSource) verifyLocalModelTarget(requestedID, returnedModel string) (string, bool) {
-	if requestedID == "" || m.librarySnapshot == nil {
-		return "", false
-	}
-	snapshot := m.librarySnapshot()
-	if snapshot == nil || !snapshot.Available {
-		return "", false
-	}
-	var expectedPiModel string
-	foundRequested := false
-	otherClaimsReturned := false
-	for _, row := range snapshot.Models {
-		piModel := strings.TrimSpace(row.PiModel)
-		if row.ID == requestedID {
-			foundRequested = true
-			expectedPiModel = piModel
-			continue
-		}
-		if returnedModel != "" && piModel != "" && piModel == returnedModel {
-			otherClaimsReturned = true
-		}
-	}
-	if foundRequested {
-		if expectedPiModel == "" || returnedModel != expectedPiModel {
-			return expectedPiModel, true
-		}
-		return expectedPiModel, false
-	}
-	return "", otherClaimsReturned
-}
-
 // applyArgs builds one `source apply`. Without a configuration on stdin, a
 // BYOK apply mounts the configuration localmodels saved.
-func (m *ModelSource) applyArgs(mode, runtime, localModelID string, configStdin bool) []string {
+func (m *ModelSource) applyArgs(mode, runtime string, configStdin bool) []string {
 	args := []string{
 		"-P", "-s", "-m", "localmodels", "source", "apply",
 		"--mode", mode,
@@ -1094,9 +1015,6 @@ func (m *ModelSource) applyArgs(mode, runtime, localModelID string, configStdin 
 	}
 	if runtime != "" {
 		args = append(args, "--runtime", runtime)
-	}
-	if localModelID != "" {
-		args = append(args, "--model", localModelID)
 	}
 	if m.harnessRoot != "" {
 		args = append(args, "--harness-root", m.harnessRoot)
@@ -1114,74 +1032,14 @@ func isByokRuntimeModel(id string) bool {
 	return id == "localmodels-byok" || strings.HasSuffix(id, "/localmodels-byok")
 }
 
-func isLocalRuntimeModel(id string) bool {
-	return !isByokRuntimeModel(id) &&
-		(strings.HasPrefix(id, "localmodels/") || strings.HasPrefix(id, "localmodels-library/"))
-}
-
 // agentRuntimeModel picks the model the Computer's Agents run after a switch:
-// the target model when the Runtime's catalog offers it, else a mode-compatible
-// default or catalog entry. In local mode only localmodels/ and
-// localmodels-library/ models are eligible; if none exist, an empty model ID is
-// returned so TeamHub refuses rather than routing Agents to a cloud model. When
-// explicitLocalTarget is true, local mode refuses to fall back to another local
-// model if the requested target is missing from a discovered catalog. In
-// subscription mode stale localmodels-byok entries are excluded. A non-local
-// Runtime without a catalog runs the target model, or its host default under
-// the id Agent Service and TeamHub use for it. The effort is the model's
-// default, else its first allowed one, because a model that offers efforts
-// needs one.
-func agentRuntimeModel(mode, runtime, target string, catalog []RuntimeModelOption, explicitLocalTarget bool) (string, string) {
-	if mode == "local" {
-		if !isLocalRuntimeModel(target) {
-			target = ""
-		}
-		if explicitLocalTarget {
-			if target == "" {
-				return "", ""
-			}
-			if catalog == nil {
-				return target, ""
-			}
-			index := slices.IndexFunc(catalog, func(model RuntimeModelOption) bool {
-				return isLocalRuntimeModel(model.ID) && model.ID == target
-			})
-			if index < 0 {
-				return "", ""
-			}
-			model := catalog[index]
-			effort := model.DefaultReasoningEffort
-			if effort == "" && len(model.AllowedReasoningEffort) > 0 {
-				effort = model.AllowedReasoningEffort[0]
-			}
-			return model.ID, effort
-		}
-		localCandidates := make([]RuntimeModelOption, 0, len(catalog))
-		for _, model := range catalog {
-			if isLocalRuntimeModel(model.ID) {
-				localCandidates = append(localCandidates, model)
-			}
-		}
-		if len(localCandidates) == 0 {
-			if target != "" {
-				return target, ""
-			}
-			return "", ""
-		}
-		index := slices.IndexFunc(localCandidates, func(model RuntimeModelOption) bool { return target != "" && model.ID == target })
-		if index < 0 {
-			index = slices.IndexFunc(localCandidates, func(model RuntimeModelOption) bool { return model.IsDefault })
-		}
-		if index < 0 {
-			index = 0
-		}
-		model := localCandidates[index]
-		effort := model.DefaultReasoningEffort
-		if effort == "" && len(model.AllowedReasoningEffort) > 0 {
-			effort = model.AllowedReasoningEffort[0]
-		}
-		return model.ID, effort
-	}
+// the target model when the Runtime's catalog offers it, else the catalog's
+// default or first entry. In subscription mode stale localmodels-byok entries
+// are excluded. A Runtime without a catalog runs the target model, or its host
+// default under the id Agent Service and TeamHub use for it. The effort is the
+// model's default, else its first allowed one, because a model that offers
+// efforts needs one.
+func agentRuntimeModel(mode, runtime, target string, catalog []RuntimeModelOption) (string, string) {
 	avoidByok := mode == "subscription"
 	if avoidByok && isByokRuntimeModel(target) {
 		target = ""
@@ -1401,7 +1259,7 @@ func parseSourceStatus(stdout []byte) (wire.ModelSourceStatus, error) {
 func unsupportedSourceCommand(exitCode int, stdout []byte) error {
 	if exitCode == 2 && len(bytes.TrimSpace(stdout)) == 0 {
 		return &ModelSourceError{
-			Code:      CodeModelSourceUnsupported,
+			Code:      "MODEL_SOURCE_UNSUPPORTED",
 			Message:   "The localmodels tool on this Computer does not support model sources.",
 			Retryable: false,
 		}
@@ -1426,7 +1284,7 @@ func sanitizeModelSourceMessage(raw, fallback, secret string) string {
 	if cleaned == "" {
 		return fallback
 	}
-	return clip(cleaned, 500)
+	return clipRunes(cleaned, 500)
 }
 
 func parseToolFailure(stdout []byte, fallbackCode, fallbackMessage, secret string) error {
@@ -1470,16 +1328,23 @@ func redactSecret(text, secret string) string {
 }
 
 // runTool executes localmodels with stdout in a temporary file and stderr on
-// the null device (not pipes), matching Library.runOnce so a Bifrost gateway
-// child spawned by source apply survives after the CLI process exits.
+// the null device (not pipes), so a Bifrost gateway child spawned by source
+// apply survives after the CLI process exits.
 func (m *ModelSource) runTool(ctx context.Context, label string, args []string, stdin []byte) ([]byte, int, error) {
 	dir := m.jobDirectory
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	output, _, exitCode, err := m.tool.runBuffered(ctx, m.environment, dir, "model-source", maxEventLine, args, stdin)
+	output, _, exitCode, err := m.tool.runBuffered(ctx, m.environment, dir, "model-source", maxSourceOutput, args, stdin)
 	if err != nil && ctx.Err() != nil {
 		return nil, -1, errors.Join(fmt.Errorf("%s cancelled", label), err)
 	}
 	return output, exitCode, err
+}
+
+func clipRunes(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit])
 }

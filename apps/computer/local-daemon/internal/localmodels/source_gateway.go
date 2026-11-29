@@ -80,7 +80,7 @@ func (m *ModelSource) remount(ctx context.Context, runtime string) error {
 	previousPaths := m.readExecutableRuntimePaths()
 	runCtx, cancel := context.WithTimeout(ctx, m.applyTimeout)
 	defer cancel()
-	stdout, exitCode, err := m.runTool(runCtx, "source_remount", m.applyArgs("byok", runtime, "", false), nil)
+	stdout, exitCode, err := m.runTool(runCtx, "source_remount", m.applyArgs("byok", runtime, false), nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return errors.Join(ctx.Err(), err)

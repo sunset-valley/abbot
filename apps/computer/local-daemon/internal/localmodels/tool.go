@@ -1,8 +1,7 @@
-// Package localmodels runs the installer's localmodels tool for the Daemon.
-// It reads `library status`, starts the library actions a Computer owner
-// chose, supervises the long ones (download, load), and maps the tool's
-// localmodels.library-status/v1 into the Runner Gateway LocalModelsSnapshot.
-// It never chooses a model: every action names the model the owner picked.
+// Package localmodels runs the installer's localmodels tool for the Daemon: it
+// switches the Computer's model source (subscription or a BYOK endpoint behind
+// the local Bifrost gateway), shapes Runtime environments and paths from the
+// persisted source, and provisions the managed Pi runtime through the harness.
 package localmodels
 
 import (
@@ -12,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -98,53 +98,6 @@ type Tool struct {
 	BaseDirectory    string
 	BundledPiBinDir  string
 	BundledPiVersion string
-}
-
-// Action is one owner-chosen library action. Model is empty only for
-// refresh; UnloadFirst and Force are only for load.
-type Action struct {
-	Name        string
-	Model       string
-	UnloadFirst []string
-	Force       bool
-}
-
-// Action names, as the Runner Gateway sends them.
-const (
-	ActionDownload = "download"
-	ActionCancel   = "cancel"
-	ActionLoad     = "load"
-	ActionUnload   = "unload"
-	ActionRemove   = "remove"
-	ActionRefresh  = "refresh"
-)
-
-// arguments are the `library` arguments of one call. Model ids are validated
-// by the caller, so none starts with "-".
-func (t Tool) arguments(action Action) []string {
-	args := []string{"-P", "-s", "-m", "localmodels", "library"}
-	switch action.Name {
-	case ActionRefresh:
-		return append(args, "status", "--base-dir", t.BaseDirectory, "--json")
-	case ActionDownload:
-		return append(args, "download", action.Model, "--base-dir", t.BaseDirectory, "--jsonl")
-	case ActionLoad:
-		args = append(args, "load", action.Model)
-		for _, other := range action.UnloadFirst {
-			args = append(args, "--unload", other)
-		}
-		if action.Force {
-			args = append(args, "--force")
-		}
-		return append(args, "--base-dir", t.BaseDirectory, "--jsonl")
-	default:
-		return append(args, action.Name, action.Model, "--base-dir", t.BaseDirectory, "--json")
-	}
-}
-
-// command builds one library invocation for the tool.
-func (t Tool) command(environment map[string]string, action Action) *exec.Cmd {
-	return t.commandArgs(environment, t.arguments(action))
 }
 
 // commandArgs builds one tool invocation the way the installer runs it: the
@@ -431,10 +384,6 @@ func isReadOnlyOrStopSubcommand(args []string) bool {
 		return true
 	case "stack":
 		return verb == "down" || verb == "remove"
-	case "library":
-		return verb == "status" || verb == "unload" || verb == "remove" || verb == "cancel"
-	case "speech":
-		return verb == "status" || verb == "unload" || verb == "remove" || verb == "cancel" || verb == "stop"
 	case "foundations":
 		return verb == "stop"
 	case "gateway":
@@ -916,4 +865,19 @@ func (t Tool) runBuffered(
 func (t Tool) installed() bool {
 	info, err := os.Stat(t.Python)
 	return err == nil && info.Mode().IsRegular()
+}
+
+// Codes the Daemon reports when the localmodels tool cannot answer.
+const (
+	CodeToolNotInstalled = "TOOL_NOT_INSTALLED"
+	CodeToolFailed       = "TOOL_FAILED"
+)
+
+func readBounded(path string, limit int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(file, limit))
 }

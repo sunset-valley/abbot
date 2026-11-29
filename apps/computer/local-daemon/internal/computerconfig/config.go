@@ -42,7 +42,7 @@ type Config struct {
 }
 
 // LocalModels is where the installer put the localmodels tool and its state.
-// The Daemon runs `python -P -s -m localmodels library ...` with PYTHONPATH
+// The Daemon runs `python -P -s -m localmodels source|harness ...` with PYTHONPATH
 // and the working directory set to ModuleDirectory, LOCALMODELS_STATE set to
 // StateDirectory and --base-dir set to BaseDirectory.
 type LocalModels struct {

@@ -160,10 +160,9 @@ func (d *Daemon) handleModelSourceCommand(ctx context.Context, stream transport.
 			return sendFailed("BYOK_INVALID_CONFIG", "A BYOK endpoint with a supported wire format is required.", false)
 		}
 		res, err := d.modelSource.Apply(commandCtx, localmodels.ModelSourceApply{
-			Mode:         request.Mode,
-			Runtime:      request.Runtime,
-			LocalModelID: request.LocalModelID,
-			Byok:         request.Byok,
+			Mode:    request.Mode,
+			Runtime: request.Runtime,
+			Byok:    request.Byok,
 		})
 		if err != nil {
 			actionErr = err
@@ -197,7 +196,6 @@ func (d *Daemon) handleModelSourceCommand(ctx context.Context, stream transport.
 				"action", request.Action,
 				"mode", status.Mode,
 				"runtime", status.Runtime,
-				"requested_model", redact.Text(request.LocalModelID),
 				"resolved_model", redact.Text(status.RuntimeModel),
 			)
 		}

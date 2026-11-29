@@ -113,7 +113,7 @@ func TestCommandArgsIsolatesLocalmodelsPathsAndStripsAmbientEnvCaseInsensitively
 		"pythonhome":               "/foreign/python",
 	}
 
-	cmd := tool.commandArgs(ambient, []string{"-P", "-s", "-m", "localmodels", "library", "status", "--json"})
+	cmd := tool.commandArgs(ambient, []string{"-P", "-s", "-m", "localmodels", "source", "status", "--json"})
 	entries := envEntries(cmd.Env)
 
 	for _, stripped := range []string{
@@ -152,12 +152,12 @@ func TestCommandArgsIsolatesLocalmodelsPathsAndStripsAmbientEnvCaseInsensitively
 		}
 	}
 	if _, err := os.Stat(BifrostAddrFile(stateDir)); !os.IsNotExist(err) {
-		t.Fatalf("read-only library status must not create bifrost-addr, err = %v", err)
+		t.Fatalf("read-only source status must not create bifrost-addr, err = %v", err)
 	}
 
 	// An unset StateDirectory still strips inherited LOCALMODELS_* values without setting relative paths.
 	emptyTool := Tool{Python: tool.Python, ModuleDirectory: tool.ModuleDirectory}
-	emptyCmd := emptyTool.commandArgs(ambient, []string{"-P", "-s", "-m", "localmodels", "library", "status"})
+	emptyCmd := emptyTool.commandArgs(ambient, []string{"-P", "-s", "-m", "localmodels", "source", "status"})
 	emptyEntries := envEntries(emptyCmd.Env)
 	for _, key := range []string{"LOCALMODELS_TOOLS_DIR", "LOCALMODELS_BIFROST_DIR", "LOCALMODELS_BIFROST_ADDR"} {
 		if _, found := emptyEntries[key]; found {
@@ -211,7 +211,7 @@ func TestCommandArgsBifrostAddrDefaultFallbackPersistenceAndOwnedPrecedence(t *t
 		bifrostPickPort = allocateBifrostPort
 
 		tool, stateDir := newTool(t)
-		cmd := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "library", "load", "qwen3-4b:Q4_K_M"})
+		cmd := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "source", "apply", "--mode", "byok"})
 		allocated := envValue(t, cmd.Env, "LOCALMODELS_BIFROST_ADDR")
 		if allocated == defaultBifrostAddr || !strings.HasPrefix(allocated, "127.0.0.1:") {
 			t.Fatalf("allocated addr = %q, want non-18480 loopback addr", allocated)
@@ -273,7 +273,7 @@ func TestCommandArgsBifrostAddrDefaultFallbackPersistenceAndOwnedPrecedence(t *t
 		}
 		for _, args := range [][]string{
 			{"-P", "-s", "-m", "localmodels", "source", "apply", "--mode", "byok"},
-			{"-P", "-s", "-m", "localmodels", "library", "status"},
+			{"-P", "-s", "-m", "localmodels", "source", "status"},
 		} {
 			cmd := tool.commandArgs(nil, args)
 			if got := envValue(t, cmd.Env, "LOCALMODELS_BIFROST_ADDR"); got != liveAddr {
@@ -345,7 +345,7 @@ func TestLoopbackPortFreeRejectsNonLoopbackInterfaceListener(t *testing.T) {
 	if err := privatefs.WriteFile(BifrostAddrFile(stateDir), []byte(occupiedAddr+"\n"), false); err != nil {
 		t.Fatal(err)
 	}
-	cmd := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "library", "load", "inkling-2-mini:UD-Q4_K_M"})
+	cmd := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "source", "apply", "--mode", "byok"})
 	moved := envValue(t, cmd.Env, "LOCALMODELS_BIFROST_ADDR")
 	if moved == occupiedAddr || !strings.HasPrefix(moved, "127.0.0.1:") {
 		t.Fatalf("LOCALMODELS_BIFROST_ADDR = %q, want a free port other than %q", moved, occupiedAddr)
@@ -503,7 +503,7 @@ func TestCommandArgsKeepsVerifiedLegacyGatewayWhileLoadedModelsRemain(t *testing
 		StateDirectory:  stateDir,
 		BaseDirectory:   filepath.Join(root, "models"),
 	}
-	cmd := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "library", "load", "inkling-2-mini-iq3xxs:UD-IQ3_XXS"})
+	cmd := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "source", "apply", "--mode", "byok"})
 	if got := envValue(t, cmd.Env, "LOCALMODELS_TOOLS_DIR"); got != legacyTools {
 		t.Fatalf("LOCALMODELS_TOOLS_DIR = %q, want legacy %q", got, legacyTools)
 	}
@@ -516,8 +516,9 @@ func TestCommandArgsKeepsVerifiedLegacyGatewayWhileLoadedModelsRemain(t *testing
 	if got := envValue(t, cmd.Env, "PI_CODING_AGENT_DIR"); got != legacyPi {
 		t.Fatalf("PI_CODING_AGENT_DIR = %q, want legacy %q", got, legacyPi)
 	}
-	if got := OverlayEnvironment(nil, stateDir)["PI_CODING_AGENT_DIR"]; got != legacyPi {
-		t.Fatalf("OverlayEnvironment PI_CODING_AGENT_DIR = %q, want legacy %q", got, legacyPi)
+	// Runtimes never follow the retired local source to the legacy gateway.
+	if got := OverlayEnvironment(nil, stateDir)["PI_CODING_AGENT_DIR"]; got != "" {
+		t.Fatalf("OverlayEnvironment PI_CODING_AGENT_DIR = %q, want none in the retired local mode", got)
 	}
 
 	overlayPath := filepath.Join(stateDir, "model-source.json")
@@ -529,7 +530,7 @@ func TestCommandArgsKeepsVerifiedLegacyGatewayWhileLoadedModelsRemain(t *testing
 		t.Fatal(err)
 	}
 	inherited := map[string]string{"LOCALMODELS_TOOLS_DIR": legacyTools}
-	cmdWithOverride := tool.commandArgs(inherited, []string{"-P", "-s", "-m", "localmodels", "library", "status"})
+	cmdWithOverride := tool.commandArgs(inherited, []string{"-P", "-s", "-m", "localmodels", "source", "status"})
 	if got := envValue(t, cmdWithOverride.Env, "LOCALMODELS_TOOLS_DIR"); got != ToolsDirectory(stateDir) {
 		t.Fatalf("LOCALMODELS_TOOLS_DIR with inherited override = %q, want %q", got, ToolsDirectory(stateDir))
 	}
@@ -541,7 +542,7 @@ func TestCommandArgsKeepsVerifiedLegacyGatewayWhileLoadedModelsRemain(t *testing
 	if err := os.WriteFile(modelRecordPath, []byte(`{"state":"idle"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmdAfter := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "library", "status"})
+	cmdAfter := tool.commandArgs(nil, []string{"-P", "-s", "-m", "localmodels", "source", "status"})
 	if got := envValue(t, cmdAfter.Env, "LOCALMODELS_TOOLS_DIR"); got != ToolsDirectory(stateDir) {
 		t.Fatalf("LOCALMODELS_TOOLS_DIR after unload = %q, want isolated %q", got, ToolsDirectory(stateDir))
 	}
@@ -551,8 +552,8 @@ func TestCommandArgsKeepsVerifiedLegacyGatewayWhileLoadedModelsRemain(t *testing
 	if got := envValue(t, cmdAfter.Env, "PI_CODING_AGENT_DIR"); got != isolatedPi {
 		t.Fatalf("PI_CODING_AGENT_DIR after unload = %q, want isolated %q", got, isolatedPi)
 	}
-	if got := OverlayEnvironment(nil, stateDir)["PI_CODING_AGENT_DIR"]; got != isolatedPi {
-		t.Fatalf("OverlayEnvironment PI_CODING_AGENT_DIR after unload = %q, want isolated %q", got, isolatedPi)
+	if got := OverlayEnvironment(nil, stateDir)["PI_CODING_AGENT_DIR"]; got != "" {
+		t.Fatalf("OverlayEnvironment PI_CODING_AGENT_DIR after unload = %q, want none in the retired local mode", got)
 	}
 }
 

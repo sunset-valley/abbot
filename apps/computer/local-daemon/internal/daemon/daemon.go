@@ -63,14 +63,8 @@ type Options struct {
 	// OnModelUnavailable learns that the Runtime login refused a model, so
 	// the Computer can stop offering it.
 	OnModelUnavailable func(runtimeType, modelID string)
-	// ModelInvokeUnready reports whether runtimeType lists models but has
-	// none loaded to answer a model call that names none.
-	ModelInvokeUnready func(runtimeType string) bool
 	// ModelInvoker runs model invocations; nil answers each with runtime_unavailable.
 	ModelInvoker ModelInvoker
-	// LocalModels runs owner-chosen localmodels library actions; nil
-	// refuses each with TOOL_NOT_INSTALLED.
-	LocalModels LocalModelLibrary
 	// ModelSource inspects, tests and switches the Computer's active model source.
 	ModelSource ModelSourceManager
 }
@@ -117,7 +111,6 @@ type Daemon struct {
 	cliCredentials      *clicredential.Store
 	teamhubCLIBin       string
 	onModelUnavailable  func(runtimeType, modelID string)
-	modelInvokeUnready  func(runtimeType string) bool
 	openMCPProxies      func(context.Context, json.RawMessage, mcpproxy.OperationIdentity) (*mcpproxy.Set, error)
 	connectionEpoch     uint64
 	// contentURL is the current connection's context_content_url, read by
@@ -126,27 +119,6 @@ type Daemon struct {
 	// byokEndpoint holds whether the current Agent Service declared
 	// serviceFeatureByokEndpoint in its welcome.
 	byokEndpoint atomic.Bool
-	// localModelsDiagnostics holds whether the current Agent Service declared
-	// serviceFeatureLocalModelsDiagnostics in its welcome.
-	localModelsDiagnostics atomic.Bool
-	// localModelsEngine holds whether the current Agent Service declared
-	// serviceFeatureLocalModelsEngine in its welcome.
-	localModelsEngine atomic.Bool
-	// localModelsConcurrencyProbe holds whether the current Agent Service
-	// declared serviceFeatureLocalModelsConcurrencyProbe in its welcome.
-	localModelsConcurrencyProbe atomic.Bool
-	// localModelsExternalHolders holds whether the current Agent Service
-	// declared serviceFeatureLocalModelsExternalHolders in its welcome.
-	localModelsExternalHolders atomic.Bool
-	// localModelsStorage holds whether the current Agent Service declared
-	// serviceFeatureLocalModelsStorage in its welcome.
-	localModelsStorage atomic.Bool
-	// localModelsAdmissionV2 holds whether the current Agent Service declared
-	// serviceFeatureLocalModelsAdmissionV2 in its welcome.
-	localModelsAdmissionV2 atomic.Bool
-	// localModelLoadingStatus holds whether the current Agent Service declared
-	// serviceFeatureLocalModelLoadingStatus in its welcome.
-	localModelLoadingStatus atomic.Bool
 	// modelInvokeOutcomes holds whether the current Agent Service declared
 	// serviceFeatureModelInvokeOutcomes in its welcome.
 	modelInvokeOutcomes atomic.Bool
@@ -156,9 +128,6 @@ type Daemon struct {
 	daemonID            string
 	activeMu            sync.Mutex
 	admissionMu         sync.Mutex
-	// localModelUnavailable holds whether the current Agent Service declared
-	// serviceFeatureLocalModelUnavailable in its welcome.
-	localModelUnavailable atomic.Bool
 	// modelGatewayUnavailable holds whether the current Agent Service declared
 	// serviceFeatureModelGatewayUnavailable in its welcome.
 	modelGatewayUnavailable atomic.Bool
@@ -196,14 +165,10 @@ type Daemon struct {
 	modelInvoker       ModelInvoker
 	modelInvokeMu      sync.Mutex
 	modelInvokes       map[string]*modelInvoke
-	localModels        LocalModelLibrary
 	modelSource        ModelSourceManager
 	// dialNetwork opens and closes one connection for the reachability check
 	// after a failed model call; nil dials for real.
-	dialNetwork func(ctx context.Context, network, address string) error
-	// localModelsMu orders runner.local_models sends with their revision.
-	localModelsMu           sync.Mutex
-	localModelsRevision     uint64
+	dialNetwork             func(ctx context.Context, network, address string) error
 	operationWG             sync.WaitGroup
 	inputWG                 sync.WaitGroup
 	preparationWG           sync.WaitGroup
@@ -227,10 +192,7 @@ type Daemon struct {
 	connectionMu            sync.Mutex
 	diagnosticsStream       transport.Stream
 	sentDiagnosticsRevision uint64
-	// localModelsStream is the live connection when its Agent Service
-	// accepts runner.local_models; nil otherwise.
-	localModelsStream transport.Stream
-	operationStream   transport.Stream
+	operationStream         transport.Stream
 	// dispatcher is the live connection's command dispatcher. It is atomic so
 	// DrainIfIdle can read it under admissionMu without taking connectionMu.
 	dispatcher           atomic.Pointer[commandDispatcher]
@@ -254,7 +216,6 @@ type activeOperation struct {
 	execution         *provider.Execution
 	reason            string
 	mcpProxies        *mcpproxy.Set
-	releaseLocalModel func()
 	terminalCommitted bool
 	inputMu           sync.Mutex
 	finishing         bool
@@ -298,7 +259,6 @@ func New(options Options) (*Daemon, error) {
 		takeParkedSession:    takeNativeParkedSession,
 		modelInvoker:         options.ModelInvoker,
 		modelInvokes:         make(map[string]*modelInvoke),
-		localModels:          options.LocalModels,
 		modelSource:          options.ModelSource,
 		contextDispatchLimit: defaultContextDispatchLimit,
 		retryDelay:           defaultRetryDelay(options.RetryDelay),
@@ -330,7 +290,6 @@ func New(options Options) (*Daemon, error) {
 		teamhubCLIBin:        options.TeamHubCLIBin,
 		openMCPProxies:       mcpproxy.Open,
 		onModelUnavailable:   options.OnModelUnavailable,
-		modelInvokeUnready:   options.ModelInvokeUnready,
 	}, nil
 }
 

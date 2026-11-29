@@ -148,14 +148,6 @@ const agentFrames = [
   },
   {
     type: "execute",
-    kind: "local_models",
-    ...localCapability,
-    action: "load",
-    model_id: "qwen3-4b:Q4_K_M",
-    unload_first: ["gemma3-4b:Q4_K_M"],
-  },
-  {
-    type: "execute",
     kind: "model_source",
     ...localCapability,
     action: "test",
@@ -166,6 +158,16 @@ const agentFrames = [
       protocol: "openai-chat",
       model_id: "vendor/model",
     },
+  },
+  {
+    // An older Agent Service may still ask for the retired local source; the
+    // Computer decodes it and refuses the switch.
+    type: "execute",
+    kind: "model_source",
+    ...localCapability,
+    action: "apply",
+    mode: "local",
+    local_model_id: "qwen3-4b:Q4_K_M",
   },
   {
     type: "prepare",
@@ -223,6 +225,8 @@ const agentFrames = [
     input: "Write the pages.",
     workspace_files: [{ path: "raw/notes.md", content_base64: "bm90ZXM=" }],
     timeout_ms: 4 * 60 * 60_000,
+    // An older Agent Service still sends it; the Computer ignores it.
+    wake_local_model: false,
   },
   {
     type: "cancel",
