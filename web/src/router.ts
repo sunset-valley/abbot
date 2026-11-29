@@ -6,9 +6,12 @@ export type Route =
   | { name: "home" }
   | { name: "room"; id: string }
   | { name: "settings" }
-  | { name: "wiki"; path: string };
+  | { name: "wiki"; path: string }
+  | { name: "search"; q: string };
 
-export function parseRoute(path: string): Route {
+export function parseRoute(path: string, search = ""): Route {
+  if (path === "/search")
+    return { name: "search", q: new URLSearchParams(search).get("q") ?? "" };
   const room = /^\/rooms\/([^/]+)$/.exec(path);
   if (room) return { name: "room", id: decodeURIComponent(room[1]) };
   if (path === "/settings") return { name: "settings" };
@@ -26,12 +29,16 @@ function subscribe(cb: () => void) {
 }
 
 export function useRoute(): Route {
-  const path = useSyncExternalStore(subscribe, () => window.location.pathname);
-  return parseRoute(path);
+  const loc = useSyncExternalStore(
+    subscribe,
+    () => window.location.pathname + window.location.search,
+  );
+  const i = loc.indexOf("?");
+  return i < 0 ? parseRoute(loc) : parseRoute(loc.slice(0, i), loc.slice(i));
 }
 
 export function navigate(path: string) {
-  if (window.location.pathname === path) return;
+  if (window.location.pathname + window.location.search === path) return;
   window.history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }

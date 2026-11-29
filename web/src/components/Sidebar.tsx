@@ -78,6 +78,23 @@ export function Sidebar({
           {showArchived ? "Hide archived" : `Show archived (${archivedCount})`}
         </button>
       )}
+      <form
+        className="sidebar-search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const q = new FormData(e.currentTarget).get("q")?.toString().trim();
+          if (q) navigate(`/search?q=${encodeURIComponent(q)}`);
+        }}
+      >
+        <input
+          name="q"
+          type="search"
+          placeholder="Search messages and files"
+          aria-label="Search messages and files"
+          defaultValue={route.name === "search" ? route.q : ""}
+          key={route.name === "search" ? route.q : ""}
+        />
+      </form>
       <div className="sidebar-foot">
         <a
           href="/wiki"

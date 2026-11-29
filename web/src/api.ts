@@ -170,6 +170,31 @@ export interface SlackStatus {
   links: { channel_id: string; room_id: string; room_name: string }[];
 }
 
+export interface AgentUsage {
+  agent_id: string;
+  turns: number;
+  failed: number;
+  input_tokens: number;
+  output_tokens: number;
+  last_at: string | null;
+}
+
+export interface TurnRecord {
+  id: string;
+  room_id: string;
+  agent_id: string;
+  message_id: string;
+  status: "running" | "complete" | "failed" | "cancelled";
+  tools: string[];
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface SearchResults {
+  messages: (Message & { room_name: string })[];
+  files: { room_id: string; room_name: string; path: string }[];
+}
+
 export interface AgentInput {
   computer_id?: string;
   name?: string;
@@ -252,6 +277,12 @@ export const api = {
   setLibrarian: (agentId: string) =>
     request<void>("PUT", "/api/wiki/librarian", { agent_id: agentId }),
   ingestWiki: () => request<void>("POST", "/api/wiki/ingest"),
+  search: (q: string) =>
+    request<SearchResults>("GET", `/api/search?q=${encodeURIComponent(q)}`),
+  usage: () => request<AgentUsage[]>("GET", "/api/usage"),
+  turns: () => request<TurnRecord[]>("GET", "/api/turns"),
+  rotateToken: (computerId: string) =>
+    request<void>("POST", `/api/computers/${computerId}/token`),
   slack: () => request<SlackStatus>("GET", "/api/slack"),
   slackUnlink: (channel: string) =>
     request<void>("DELETE", `/api/slack/links/${channel}`),

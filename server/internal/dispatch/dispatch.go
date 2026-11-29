@@ -56,6 +56,7 @@ type Dispatcher struct {
 	pending map[string]int   // agent|room -> hop of a mention that arrived while running
 
 	browserWaits map[string]browserWait // browser request ID -> waiter
+	tokenWaits   map[string]tokenWait   // token request ID -> waiter
 
 	wikiTurn     *turn                // the running librarian job, if any
 	wikiFailedAt map[string]time.Time // room ID -> last failed job
@@ -87,6 +88,7 @@ func New(st *store.Store, h *hub.Hub, logger *slog.Logger) *Dispatcher {
 		store: st, hub: h, logger: logger,
 		conns:        map[string]Conn{},
 		browserWaits: map[string]browserWait{},
+		tokenWaits:   map[string]tokenWait{},
 		wikiFailedAt: map[string]time.Time{},
 		running:      map[string]*turn{},
 		byID:         map[string]*turn{},
@@ -384,6 +386,9 @@ func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
 			return
 		}
 		if t := d.turnFor(computerID, m.TurnID); t != nil && t.messageID != "" {
+			if m.State == "start" && m.Name != "" {
+				d.store.AddTurnTool(ctx, t.id, m.Name)
+			}
 			d.hub.Publish(hub.Event{Type: EventTurnTool, Data: map[string]string{"message_id": t.messageID, "room_id": t.roomID, "name": m.Name, "state": m.State}})
 		}
 
@@ -400,6 +405,9 @@ func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
 
 	case protocol.TypeBrowserDone:
 		d.browserDone(computerID, env.Data)
+
+	case protocol.TypeTokenSaved:
+		d.tokenSaved(computerID, env.Data)
 
 	case protocol.TypeTurnFailed:
 		var m protocol.TurnFailed

@@ -254,12 +254,32 @@ switch and a message's "Forget" action keep them out of the wiki.
 
 ## Web app
 
-- Sidebar: rooms. Main: message list with streaming, composer with `@` autocomplete.
-- Right panel: room files and room agents.
-- Wiki view: browse, search, edit, page history with source messages.
-- Settings: computers (pair, online status, detected providers), and under each computer its agents (create, edit, pick provider + model), Slack connection status and linked channels.
-- Room member list shows each agent's computer and whether that computer is online.
-- Login: one owner password, session cookie.
+- Sidebar: rooms, a search box (messages by text, room files by path), Wiki,
+  Settings. On a phone the sidebar is a drawer behind a menu button and a
+  room's agents and files open over the chat.
+- Main: message list with streaming, composer with `@` autocomplete; each
+  message can be kept out of memory ("Forget"), and owner messages from Slack
+  are marked.
+- Right panel: room files and room agents, with a live view of each agent's
+  browser window.
+- Wiki view: browse, search, edit, page history with source messages,
+  restore a revision.
+- Settings: computers (pair, online status, detected providers and whether
+  they get the browser, open the browser, new token) and under each computer
+  its agents (create, edit, pick provider + model); usage per agent (turns,
+  input and output tokens) and recent activity (each turn's room, status and
+  tools); reply notifications for this device; memory (librarian, "Remember
+  now", recent jobs); Slack connection status and linked channels.
+- Login: one owner password, session cookie. Wrong passwords are limited to
+  10 per address and 50 overall per 10 minutes.
+
+## Security notes
+
+- Computer tokens are stored hashed. "New token" stages a new token, sends
+  it to botd over its connection, and retires the old one once botd confirms
+  it saved the new one; a botd that saved it but could not confirm still
+  connects, which promotes the new token.
+- Every agent turn is recorded with its status, usage and the tools it used.
 
 ## Repository layout
 

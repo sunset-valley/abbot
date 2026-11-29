@@ -44,11 +44,12 @@ type Options struct {
 
 type server struct {
 	Options
+	limiter *loginLimiter
 }
 
 // New returns the root handler.
 func New(opts Options) http.Handler {
-	s := &server{opts}
+	s := &server{Options: opts, limiter: newLoginLimiter()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 
@@ -82,6 +83,7 @@ func New(opts Options) http.Handler {
 	s.registerFileRoutes(mux)
 	s.registerBrowserRoutes(mux)
 	s.registerWikiRoutes(mux)
+	s.registerActivityRoutes(mux)
 	mux.HandleFunc("GET /api/slack", s.owner(s.slackStatus))
 	mux.HandleFunc("DELETE /api/slack/links/{channel}", s.owner(s.slackUnlink))
 
@@ -134,8 +136,14 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	ip := clientIP(r)
+	if !s.limiter.allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "TOO_MANY_ATTEMPTS", "too many wrong passwords; try again in a few minutes")
+		return
+	}
 	if subtle.ConstantTimeCompare([]byte(req.Password), []byte(s.OwnerPassword)) != 1 {
-		// Slows guessing without needing rate-limit state.
+		s.limiter.fail(ip)
+		s.Logger.Warn("login.failed", "ip", ip)
 		time.Sleep(500 * time.Millisecond)
 		writeError(w, http.StatusUnauthorized, "WRONG_PASSWORD", "wrong password")
 		return

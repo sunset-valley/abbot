@@ -592,3 +592,95 @@ func TestWikiIngest(t *testing.T) {
 		t.Fatalf("ingest of a room with memory off: %d", code)
 	}
 }
+
+func TestLoginLimiter(t *testing.T) {
+	l := newLoginLimiter()
+	for i := 0; i < loginPerIP; i++ {
+		if !l.allow("1.2.3.4") {
+			t.Fatalf("blocked after %d failures", i)
+		}
+		l.fail("1.2.3.4")
+	}
+	if l.allow("1.2.3.4") {
+		t.Fatal("not blocked after the per-address limit")
+	}
+	if !l.allow("5.6.7.8") {
+		t.Fatal("another address was blocked")
+	}
+	r := httptest.NewRequest("POST", "/api/session", nil)
+	r.Header.Set("X-Forwarded-For", "6.6.6.6, 9.9.9.9")
+	if ip := clientIP(r); ip != "9.9.9.9" {
+		t.Fatalf("client ip %q, want the proxy's entry", ip)
+	}
+}
+
+func TestRotateTokenAndActivity(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	oldToken := e.lastToken
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Ops"}, &room)
+	var a store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &a)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+a.ID, nil, nil)
+
+	// A turn with a tool and usage shows in the activity log and totals.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada find the invoice"}, nil)
+	start := daemon.expectStart()
+	daemon.send(protocol.TypeTurnTool, protocol.TurnTool{TurnID: start.TurnID, Name: "Read", State: "start"})
+	daemon.send(protocol.TypeTurnTool, protocol.TurnTool{TurnID: start.TurnID, Name: "Read", State: "start"})
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "The invoice is in billing/march.pdf", Usage: json.RawMessage(`{"input_tokens":120,"output_tokens":30}`)})
+	e.waitMessage(room.ID, func(m []store.Message) bool { return len(m) == 2 && m[1].Status == "complete" })
+	var turns []store.TurnRecord
+	e.do("GET", "/api/turns?agent_id="+a.ID, nil, &turns)
+	if len(turns) != 1 || len(turns[0].Tools) != 1 || turns[0].Tools[0] != "Read" {
+		t.Fatalf("turns %+v", turns)
+	}
+	var usage []store.AgentUsage
+	e.do("GET", "/api/usage", nil, &usage)
+	if len(usage) != 1 || usage[0].Turns != 1 || usage[0].InputTokens != 120 || usage[0].OutputTokens != 30 {
+		t.Fatalf("usage %+v", usage)
+	}
+	var found struct {
+		Messages []struct {
+			RoomName string `json:"room_name"`
+		} `json:"messages"`
+	}
+	e.do("GET", "/api/search?q=INVOICE", nil, &found)
+	if len(found.Messages) != 2 || found.Messages[0].RoomName != "Ops" {
+		t.Fatalf("search %+v", found)
+	}
+
+	// Rotation: botd saves the new token, then the old one stops working.
+	done := make(chan int, 1)
+	go func() { done <- e.do("POST", "/api/computers/"+computerID+"/token", nil, nil) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var tok protocol.Token
+	for tok.Token == "" {
+		_, data, err := daemon.conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var env protocol.Envelope
+		json.Unmarshal(data, &env)
+		if env.Type == protocol.TypeToken {
+			json.Unmarshal(env.Data, &tok)
+		}
+	}
+	// Until botd confirms, both tokens work.
+	if res := e.raw("GET", "/api/daemon/wiki/files", tok.Token, ""); res.StatusCode != 200 {
+		t.Fatalf("staged token: %d", res.StatusCode)
+	}
+	daemon.send(protocol.TypeTokenSaved, protocol.TokenSaved{RequestID: tok.RequestID})
+	if code := <-done; code != http.StatusNoContent {
+		t.Fatalf("rotate: %d", code)
+	}
+	if res := e.raw("GET", "/api/daemon/wiki/files", oldToken, ""); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old token after rotation: %d", res.StatusCode)
+	}
+	if res := e.raw("GET", "/api/daemon/wiki/files", tok.Token, ""); res.StatusCode != 200 {
+		t.Fatalf("new token: %d", res.StatusCode)
+	}
+}

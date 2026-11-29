@@ -17,6 +17,7 @@ const (
 	TypeTurnDone    = "turn.done"    // TurnDone
 	TypeTurnFailed  = "turn.failed"  // TurnFailed
 	TypeBrowserDone = "browser.done" // BrowserDone
+	TypeTokenSaved  = "token.saved"  // TokenSaved
 )
 
 // Message types sent by the server.
@@ -24,6 +25,7 @@ const (
 	TypeTurnStart  = "turn.start"  // TurnStart
 	TypeTurnCancel = "turn.cancel" // TurnCancel
 	TypeBrowser    = "browser"     // Browser
+	TypeToken      = "token"       // Token
 )
 
 // Browser actions.
@@ -160,4 +162,18 @@ type BrowserDone struct {
 	Error     string `json:"error,omitempty"`
 	NoWindow  bool   `json:"no_window,omitempty"`
 	Image     []byte `json:"image,omitempty"`
+}
+
+// Token gives botd a new computer token. botd saves it and answers with a
+// TokenSaved carrying the same RequestID; the server then retires the old
+// token.
+type Token struct {
+	RequestID string `json:"request_id"`
+	Token     string `json:"token"`
+}
+
+// TokenSaved confirms (or, with Error, refuses) a new token.
+type TokenSaved struct {
+	RequestID string `json:"request_id"`
+	Error     string `json:"error,omitempty"`
 }

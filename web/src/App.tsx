@@ -5,6 +5,8 @@ import { Login } from "./pages/Login";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { WikiPage } from "./pages/WikiPage";
+import { SearchPage } from "./pages/SearchPage";
+import { useReplyNotifications } from "./notify";
 import { Sidebar } from "./components/Sidebar";
 import { useRoute } from "./router";
 
@@ -40,13 +42,31 @@ export function App() {
 
 function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const route = useRoute();
+  const [navOpen, setNavOpen] = useState(false);
+  useReplyNotifications();
+  // Close the phone drawer whenever the screen changes.
+  const where = JSON.stringify(route);
+  useEffect(() => setNavOpen(false), [where]);
   return (
-    <div className="shell">
+    <div className={`shell ${navOpen ? "nav-open" : ""}`}>
+      <header className="topbar">
+        <button
+          className="link"
+          onClick={() => setNavOpen((v) => !v)}
+          aria-label="Menu"
+          aria-expanded={navOpen}
+        >
+          ☰
+        </button>
+        <strong>Bot</strong>
+      </header>
       <Sidebar route={route} onSignedOut={onSignedOut} />
+      {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} />}
       <main className="main">
         {route.name === "room" && <RoomPage key={route.id} roomId={route.id} />}
         {route.name === "settings" && <SettingsPage />}
         {route.name === "wiki" && <WikiPage path={route.path} />}
+        {route.name === "search" && <SearchPage q={route.q} />}
         {route.name === "home" && <Home />}
       </main>
     </div>

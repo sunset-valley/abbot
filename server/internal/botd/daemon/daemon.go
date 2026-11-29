@@ -83,8 +83,9 @@ func connectURL(server string) string {
 
 func (d *Daemon) session(ctx context.Context) error {
 	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	conn, res, err := websocket.Dial(dialCtx, connectURL(d.Pairing.ServerURL), &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + d.Pairing.Token}},
+	pairing := d.pairing()
+	conn, res, err := websocket.Dial(dialCtx, connectURL(pairing.ServerURL), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + pairing.Token}},
 	})
 	cancel()
 	if err != nil {
@@ -98,7 +99,7 @@ func (d *Daemon) session(ctx context.Context) error {
 	d.conn = conn
 	d.running = map[string]context.CancelFunc{}
 	d.mu.Unlock()
-	d.Logger.Info("botd.connected", "server", d.Pairing.ServerURL)
+	d.Logger.Info("botd.connected", "server", pairing.ServerURL)
 
 	sessCtx, sessCancel := context.WithCancel(ctx)
 	defer func() {
@@ -128,6 +129,11 @@ func (d *Daemon) session(ctx context.Context) error {
 			var m protocol.TurnStart
 			if json.Unmarshal(env.Data, &m) == nil {
 				d.startTurn(sessCtx, m)
+			}
+		case protocol.TypeToken:
+			var m protocol.Token
+			if json.Unmarshal(env.Data, &m) == nil {
+				d.saveToken(m)
 			}
 		case protocol.TypeBrowser:
 			var m protocol.Browser
@@ -187,6 +193,33 @@ func (d *Daemon) chrome() browser.Chrome {
 		home = d.Home
 	}
 	return browser.Chrome{Home: home}
+}
+
+func (d *Daemon) pairing() config.Pairing {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Pairing
+}
+
+// saveToken stores a rotated computer token before confirming it, so the
+// server only retires the old token once this computer can use the new one.
+func (d *Daemon) saveToken(m protocol.Token) {
+	res := protocol.TokenSaved{RequestID: m.RequestID}
+	d.mu.Lock()
+	p := d.Pairing
+	p.Token = m.Token
+	err := config.SavePairing(d.Home, p)
+	if err == nil {
+		d.Pairing = p
+	}
+	d.mu.Unlock()
+	if err != nil {
+		res.Error = err.Error()
+		d.Logger.Error("botd.token_save_failed", "error", err)
+	} else {
+		d.Logger.Info("botd.token_rotated")
+	}
+	d.send(protocol.TypeTokenSaved, res)
 }
 
 // syncWiki refreshes the agents' read-only copy of the wiki and returns its
@@ -317,7 +350,8 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		fail(protocol.CodeProviderError, "could not prepare the working folder: "+err.Error())
 		return
 	}
-	client := &workspace.Client{ServerURL: d.Pairing.ServerURL, Token: d.Pairing.Token}
+	pairing := d.pairing()
+	client := &workspace.Client{ServerURL: pairing.ServerURL, Token: pairing.Token}
 	ws := &workspace.Workspace{Client: client, RoomID: m.RoomID, Dir: dir, State: dir + ".sync.json"}
 	if wiki {
 		// The librarian edits a working copy of the wiki; its writes are

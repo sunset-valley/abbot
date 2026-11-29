@@ -18,7 +18,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [members, setMembers] = useState<Agent[]>([]);
   const [tools, setTools] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("file"),
+  );
+  const [panelOpen, setPanelOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -133,6 +136,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <h2>{room.name}</h2>
         <div className="actions">
           <button
+            className="link panel-toggle"
+            onClick={() => setPanelOpen((v) => !v)}
+            aria-expanded={panelOpen}
+          >
+            {panelOpen ? "Chat" : "Agents & files"}
+          </button>
+          <button
             className="link"
             onClick={() => void toggleMemory()}
             title={
@@ -197,7 +207,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <Composer agents={members} onSend={send} />
           )}
         </div>
-        <aside className="side-panel">
+        <aside className={`side-panel ${panelOpen ? "open" : ""}`}>
           <RoomMembers
             roomId={roomId}
             members={members}

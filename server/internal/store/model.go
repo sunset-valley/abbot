@@ -188,7 +188,27 @@ func (s *Store) RedeemPairingCode(ctx context.Context, code, name string) (Compu
 
 // ComputerByToken finds the computer a daemon token belongs to.
 func (s *Store) ComputerByToken(ctx context.Context, token string) (Computer, error) {
-	return s.getComputer(ctx, `token_hash = ?`, ids.Hash(token))
+	c, err := s.getComputer(ctx, `token_hash = ?`, ids.Hash(token))
+	if err != ErrNotFound {
+		return c, err
+	}
+	// A rotated token botd saved before the server heard back: promote it.
+	c, err = s.getComputer(ctx, `next_token_hash = ?`, ids.Hash(token))
+	if err == nil {
+		err = s.CommitComputerToken(ctx, c.ID)
+	}
+	return c, err
+}
+
+// StageComputerToken records a new token for a computer, accepted alongside
+// the current one until CommitComputerToken.
+func (s *Store) StageComputerToken(ctx context.Context, id, token string) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE computers SET next_token_hash = ? WHERE id = ?`, ids.Hash(token), id))
+}
+
+// CommitComputerToken makes the staged token the only valid one.
+func (s *Store) CommitComputerToken(ctx context.Context, id string) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE computers SET token_hash = next_token_hash, next_token_hash = NULL WHERE id = ? AND next_token_hash IS NOT NULL`, id))
 }
 
 // GetComputer returns one computer.

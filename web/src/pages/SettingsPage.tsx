@@ -6,7 +6,14 @@ import {
   type Computer,
   type SlackStatus,
   type WikiStatus,
+  type AgentUsage,
+  type TurnRecord,
 } from "../api";
+import {
+  notificationsOn,
+  notificationsSupported,
+  setNotifications,
+} from "../notify";
 import { subscribe } from "../events";
 import { useData } from "../data";
 
@@ -28,9 +35,103 @@ export function SettingsPage() {
           agents={agents.filter((a) => a.computer_id === c.id)}
         />
       ))}
+      <NotificationsSection />
+      <ActivitySection />
       <MemorySection />
       <SlackSection />
     </div>
+  );
+}
+
+function NotificationsSection() {
+  const [on, setOn] = useState(notificationsOn());
+  if (!notificationsSupported()) return null;
+  return (
+    <section className="card">
+      <h3>Notifications</h3>
+      <label className="small">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => {
+            void setNotifications(e.target.checked).then(setOn);
+          }}
+        />{" "}
+        Notify me on this device when an agent finishes a reply while the app is
+        in the background
+      </label>
+      {Notification.permission === "denied" && (
+        <p className="muted small">
+          Notifications are blocked for this site in the browser settings.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function tokens(n: number) {
+  return n >= 1_000_000
+    ? `${(n / 1_000_000).toFixed(1)}M`
+    : n >= 1000
+      ? `${(n / 1000).toFixed(1)}k`
+      : String(n);
+}
+
+function ActivitySection() {
+  const { agents, rooms } = useData();
+  const [usage, setUsage] = useState<AgentUsage[]>([]);
+  const [turns, setTurns] = useState<TurnRecord[]>([]);
+  const [open, setOpen] = useState(false);
+
+  const load = useCallback(() => {
+    api.usage().then(setUsage, () => undefined);
+    api.turns().then(setTurns, () => undefined);
+  }, []);
+  useEffect(() => {
+    load();
+    return subscribe((e) => {
+      if (e.type === "message.updated" && e.data.author_kind === "agent")
+        load();
+    });
+  }, [load]);
+
+  const name = (id: string) =>
+    agents.find((a) => a.id === id)?.name ?? "removed agent";
+  const room = (id: string) => rooms.find((r) => r.id === id)?.name ?? "";
+  return (
+    <section className="card">
+      <h3>Usage</h3>
+      {usage.length === 0 && <p className="muted small">No turns yet.</p>}
+      <ul className="agent-list">
+        {usage.map((u) => (
+          <li key={u.agent_id}>
+            <span className="small">
+              <strong>{name(u.agent_id)}</strong> · {u.turns} turns
+              {u.failed > 0 && ` (${u.failed} failed)`} ·{" "}
+              {tokens(u.input_tokens)} in / {tokens(u.output_tokens)} out
+              {u.last_at && ` · last ${new Date(u.last_at).toLocaleString()}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button className="link small" onClick={() => setOpen((v) => !v)}>
+        {open ? "Hide activity" : "Show recent activity"}
+      </button>
+      {open && (
+        <ul className="agent-list activity-log">
+          {turns.map((t) => (
+            <li key={t.id}>
+              <span className="small">
+                {new Date(t.created_at).toLocaleString()} ·{" "}
+                <strong>{name(t.agent_id)}</strong> in {room(t.room_id)} ·{" "}
+                {t.status}
+                {t.tools.length > 0 && ` · used ${t.tools.join(", ")}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -251,6 +352,22 @@ function ComputerCard({
     }
   }
 
+  async function rotate() {
+    if (
+      !window.confirm(
+        `Give ${c.name} a new token? botd there saves it and the old one stops working.`,
+      )
+    )
+      return;
+    setBrowserNote("Rotating…");
+    try {
+      await api.rotateToken(c.id);
+      setBrowserNote("botd saved a new token; the old one no longer works.");
+    } catch (err) {
+      setBrowserNote(errorMessage(err));
+    }
+  }
+
   async function rename() {
     const name = window.prompt("Computer name", c.name)?.trim();
     if (!name || name === c.name) return;
@@ -287,6 +404,14 @@ function ComputerCard({
           </button>
           <button className="link small" onClick={() => void rename()}>
             Rename
+          </button>
+          <button
+            className="link small"
+            onClick={() => void rotate()}
+            disabled={!c.online}
+            title="Replace this computer's token"
+          >
+            New token
           </button>
           <button className="link small danger" onClick={() => void remove()}>
             Remove
