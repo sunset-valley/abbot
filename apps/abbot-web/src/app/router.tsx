@@ -8,7 +8,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { LoginPage } from "@/features/auth/login-page";
 import { primaryTenantId, useSession } from "@/features/auth/session";
 import { LibraryHome, WikiHome } from "@/features/library/library-home";
-import { SettingsPage } from "@/features/settings/settings-page";
+import { AgentFormPage } from "@/features/computers/agent-form-page";
+import { AgentsPage } from "@/features/computers/agents-page";
+import { ComputersPage } from "@/features/computers/computers-page";
+import { ConnectComputerPage } from "@/features/computers/connect-computer-page";
+import { SettingsLayout } from "@/features/settings/settings-layout";
+import { GeneralSettings } from "@/features/settings/settings-page";
 import { RoomPage } from "@/features/rooms/room-page";
 import { ChatHome, RoomsLayout } from "@/features/rooms/rooms-layout";
 import { AppShell } from "./app-shell";
@@ -34,7 +39,13 @@ function RequireSession() {
       </div>
     );
   if (!session.data)
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: location.pathname + location.search }}
+      />
+    );
   return <Outlet />;
 }
 
@@ -57,6 +68,8 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       { index: true, element: <HomeRedirect /> },
+      // The Computer CLI opens this exact path; keep it outside the tenant.
+      { path: "/connect-computer", element: <ConnectComputerPage /> },
       {
         path: "/t/:tenantId",
         element: <AppShell />,
@@ -72,7 +85,17 @@ export const router = createBrowserRouter([
           },
           { path: "library", element: <LibraryHome /> },
           { path: "wiki", element: <WikiHome /> },
-          { path: "settings", element: <SettingsPage /> },
+          {
+            path: "settings",
+            element: <SettingsLayout />,
+            children: [
+              { index: true, element: <GeneralSettings /> },
+              { path: "computers", element: <ComputersPage /> },
+              { path: "agents", element: <AgentsPage /> },
+              { path: "agents/new", element: <AgentFormPage /> },
+              { path: "agents/:agentId", element: <AgentFormPage /> },
+            ],
+          },
         ],
       },
     ],

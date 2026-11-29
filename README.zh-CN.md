@@ -38,7 +38,7 @@ Abbot 是在 [simplexai-labs/linger](https://github.com/simplexai-labs/linger)
 - [x] 房间与聊天 v1（消息流、实时更新、Agent 状态、附件、提及）：[#2](https://github.com/sunset-valley/abbot/issues/2)
 - [ ] 记录并显示上次阅读位置（聊天已完成，文档待做）：[#3](https://github.com/sunset-valley/abbot/issues/3)
 - [ ] 文档库与 Wiki（协同编辑）：[#4](https://github.com/sunset-valley/abbot/issues/4)
-- [ ] Computer 连接、Agent 和模型设置：[#5](https://github.com/sunset-valley/abbot/issues/5)
+- [ ] Computer 连接、Agent 和模型设置（电脑与 Agent 已完成，技能和连接的应用待做）：[#5](https://github.com/sunset-valley/abbot/issues/5)
 - [ ] 暂不做：语音
 
 ## 快速开始（Docker Compose）
