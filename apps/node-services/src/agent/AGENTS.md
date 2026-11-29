@@ -156,27 +156,14 @@ take precedence.
   service-wide native home or shared app-server, E2B, or the Kubernetes cloud
   sandbox. Every Agent registration, update, and stored Ghost carries a Local
   placement; one without it is rejected.
-- A Computer's model library is the Daemon's; Agent Service stores none of it
-  (`runner-gateway/runner-local-models.ts`). It records each
-  `runner.local_models` snapshot in TeamHub (`recordAgentRuntimeLocalModels`),
-  drops a revision at or below the connection's last, and keeps one snapshot
-  per Computer in flight, sending only the newest after it, so TeamHub never
-  stores an older one last. A failed record is logged, the connection stays,
-  and the unsaved snapshot is written again after a backoff of 1 to 60
-  seconds (at once when a newer one arrives) until TeamHub stores it or
-  answers that it never will (a 4xx). `actOnLocalComputerModels` sends `execute` `local_models` only to a
-  connection that has reported a library (an older Daemon would treat the
-  command as a protocol error), and answers with the Computer's
-  accept or refusal, `LOCAL_MODELS_ACTION_TIMEOUT` past the command's
-  `expires_at` (at most 30 seconds; the Daemon never answers after that
-  deadline, so the outcome is unknown, not refused), or
-  `LOCAL_COMPUTER_OFFLINE`.
-- A Computer's model source is the Daemon's too
+- A Computer's model source is the Daemon's
   (`runner-gateway/runner-local-capabilities.ts`, `modelSource`). Agent Service
   sends `execute` `model_source` only to Computer 0.54.0 or later
   (`FIRST_MODEL_SOURCE_COMPUTER_VERSION`), because an older one closes the
   connection on a kind it cannot decode, and maps the Computer's refusals in
-  `executor/http/local-computer-http.ts`. A BYOK key stays inside the request
+  `executor/http/local-computer-http.ts`. The source is `subscription` or
+  `byok`; Agent Service keeps no local model library, and background Pi
+  `model_invoke` calls run on the Computer's BYOK or cloud model source. A BYOK key stays inside the request
   and the envelope; it is never logged, stored or returned. A command with a
   BYOK input goes only to Computer 0.56.0 or later
   (`FIRST_BYOK_ENDPOINT_COMPUTER_VERSION`), whose welcome also names the
@@ -186,66 +173,26 @@ take precedence.
   later (`FIRST_STOP_HOOK_COMPUTER_VERSION`), because an older Computer rejects
   unknown envelope fields and closes the connection; Runs on older Computers
   rely on `RunLoop`'s post-hoc reply check (`reply_not_sent` / `reply_undelivered`).
-- `local_model_unavailable`, `model_gateway_unavailable`, and
-  `runtime_failure_detail` in `runner.welcome`'s `service_features` go to every
-  Computer that receives the field: the Go Daemon decodes the list as strings
-  and ignores a value it does not know. A Daemon that sees
-  `local_model_unavailable` reports a Pi Run whose local model it could not load
-  with that failure code (otherwise falling back to `model_unavailable`); one
-  that sees `model_gateway_unavailable` reports a Run whose local model gateway
-  it could not start or reach with `model_gateway_unavailable` (otherwise
-  falling back to `execution_failed`); one that sees `runtime_failure_detail`
+- `model_gateway_unavailable` and `runtime_failure_detail` in
+  `runner.welcome`'s `service_features` go to every Computer that receives the
+  field: the Go Daemon decodes the list as strings and ignores a value it does
+  not know. A Daemon that sees `model_gateway_unavailable` reports a Run whose
+  model gateway it could not start or reach with `model_gateway_unavailable`
+  (otherwise falling back to `execution_failed`); one that sees `runtime_failure_detail`
   attaches a redacted, bounded single-line `detail` to
   `operation.failed.error.failure` (otherwise omitting it). For older TeamHub
   releases that reject `terminal.failure.detail` with HTTP 400,
   `ContextRuntimeState.finishLocalRun` drops `detail` and retries once.
   TeamHub must accept each code before an Agent Service announcing the feature
-  reaches it.
-- Extended local-model diagnostics and debug metadata (`local_models_diagnostics`
-  in `runner.welcome`'s `service_features`) are advertised only to Computer
-  0.58.0 or later (`FIRST_LOCAL_MODELS_DIAGNOSTICS_COMPUTER_VERSION`), the
-  first release that acts on it; every Computer since 0.52.0 decodes
-  `service_features` as strings and ignores a value it does not know. A
-  Daemon talking to an older Agent Service downgrades those snapshot and
-  refusal fields to legacy values.
+  reaches it. No `local_models*`, `local_model_unavailable`, or
+  `local_model_loading_status` feature is advertised; Agent Service still
+  decodes the `local_model_unavailable` failure code and the
+  `loading_local_model` status stage.
 - Extended `executed` `model_invoke` outcomes (`context_too_long` and
   `unsupported`, gated by `model_invoke_outcomes` in `runner.welcome`'s
   `service_features`) are advertised only to Computer 0.60.0 or later
   (`FIRST_MODEL_INVOKE_OUTCOMES_COMPUTER_VERSION`); otherwise a Daemon
   downgrades them to `failed` and `runtime_unavailable`.
-- Per-model local inference engine metadata (`local_models_engine` in
-  `runner.welcome`'s `service_features`) is advertised only to Computer 0.61.0
-  or later (`FIRST_LOCAL_MODELS_ENGINE_COMPUTER_VERSION`); a Daemon talking to
-  an older Agent Service strips `engine`, `engine_label`, `concurrency`, and
-  `host_ram_bytes` from `LocalModel` rows.
-- Post-load local-model concurrency probing (`local_models_concurrency_probe`
-  in `runner.welcome`'s `service_features`) is advertised only to Computer
-  0.64.0 or later (`FIRST_LOCAL_MODELS_CONCURRENCY_PROBE_COMPUTER_VERSION`); a
-  Daemon talking to an older Agent Service strips `concurrency_probing` from
-  `LocalModel` rows. `ModelQueue` trusts `LocalModel.concurrency` only from
-  Computers at or above `FIRST_LOCAL_MODELS_CONCURRENCY_PROBE_COMPUTER_VERSION`:
-  a verified `1` locks `{ initial: 1, max: 1 }`, while a verified `N >= 2`
-  starts at `{ initial: N, max: 8 }` and retains adaptive growth above `N`
-  (older Computers and unprobed/unmeasured loads fall back to
-  `{ initial: 1, max: 8 }`). Loading another model in the library does not drop
-  the endpoint to `1` or reset an existing learned limit.
-- `local_models_external_holders`, `local_models_admission_v2`, and
-  `local_model_loading_status` are advertised to every Computer (a Daemon
-  ignores an unknown feature); a Daemon talking to an older Agent Service
-  strips `external_holders` from `LocalModelPool` rows, strips elastic
-  admission fields (`minimum_memory_bytes`, `degraded`, `requested_posture`,
-  `effective_posture`, `degradation_reason`, `memory_pressure_warning`,
-  `oom_retries`, `forced`, and error/refusal room fields) without
-  `local_models_admission_v2`, and omits pre-`run.started`
-  `status.changed` (`stage: "loading_local_model"`) events without
-  `local_model_loading_status`. Sending `force: true` on `execute`
-  `local_models` (`load`) requires Computer 0.70.0 or later
-  (`FIRST_LOCAL_MODELS_FORCE_LOAD_COMPUTER_VERSION`), because an older Computer
-  rejects unknown envelope fields and closes the connection.
-- `local_models_storage` is advertised to every Computer (a Daemon ignores an
-  unknown feature); a Daemon talking to an older Agent Service strips
-  `host.models_dir`, `host.models_dir_exists`, and per-model `storage` from
-  `LocalModelsSnapshot` frames.
 - `operation_background_wait` in `runner.welcome`'s `service_features` is
   advertised to every Computer (a Daemon ignores an unknown feature); only a
   Daemon that sees it emits `run.background_waiting` and
@@ -276,17 +223,6 @@ take precedence.
   connection. Background calls resolve the placed Agent's configured model on
   its Runtime and fall back to the target Runtime's catalog default on
   cross-Runtime fallback or when unconfigured.
-- Local-model wake control on `execute` `model_invoke` (`wake_local_model`) is
-  sent only to Computer 0.69.0 or later
-  (`FIRST_MODEL_INVOKE_WAKE_LOCAL_MODEL_COMPUTER_VERSION`), because an older
-  Computer rejects unknown envelope fields and closes the connection.
-  Background maintenance calls set `wake_local_model: false` so they do not
-  wake standby local models (the Daemon answers `unavailable`, which reuses the
-  scheduler's retry-without-attempt-penalty deferral up to its offline wait
-  limit rather than waking the model), while interactive calls set
-  `wake_local_model: true` and receive extra cold-load wait grace
-  (`MODEL_INVOKE_LOCAL_LOAD_GRACE_MS`) when targeting an unloaded local Pi
-  model.
 - `previous_session` on `operation.start` goes only to Computer 0.63.0 or later
   (`FIRST_PREVIOUS_SESSION_COMPUTER_VERSION`), because older Computers reject
   unknown envelope fields and close the connection. On `session_not_found` or

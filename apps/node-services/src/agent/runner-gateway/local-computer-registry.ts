@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
 import type {
-  LocalModelsSnapshot,
   RunnerHello,
   RuntimeDiagnostics,
 } from "@linger/wire-contracts/runner-gateway/types";
@@ -64,11 +63,9 @@ export type LocalComputerRemovalResult =
   | "has-agents"
   | "not-found";
 
-/** Placements and deployment flags returned when a Computer connects. */
+/** Placements returned when a Computer connects. */
 export interface LocalComputerConnectResult {
   readonly placements: readonly RunnerPlacement[];
-  readonly connectedApps?: boolean;
-  readonly permissionReview?: boolean;
 }
 
 /** The Computer rows TeamHub keeps; the Runner Gateway holds no copy. */
@@ -83,11 +80,6 @@ export interface LocalComputerRegistry {
     connection: LocalComputerConnection,
   ): Promise<LocalComputerConnectResult>;
   touch(computerId: string, touch: LocalComputerTouch): Promise<void>;
-  /** Replaces the Computer's stored model library with its latest snapshot. */
-  recordLocalModels(
-    computerId: string,
-    snapshot: LocalModelsSnapshot,
-  ): Promise<void>;
   remove(
     input: LocalComputerOwner & { readonly computerId: string },
   ): Promise<LocalComputerRemovalResult>;
@@ -99,7 +91,6 @@ type TeamHubLocalComputerClient = Pick<
   | "connectLocalComputer"
   | "touchLocalComputer"
   | "removeLocalComputer"
-  | "recordLocalModels"
 >;
 
 export const createTeamHubLocalComputerRegistry = (
@@ -181,12 +172,6 @@ const buildTeamHubLocalComputerRegistry = (
         workspaceGrantId: placement.workspace_grant_id,
         assignmentRevision: Number(placement.assignment_revision),
       })),
-      ...(result.connected_apps === undefined
-        ? {}
-        : { connectedApps: result.connected_apps }),
-      ...(result.permission_review === undefined
-        ? {}
-        : { permissionReview: result.permission_review }),
     };
   },
   async touch(computerId, touch) {
@@ -209,12 +194,6 @@ const buildTeamHubLocalComputerRegistry = (
       ...(touch.recommendedVersion === undefined
         ? {}
         : { recommended_version: touch.recommendedVersion }),
-    });
-  },
-  async recordLocalModels(computerId, snapshot) {
-    await client.recordLocalModels({
-      computer_id: computerId,
-      snapshot: structuredClone(snapshot),
     });
   },
   async remove({ computerId, tenantId, ownerActorId }) {
