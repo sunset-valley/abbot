@@ -27,7 +27,6 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/realtime"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/roomagent"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/skill"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicemedia"
 )
 
 type uploadedDocumentRef struct {
@@ -241,10 +240,6 @@ func withLocalComputers(computers roomagent.LocalComputerManagement) appOption {
 
 func withComposio(provider externalsource.Provider) appOption {
 	return withDeps(func(deps *app.Deps) { deps.Composio = provider })
-}
-
-func withVoiceMedia(media voicemedia.Plane) appOption {
-	return withDeps(func(deps *app.Deps) { deps.VoiceMedia = media })
 }
 
 func withPersonalProfileGenerator(generator personalprofile.Generator) appOption {

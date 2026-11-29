@@ -403,8 +403,6 @@ components:
             an Agent target.
           items:
             $ref: "./common.yaml#/components/schemas/Id"
-        voice_live_turn:
-          $ref: ./voice-media.yaml#/components/schemas/VoiceLiveTurnMarker
     MessageForwardTarget:
       type: object
       additionalProperties: false

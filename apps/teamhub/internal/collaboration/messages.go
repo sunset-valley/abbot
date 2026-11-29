@@ -18,7 +18,6 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/store"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/taskexecution"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/tenantmembership"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicelive"
 	httpapi "github.com/simplexai-labs/linger/contracts-go/teamhubpublic"
 )
 
@@ -172,7 +171,7 @@ func (s *Service) CreateMessage(ctx context.Context, accountID, roomID string, r
 		ID: messageID, TenantID: room.TenantID, RoomID: room.ID, Author: actor,
 		Content:           messagecreation.Content{RawMessage: content.rawMessage, Segments: segments},
 		ContextMessageIDs: content.contextMessageIDs, Attachments: attachments,
-		Validated: true, Mentions: mentionTargets, SuppressMentionSignals: content.voiceLiveTurn != nil,
+		Validated: true, Mentions: mentionTargets,
 	})
 	switch {
 	case errors.Is(err, messagecreation.ErrInvalidContext):
@@ -181,11 +180,6 @@ func (s *Service) CreateMessage(ctx context.Context, accountID, roomID string, r
 		return idempotency.Result{}, ErrInvalidMention
 	case err != nil:
 		return idempotency.Result{}, err
-	}
-	if turn := content.voiceLiveTurn; turn != nil {
-		if err := voicelive.RecordHumanTurn(ctx, queries, actor.ID, room.ID, turn.VoiceSessionId, turn.TurnId, message.Message.ID); err != nil {
-			return idempotency.Result{}, err
-		}
 	}
 	message.AfterEvent = func(ctx context.Context, roomSeq int64) (int64, error) {
 		segments, err := json.Marshal(message.Message.Segments)
@@ -208,9 +202,8 @@ func (s *Service) CreateMessage(ctx context.Context, accountID, roomID string, r
 		return promotion.RoomSeq, nil
 	}
 	// AnotherMe reads its setup status just ahead of the Human's first own
-	// Message while setup is open. A Live voice turn wakes no one, so it
-	// leaves the status to the next typed Message.
-	if s.typedCards != nil && content.voiceLiveTurn == nil {
+	// Message while setup is open.
+	if s.typedCards != nil {
 		status, found, err := s.typedCards.OnboardingProgressTx(ctx, tx, queries, room, actor)
 		if err != nil {
 			return idempotency.Result{}, err

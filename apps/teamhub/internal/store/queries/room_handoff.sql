@@ -45,47 +45,9 @@ SELECT * FROM room_handoffs WHERE id=sqlc.arg(id)::text FOR UPDATE;
 UPDATE room_handoffs SET state=sqlc.arg(state)::text WHERE id=sqlc.arg(id)::text;
 
 -- name: CreateRoomHandoffReport :exec
-INSERT INTO room_handoff_reports(message_id,handoff_id,voice_session_id)
-SELECT sqlc.arg(message_id)::text,handoff.id,(
- SELECT voice.id FROM voice_sessions voice
- WHERE voice.room_id=handoff.origin_room_id AND voice.created_by_actor_id=handoff.human_actor_id
-   AND voice.live_agent_actor_id=handoff.agent_actor_id AND voice.tenant_id=handoff.tenant_id
-   AND voice.purpose='chat_live' AND voice.status IN ('provisioning','connected','reconnecting')
-   AND voice.live_lease_until>clock_timestamp()
- ORDER BY voice.created_at DESC,voice.id LIMIT 1
-)
+INSERT INTO room_handoff_reports(message_id,handoff_id)
+SELECT sqlc.arg(message_id)::text,handoff.id
 FROM room_handoffs handoff WHERE handoff.id=sqlc.arg(handoff_id)::text;
-
--- name: ListVoiceLiveRoomReports :many
--- Private reports remain in the direct chat after the call ends. Only new,
--- untold reports for this Human's AnotherMe are spoken during this call.
-SELECT report.message_id,handoff.id AS handoff_id,handoff.room_id,room.name AS room_name,
-  handoff.state,message.body
-FROM room_handoff_reports report
-JOIN room_handoffs handoff ON handoff.id=report.handoff_id
-JOIN messages message ON message.id=report.message_id
-JOIN rooms room ON room.id=handoff.room_id AND room.deletion_started_at IS NULL AND room.deleted_at IS NULL
-JOIN voice_sessions voice ON voice.id=sqlc.arg(voice_session_id)::text AND report.voice_session_id=voice.id
-  AND voice.room_id=handoff.origin_room_id AND voice.created_by_actor_id=handoff.human_actor_id
-  AND voice.live_agent_actor_id=handoff.agent_actor_id AND voice.tenant_id=handoff.tenant_id
-JOIN active_room_members human ON human.room_id=room.id AND human.actor_id=handoff.human_actor_id
-JOIN active_room_members agent ON agent.room_id=room.id AND agent.actor_id=handoff.agent_actor_id
-WHERE report.told_at IS NULL
-AND NOT EXISTS (
- SELECT 1 FROM room_member_states state WHERE state.room_id=room.id AND state.left_at IS NOT NULL
- AND (state.actor_id=human.actor_id AND state.participation_epoch_id=human.membership_epoch_id
-   OR state.actor_id=agent.actor_id AND state.participation_epoch_id=agent.membership_epoch_id)
-)
-ORDER BY message.created_at,message.id LIMIT 50;
-
--- name: MarkVoiceLiveRoomReportsTold :exec
-UPDATE room_handoff_reports report SET told_at=clock_timestamp()
-FROM room_handoffs handoff,voice_sessions voice
-WHERE report.handoff_id=handoff.id
-  AND report.message_id=ANY(sqlc.arg(message_ids)::text[]) AND report.told_at IS NULL
-  AND voice.id=sqlc.arg(voice_session_id)::text AND voice.room_id=handoff.origin_room_id
-  AND voice.created_by_actor_id=handoff.human_actor_id AND voice.live_agent_actor_id=handoff.agent_actor_id
-  AND voice.tenant_id=handoff.tenant_id AND report.voice_session_id=voice.id;
 
 -- name: GetRoomHandoffMember :one
 -- A departed member must rejoin before continuing a cross-Room request.

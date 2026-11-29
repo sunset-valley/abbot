@@ -122,8 +122,8 @@ new archive there before tagging:
 gh release upload native-deps <archive> --repo simplexai-labs/linger
 ```
 
-Apple inspects the archives inside a notarized app, so the macOS archives
-(PostgreSQL and the voice tools) carry a Developer ID signature with the
+Apple inspects the archives inside a notarized app, so the macOS PostgreSQL
+archives carry a Developer ID signature with the
 hardened runtime on every Mach-O file inside them. Their builds leave only the
 linker's ad-hoc signature, so after pinning a new macOS archive (uploaded as
 above), sign it once with Actions → Sign macOS native archives → Run workflow
@@ -205,7 +205,7 @@ linked; verify the file bytes and Agent logs separately with
 | `manifest.json`, `manifest.json.sig`      | only with the update key: the [auto-update](#auto-update) feed |
 | `SHA256SUMS.txt`                          | SHA-256 of every file above                                    |
 
-Each package bundles the source package, PostgreSQL, voice tools, TeamHub and
+Each package bundles the source package, PostgreSQL, TeamHub and
 the Native services as described in
 [Packaging Details](#packaging-details).
 
@@ -367,7 +367,7 @@ to the next one when a host fails or stalls, and the SHA-256 still decides.
 Native installs also need the publisher's pinned localmodels tool and native
 PostgreSQL package for the target. They are pinned in
 `distribution/<target>.json`, in the shape `packages/local-installation/src/native-dependencies.ts` reads
-(`platform`, `arch`, `localmodelsTool`, `nativeSources`, `voiceTools`, each
+(`platform`, `arch`, `localmodelsTool`, `nativeSources`, each
 source with an optional `mirrors` list of https URLs for the same file). The build copies the
 file of its target (`LINGER_DESKTOP_DAEMON_TARGETS`, else this machine) beside
 the bundled installer, which reads it at start; `LINGER_DESKTOP_DISTRIBUTION`
@@ -462,9 +462,8 @@ linger GitHub Release with `SHA256SUMS.txt`; see
 fetches the bundled archives from the assets of the `native-deps` prerelease
 there, so upload a new pinned archive to it before tagging.
 
-The Mac app needs macOS 14.0 or later: the bundled PostgreSQL and the
-`@livekit/av-darwin-arm64` ffmpeg are built for 14.0 (their Mach-O
-`LC_BUILD_VERSION` minimum), the pinned Node.js 26 for 13.5 and Electron for
+The Mac app needs macOS 14.0 or later: the bundled PostgreSQL is built for
+14.0 (its Mach-O `LC_BUILD_VERSION` minimum), the pinned Node.js 26 for 13.5 and Electron for
 13.0. `packaging/mac/package.py` writes it as `LSMinimumSystemVersion`, so an
 older macOS refuses to open the app, and `MIN_MACOS` in
 `apps/desktop/src/main/local-server.ts` keeps the same value: LocalServer
@@ -475,11 +474,10 @@ the host that built it. Check every Mach-O file of a new pinned binary
 (`otool -l`, `minos`) before raising or lowering the value in both places.
 
 The Developer ID signature carries the hardened runtime, which needs an
-entitlement in `packaging/mac/entitlements.plist` for each protected device
+entitlement in `packaging/mac/entitlements.plist` for each protected resource
 the app uses, and `PRIVACY_USAGE` in `packaging/mac/package.py` holds the prompt
-text macOS shows. Without `com.apple.security.device.audio-input` macOS
-neither asks for the microphone nor refuses it: voice and recordings get a
-live track of silence. An ad-hoc build has no hardened runtime and works
+text macOS shows. Without the entitlement, macOS refuses the request before
+asking the person. An ad-hoc build has no hardened runtime and works
 either way, so check such a change on a Developer ID build.
 
 Linux x64 and Apple silicon bundle PostgreSQL in the app instead
@@ -487,42 +485,6 @@ Linux x64 and Apple silicon bundle PostgreSQL in the app instead
 `LINGER_NATIVE_POSTGRES_DIR` before `node build.mjs`; the build fails without
 them. To download it instead, replace `file` with the HTTPS `url` once it is on
 the CDN. Native PostgreSQL refuses to run as root.
-
-Every target also bundles the voice tools (`voiceTools`, about 40 MB each):
-the official LiveKit server release (Apple silicon: built from the tagged
-source with the pinned Go, since LiveKit publishes no macOS binary; without
-cgo, so its vendored go-osstat reports an idle CPU, which only matters when
-LiveKit spreads rooms over several servers) and a
-static LGPL ffmpeg/ffprobe (Linux: built from the FFmpeg release in the
-pinned Alpine image; Apple silicon: the
-pinned serversideup LGPL build, which links OpenSSL statically). Make them on
-Linux with `node scripts/prepare-native-voice-tools.mjs --target <target>
---output DIR` (Docker; Go for Apple silicon), copy the archive to
-`LINGER_NATIVE_POSTGRES_DIR` and `voice-tools-<target>.json` from `DIR` into
-`voiceTools`. The build is reproducible except for the Go toolchain download,
-and it checks the versions, the ffmpeg components the voice workers use,
-static linking and the Mach-O signatures. Licenses ship in `licenses/` of the
-archive. On every install and start, whether or not a voice key is saved,
-Native places the component's `bin` under `tools/native/components` first on
-the services' `PATH`, passes it to TeamHub as `TEAMHUB_VOICE_TOOLS_BIN`
-(TeamHub resolves `ffmpeg`/`ffprobe` lazily from it, and the voice workers run
-them from `PATH`), and runs `livekit-server` as the `livekit` Native service:
-HTTP and WebSocket signalling on one free `127.0.0.1` port and media on one
-free UDP port bound to `127.0.0.1`, both kept with the generated API
-key and secret in the owner-only `livekit.env` of the instance, logs in
-`native/logs/livekit.log`. On a cold first install where the archive is not yet
-extracted (and no voice provider key is configured), a detached background
-installer worker extracts and verifies the voice tools asynchronously while the
-main install temporarily holds LiveKit's loopback HTTP port so foundation
-services cannot claim it, then releases the port and signals the worker to
-start `livekit-server` once the core services are ready; subsequent starts
-reuse the extracted tools directly. ICE over TCP stays off because
-LiveKit binds it on every interface. Without the tools for the computer, or
-when they fail to prepare, Native logs it, keeps voice off, gives TeamHub
-`TEAMHUB_VOICE_MEDIA=off` and finishes the install. The macOS tools live in
-the archive, outside the app's signature, like PostgreSQL; their Mach-O files
-are signed with the Developer ID before the archive is pinned (see
-[Bundled archives](#bundled-archives)).
 
 A build with a source package for `linux-x64` or `darwin-arm64`
 also ships TeamHub prebuilt (`scripts/build-teamhub.mjs`): build.mjs
@@ -565,8 +527,7 @@ Linux the services need glibc 2.35 (Ubuntu 22.04, Debian 12), like the
 PostgreSQL build; because release packages ship the minimal offline source
 skeleton without source files to compile from the network, systems with an
 older glibc fail fast with an explicit glibc 2.35 error (while full development
-checkouts without bundled services can still install from source). Model data
-(Voice) is not bundled: Node Services downloads it on first use. Dependencies
+checkouts without bundled services can still install from source). Dependencies
 the services never load are left out too: officeparser imports its OCR
 engine, tesseract.js, only for OCR, which document extraction never asks for.
 Intel Macs have none of this and install from the network.

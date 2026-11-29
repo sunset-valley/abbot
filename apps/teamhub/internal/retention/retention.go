@@ -23,21 +23,13 @@ type Rule struct {
 	Delete func(queries *store.Queries, ctx context.Context, limit int32) (int64, error)
 }
 
-// Core is the retention table of the features every process runs; an
-// optional feature adds its own rules when it registers.
+// Core is the retention table of the features every process runs.
 var Core = []Rule{
 	{"auth_sessions", (*store.Queries).DeleteExpiredAuthSessions},
 	{"document_events", (*store.Queries).DeleteExpiredDocumentEvents},
 	{"routine_event_deliveries", (*store.Queries).DeleteExpiredRoutineEventDeliveries},
 	{"room_reminders", (*store.Queries).DeleteFinishedOneShotRoutines},
 	{"agent_memories", (*store.Queries).DeleteRevokedAgentMemories},
-}
-
-// Voice expires voice working data; a recording and everything it owns stay.
-var Voice = []Rule{
-	{"voice_transcript_segments", (*store.Queries).DeleteExpiredVoiceTranscriptSegments},
-	{"voice_sessions", (*store.Queries).DeleteExpiredVoiceSessions},
-	{"voice_transcript_uncertainties", (*store.Queries).DeleteSettledVoiceTranscriptUncertainties},
 }
 
 // Sweep runs every rule to completion. A failing rule does not stop the

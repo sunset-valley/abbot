@@ -87,7 +87,7 @@ runs:
     - shell: bash
       run: pnpm install --frozen-lockfile --ignore-scripts
     # Pinned binary downloads reused across releases: Electron, Cua driver,
-    # native PostgreSQL + voice tools, rcodesign, and the pinned Node.js
+    # native PostgreSQL, rcodesign, and the pinned Node.js
     # distribution.
     - uses: actions/cache@v6
       with:

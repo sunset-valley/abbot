@@ -246,7 +246,7 @@ describe("ModelQueue limit", () => {
         signal,
       ),
     );
-    const ask = await queue.acquire(codex, call("voice_ask"), signal);
+    const ask = await queue.acquire(codex, call("approval"), signal);
     const next = track(queue.acquire(codex, run(), signal));
     await flush();
     expect([task.value, doc.value, next.value]).toEqual([
@@ -278,11 +278,11 @@ describe("ModelQueue limit", () => {
     const wiki = track(queue.acquire(codex, call("wiki"), signal));
     await flush();
     expect(asked).not.toHaveBeenCalled();
-    const notes = track(queue.acquire(codex, call("meeting_notes"), signal));
+    const notes = track(queue.acquire(codex, call("approval"), signal));
     await flush();
     expect(asked).toHaveBeenLastCalledWith(
       codex,
-      modelCallPolicies.meeting_notes.priority,
+      modelCallPolicies.approval.priority,
       1,
     );
     task.release(done);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Signs the Mach-O files inside the archives a macOS distribution bundles.
 
-Apple inspects the archives inside the app (PostgreSQL, the voice tools) and
+Apple inspects the archives inside the app (PostgreSQL) and
 refuses to notarize it while one holds a Mach-O file without a Developer ID
 signature, the hardened runtime and a secure timestamp. Their builds leave
 the linker's ad-hoc signature, so a new pinned archive is signed once here,
@@ -66,7 +66,7 @@ def main():
     with open(args.distribution) as source:
         distribution = json.load(source)
     pending = []
-    for source in [*distribution["nativeSources"], *distribution.get("voiceTools", [])]:
+    for source in distribution["nativeSources"]:
         if "file" not in source:
             continue
         path = os.path.join(args.dir, os.path.basename(source["file"]))

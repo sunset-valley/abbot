@@ -42,9 +42,6 @@ type Options struct {
 }
 
 type Manager struct {
-	// liveSlot admits one Live browser call at a time; see lockLive.
-	liveSlot           chan struct{}
-	liveSessions       map[string]*liveBrowserSession
 	options            Options
 	env                []string
 	journal            *actionJournal
@@ -208,8 +205,6 @@ type operation struct {
 	browserUnknown *actionReceipt
 	// browserUnknownUser marks an unknown action sent to the owner's Chrome.
 	browserUnknownUser bool
-	// live marks a Live call's Operation, which waits less for the profile.
-	live bool
 	// linux is the native X11 driver; linuxUnknown is its unresolved input.
 	// elements numbers the Linux desktop's accessibility elements.
 	linux        *mcpClient

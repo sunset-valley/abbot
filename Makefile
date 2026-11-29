@@ -1,11 +1,11 @@
 .PHONY: contracts-generate contracts-verify computer-release-local source-archive source-dependencies
 .PHONY: check-teamhub-cli check-installer check-desktop
 .PHONY: check check-planned check-heavy-lane check-web check-web-static check-web-tests
-.PHONY: check-computer check-computer-go check-computer-release check-node-services check-voice-runtime
+.PHONY: check-computer check-computer-go check-computer-release check-node-services
 .PHONY: check-teamhub check-teamhub-tooling check-teamhub-integration
 .PHONY: check-teamhub-integration-process check-teamhub-integration-migrations
 .PHONY: check-contracts check-packages check-scripts check-scripts-fast check-scripts-heavy check-docs check-repository check-repository-gate
-.PHONY: check-web-build check-node-services-build check-build check-voice-runtime-build
+.PHONY: check-web-build check-node-services-build check-build
 .PHONY: check-release-cache-core check-release-cache
 .PHONY: check-container-web check-container-node-services check-container-other check-containers
 .PHONY: check-all
@@ -44,7 +44,7 @@ SCRIPT_FAST_PURE_TESTS = $(filter-out $(SCRIPT_FAST_SPAWN_TESTS),$(SCRIPT_FAST_P
 # timed tests fail when they share the CPU. BASE reaches the built-in Skill
 # immutability check inside check-teamhub.
 FAST_CHECKS := check-repository check-docs check-contracts check-packages \
-	check-voice-runtime check-teamhub-cli check-installer check-desktop \
+	check-teamhub-cli check-installer check-desktop \
 	check-teamhub check-teamhub-tooling check-scripts-fast
 HEAVY_CHECKS := check-web check-node-services check-computer
 CHECK_JOBS ?= 4
@@ -146,9 +146,6 @@ check-computer-go:
 check-computer-release:
 	pnpm vitest run --no-file-parallelism $(SCRIPT_COMPUTER_RELEASE_TEST)
 
-check-voice-runtime:
-	pnpm --filter @linger/voice-runtime check
-
 check-teamhub:
 	$(MAKE) -C apps/teamhub check-code sqlc-verify
 
@@ -211,9 +208,6 @@ check-web-build:
 
 check-node-services-build:
 	pnpm --filter @linger/node-services build
-
-check-voice-runtime-build:
-	pnpm --filter @linger/voice-runtime build
 
 check-build:
 	pnpm build

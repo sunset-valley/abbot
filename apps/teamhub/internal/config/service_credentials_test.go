@@ -73,7 +73,6 @@ func TestLoadDerivesServiceCredentialsFromSecretSeed(t *testing.T) {
 		cfg.TeamHubInternalToken != ServiceCredential(testSecretSeed, "teamhub-internal") ||
 		cfg.DocumentConnectionTokenKey != ServiceCredential(testSecretSeed, "document-connection-token") ||
 		cfg.AgentRunTokenSecret != ServiceCredential(testSecretSeed, "agent-run-token") ||
-		cfg.Voice.RuntimeToken != ServiceCredential(testSecretSeed, "voice-runtime") ||
 		cfg.SigningKey != ServiceCredential(testSecretSeed, "teamhub-signing") {
 		t.Fatal("service credentials were not derived from the secret seed")
 	}

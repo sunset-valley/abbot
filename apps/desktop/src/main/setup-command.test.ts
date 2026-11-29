@@ -170,14 +170,11 @@ describe("parseSetupCommand", () => {
     expect(
       parseSetupCommand({ op: "local.start", keys: { composio: "" } }),
     ).toEqual({ op: "local.start", keys: { composio: "" } });
-    // Voice keys are saved in the app, not on the setup page.
-    for (const provider of ["soniox", "xai"])
+    // The setup page takes only the keys it lists.
+    for (const provider of ["soniox", "xai", "livekit"])
       expect(() =>
         parseSetupCommand({ op: "local.start", keys: { [provider]: "x" } }),
       ).toThrow();
-    expect(() =>
-      parseSetupCommand({ op: "local.start", keys: { livekit: "x" } }),
-    ).toThrow();
     expect(() =>
       parseSetupCommand({ op: "local.start", keys: { composio: "a b" } }),
     ).toThrow();

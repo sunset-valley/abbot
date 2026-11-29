@@ -83,8 +83,7 @@ WHERE item.id=$3::text
   AND item.tenant_id=$4::text
   AND item.kind='task'
   AND item.archived_at IS NULL
-  AND (EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=$1::text)
-   OR EXISTS (SELECT 1 FROM voice_live_tasks voice WHERE voice.work_item_id=item.id AND voice.home_room_id=$1::text))
+  AND EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=$1::text)
 `
 
 type GetDelegatedTaskForCoordinatorParams struct {
@@ -223,8 +222,7 @@ JOIN task_execution_generations generation
 WHERE item.tenant_id=$2::text
   AND item.kind='task'
   AND item.archived_at IS NULL
-  AND (EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=$3::text)
-   OR EXISTS (SELECT 1 FROM voice_live_tasks voice WHERE voice.work_item_id=item.id AND voice.home_room_id=$3::text))
+  AND EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=$3::text)
 ORDER BY item.created_at DESC,item.id DESC
 LIMIT 50
 `
@@ -271,67 +269,12 @@ func (q *Queries) ListDelegatedTasksForCoordinator(ctx context.Context, arg List
 	return items, nil
 }
 
-const listRoomBackgroundTasks = `-- name: ListRoomBackgroundTasks :many
-SELECT item.id, item.title, item.description, item.created_at, item.task_execution_status
-FROM work_item_room_links origin
-JOIN work_items item ON item.id=origin.work_item_id AND item.tenant_id=origin.tenant_id
-WHERE origin.room_id=$1::text AND origin.tenant_id=$2::text
-  AND origin.link_type='origin' AND item.kind='task' AND item.archived_at IS NULL
-  AND item.task_execution_status IN ('running','waiting_for_approval')
-ORDER BY item.created_at, item.id
-LIMIT 50
-`
-
-type ListRoomBackgroundTasksParams struct {
-	RoomID   string `json:"room_id"`
-	TenantID string `json:"tenant_id"`
-}
-
-type ListRoomBackgroundTasksRow struct {
-	ID                  string             `json:"id"`
-	Title               string             `json:"title"`
-	Description         string             `json:"description"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	TaskExecutionStatus pgtype.Text        `json:"task_execution_status"`
-}
-
-// The background Tasks this Room's Meta delegated that are still running,
-// oldest first. Waiting for an approval counts as running.
-func (q *Queries) ListRoomBackgroundTasks(ctx context.Context, arg ListRoomBackgroundTasksParams) ([]ListRoomBackgroundTasksRow, error) {
-	rows, err := q.db.Query(ctx, listRoomBackgroundTasks, arg.RoomID, arg.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListRoomBackgroundTasksRow{}
-	for rows.Next() {
-		var i ListRoomBackgroundTasksRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Description,
-			&i.CreatedAt,
-			&i.TaskExecutionStatus,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRoomRunningTasks = `-- name: ListRoomRunningTasks :many
-SELECT item.id, item.title, item.description, item.created_at, item.quiet,
-       EXISTS (SELECT 1 FROM voice_live_tasks voice WHERE voice.work_item_id=item.id)::boolean AS live
+SELECT item.id, item.title, item.description, item.created_at, item.quiet
 FROM work_items item
 WHERE item.id IN (
     SELECT origin.work_item_id FROM work_item_room_links origin
     WHERE origin.room_id=$1::text AND origin.tenant_id=$2::text AND origin.link_type='origin'
-    UNION
-    SELECT live.work_item_id FROM voice_live_tasks live WHERE live.home_room_id=$1::text
   )
   AND item.tenant_id=$2::text AND item.kind='task' AND item.archived_at IS NULL
   AND item.task_execution_status IN ('running','waiting_for_approval')
@@ -350,13 +293,11 @@ type ListRoomRunningTasksRow struct {
 	Description string             `json:"description"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	Quiet       bool               `json:"quiet"`
-	Live        bool               `json:"live"`
 }
 
-// The Tasks running for this Room, oldest first: the background Tasks its Meta
-// delegated and the tasks Live started with it as their home Room; live
-// marks the latter, which have no Meta. quiet marks a Task started during a
-// proactive wake or a Routine that serves a Tracking Item.
+// The background Tasks this Room's Meta delegated that are running, oldest
+// first. quiet marks a Task started during a proactive wake or a Routine that
+// serves a Tracking Item.
 func (q *Queries) ListRoomRunningTasks(ctx context.Context, arg ListRoomRunningTasksParams) ([]ListRoomRunningTasksRow, error) {
 	rows, err := q.db.Query(ctx, listRoomRunningTasks, arg.RoomID, arg.TenantID)
 	if err != nil {
@@ -372,7 +313,6 @@ func (q *Queries) ListRoomRunningTasks(ctx context.Context, arg ListRoomRunningT
 			&i.Description,
 			&i.CreatedAt,
 			&i.Quiet,
-			&i.Live,
 		); err != nil {
 			return nil, err
 		}

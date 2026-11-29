@@ -7,7 +7,6 @@ enableGlobalVirtualStore: false
 autoInstallPeers: false
 allowBuilds:
   "@google/genai": false
-  "@livekit/local-inference": true
   "@scarf/scarf": false
   better-sqlite3: true
   esbuild: true
@@ -20,20 +19,11 @@ minimumReleaseAgeExclude:
   - "@ai-sdk/provider-utils@4.0.35"
   - "@tanstack/query-core@5.101.3"
   - "@tanstack/react-query@5.101.3"
-  - livekit-client@2.22.2
   - officeparser@8.2.0
 overrides:
   xlsx: "npm:@e965/xlsx@0.20.3"
 patchedDependencies:
   "@hocuspocus/server@4.3.0": patches/@hocuspocus__server@4.3.0.patch
-  # Voice uses no LiveKit turn detection; the local EOT runner would start a
-  # full inference process per worker. The worker also pings its LiveKit
-  # connection and reconnects once pongs stop: LiveKit keeps a worker it can
-  # no longer write to registered, so every job assigned to it would fail.
-  # Its process pool drops a warmed job process that died while idle (a host
-  # that slept past the ping timeout) and warms a replacement, instead of
-  # handing the next job to the dead process.
-  "@livekit/agents@1.7.1": patches/@livekit__agents@1.7.1.patch
   "deepagents@1.12.0": patches/deepagents@1.12.0.patch
   # Playwright MCP drops focus emulation on CDP connections, the user's Chrome
   # and the Agent Chrome; background tabs then stop rendering and drop input,

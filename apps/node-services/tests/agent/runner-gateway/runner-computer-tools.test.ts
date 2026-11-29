@@ -112,7 +112,7 @@ const target = {
   ownerActorId: "actor-1",
   agentId: "agent-1",
   toolSessionId: "voice-session-1",
-  server: "playground" as const,
+  server: "feishu_mail" as const,
   toolName: "list",
   arguments: { location: { room_id: "room-1" }, path: "" },
   signal: new AbortController().signal,
@@ -186,7 +186,7 @@ describe("Live native Computer tools", () => {
     const { gateway, connection, command, sent } = await connect();
     const pending = gateway.callComputerTool({
       ...target,
-      server: "browser",
+      server: "feishu_mail",
       toolName: "browser_click",
     });
     await command();

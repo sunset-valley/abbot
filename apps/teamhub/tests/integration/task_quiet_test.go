@@ -111,3 +111,20 @@ func TestTaskStartedByProactiveWakeIsQuiet(t *testing.T) {
 		t.Fatalf("quiet Task origin links=%d", got)
 	}
 }
+
+// roomBackgroundTaskTitles reads the Room's indicator of running Tasks.
+func roomBackgroundTaskTitles(t *testing.T, env *testEnv, client *http.Client, roomID string) []string {
+	t.Helper()
+	code, _, body := env.request(client, http.MethodGet, "/v0/rooms/"+roomID+"/background-tasks", nil, "")
+	var list struct {
+		Items []struct{ Title string } `json:"items"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &list) != nil {
+		t.Fatalf("background tasks=%d %s", code, body)
+	}
+	titles := []string{}
+	for _, item := range list.Items {
+		titles = append(titles, item.Title)
+	}
+	return titles
+}

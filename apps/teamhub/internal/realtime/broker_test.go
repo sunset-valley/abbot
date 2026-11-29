@@ -54,15 +54,15 @@ func TestBrokerDeliversTheSameOrderToRoomSubscribers(t *testing.T) {
 func TestBrokerPublishAllWakesEveryActiveTopic(t *testing.T) {
 	broker := NewBroker(2)
 	room := broker.Subscribe("room:room_1")
-	voice := broker.Subscribe("voice:voice_1")
+	agent := broker.Subscribe("agent-inbox:agent_1")
 	defer room.Close()
-	defer voice.Close()
+	defer agent.Close()
 
 	broker.PublishAll()
 
 	for topic, subscriber := range map[string]*Subscription{
-		"room:room_1":   room,
-		"voice:voice_1": voice,
+		"room:room_1":         room,
+		"agent-inbox:agent_1": agent,
 	} {
 		select {
 		case event := <-subscriber.Events():
@@ -228,10 +228,10 @@ func TestBrokerAgentWakeDistinctBurstRetainsBoundedReconcile(t *testing.T) {
 
 func TestSubscriptionDrainReturnsTheQueuedBurst(t *testing.T) {
 	broker := NewBroker(4)
-	subscription := broker.Subscribe("voice:voice_1")
+	subscription := broker.Subscribe("room:room_1")
 	defer subscription.Close()
 	for sequence := int64(1); sequence <= 3; sequence++ {
-		broker.Publish(Event{Topic: "voice:voice_1", Kind: "voice.changed", ResourceID: "voice_1", Sequence: sequence})
+		broker.Publish(Event{Topic: "room:room_1", Kind: "room.event", ResourceID: "event_1", Sequence: sequence})
 	}
 	burst := subscription.Drain(<-subscription.Events())
 	if len(burst) != 3 || burst[0].Sequence != 1 || burst[2].Sequence != 3 {

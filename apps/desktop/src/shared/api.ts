@@ -159,13 +159,6 @@ export interface LingerDesktopApi {
     // lack it, so the page frames sites instead.
     readonly view: PreviewViewApi;
   };
-  // The page floats its Voice Mode and Recording windows in a window of their
-  // own opened with `window.open("")`; present only when this app allows that,
-  // so an older app keeps them in the page. The window is moved by its title
-  // bar and has no way back into the page or to the main window.
-  readonly voiceWindow: {
-    readonly floats: true;
-  };
   // The page reports the language the person chose in Settings › Language,
   // and again on every change, so the app's menus, tray, notifications and
   // own windows follow it. No report means no choice yet.

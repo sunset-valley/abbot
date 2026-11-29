@@ -1,5 +1,4 @@
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
-import { createSocket } from "node:dgram";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,7 +6,6 @@ import { parseEnv } from "node:util";
 import { afterEach, expect, test } from "vitest";
 import { loadInstance } from "./instance.js";
 import { updateUserKeys } from "./user-environment.js";
-import { readLiveKitSettings } from "./native-livekit.js";
 import { saveSourceBinding } from "./source-checkout.js";
 import { freePort } from "./ports.js";
 import {
@@ -24,24 +22,15 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 // Another program takes `port`, on ::1 alone when the computer has it.
-async function occupy(port: number, protocol: "tcp" | "udp" = "tcp") {
+async function occupy(port: number) {
   for (const host of ["::1", "127.0.0.1"])
     try {
-      if (protocol === "udp") {
-        const socket = createSocket(host === "::1" ? "udp6" : "udp4");
-        await new Promise<void>((resolve, reject) => {
-          socket.once("error", reject);
-          socket.bind(port, host, resolve);
-        });
-        listeners.push(() => new Promise((done) => socket.close(() => done())));
-      } else {
-        const server = net.createServer((socket) => socket.end());
-        await new Promise<void>((resolve, reject) => {
-          server.once("error", reject);
-          server.listen({ port, host }, resolve);
-        });
-        listeners.push(() => new Promise((done) => server.close(() => done())));
-      }
+      const server = net.createServer((socket) => socket.end());
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen({ port, host }, resolve);
+      });
+      listeners.push(() => new Promise((done) => server.close(() => done())));
       return;
     } catch {
       // No ::1 here; take IPv4 loopback instead.
@@ -87,22 +76,10 @@ test("native checkout identities are stable", async () => {
   });
   expect(second.instance).toEqual(first.instance);
 
-  // LiveKit is stopped in this fixture. Its unbound port can be taken between
-  // preparations without changing the instance's identity or credentials.
-  const liveKit = (await readLiveKitSettings(second.instance.root))!;
-  const expected: Record<string, string> = {
-    ...previous,
-    LIVEKIT_URL: `ws://127.0.0.1:${liveKit.httpPort}`,
-    LIVEKIT_API_URL: `http://127.0.0.1:${liveKit.httpPort}`,
-  };
-  if (expected.LIVEKIT_URL !== previous.LIVEKIT_URL)
-    expect(second.warnings).toContain(
-      `Port ${new URL(previous.LIVEKIT_URL!).port} is in use by another program; Linger's livekit uses port ${liveKit.httpPort} instead.\n`,
-    );
   const current = parseEnv(await readFile(nativeFile, "utf8"));
-  const keys = new Set([...Object.keys(expected), ...Object.keys(current)]);
+  const keys = new Set([...Object.keys(previous), ...Object.keys(current)]);
   // Only name changed fields on failure; native.env also contains secrets.
-  expect([...keys].filter((key) => current[key] !== expected[key])).toEqual([]);
+  expect([...keys].filter((key) => current[key] !== previous[key])).toEqual([]);
 });
 
 test.each(["O'Neil", "O'Neil`files"])(
@@ -240,9 +217,9 @@ test("native env files omit launcher-only keys while child env retains its file"
   });
 });
 
-test("keys saved from the setup page and LiveKit reach the Native services", async () => {
+test("keys saved from the setup page reach the Native services", async () => {
   const f = await fixture();
-  const keys = { SONIOX_API_KEY: "soniox-1", XAI_API_KEY: "xai-1" };
+  const keys = { COMPOSIO_API_KEY: "composio-1" };
   const root = (name: string) => path.join(f.home, "instances", name);
   await updateUserKeys(root("native-keys"), keys);
   const native = await prepareNativeConfiguration(f.repo, {
@@ -250,32 +227,15 @@ test("keys saved from the setup page and LiveKit reach the Native services", asy
     name: "native-keys",
   });
   expect(native.env).toMatchObject(keys);
-  // Native runs its own LiveKit on loopback with keys made for the instance.
-  const liveKit = await readLiveKitSettings(native.instance.root);
-  expect(liveKit).toBeDefined();
-  expect(native.env).toMatchObject({
-    LIVEKIT_URL: `ws://127.0.0.1:${liveKit!.httpPort}`,
-    LIVEKIT_API_URL: `http://127.0.0.1:${liveKit!.httpPort}`,
-    LIVEKIT_API_KEY: liveKit!.apiKey,
-    LIVEKIT_API_SECRET: liveKit!.apiSecret,
-  });
-  expect(liveKit!.apiSecret.length).toBeGreaterThanOrEqual(32);
-  const ports = Object.values(native.instance.source!.ports);
-  expect(ports).not.toContain(liveKit!.httpPort);
-  // The ports and keys stay across starts.
-  const repeated = await prepareNativeConfiguration(f.repo, {
-    home: f.home,
-    name: "native-keys",
-  });
-  expect(await readLiveKitSettings(repeated.instance.root)).toEqual(liveKit);
+  // Native starts no LiveKit.
+  expect(native.env).not.toHaveProperty("LIVEKIT_URL");
   // A cleared key is gone from the next start's environment.
-  await updateUserKeys(root("native-keys"), { SONIOX_API_KEY: "" });
+  await updateUserKeys(root("native-keys"), { COMPOSIO_API_KEY: "" });
   const again = await prepareNativeConfiguration(f.repo, {
     home: f.home,
     name: "native-keys",
   });
-  expect(again.env).not.toHaveProperty("SONIOX_API_KEY");
-  expect(again.env.XAI_API_KEY).toBe("xai-1");
+  expect(again.env).not.toHaveProperty("COMPOSIO_API_KEY");
 });
 test("an owned native instance follows a new checkout and keeps its data", async () => {
   const f = await fixture();
@@ -323,12 +283,9 @@ test("a resumed instance moves off ports another program took", async () => {
     port: await freePort(new Set()),
   });
   const before = first.instance.source!.ports;
-  const livekit = (await readLiveKitSettings(first.instance.root))!;
   await occupy(before.web);
   await occupy(before.teamhub);
   await occupy(before.postgres);
-  await occupy(livekit.httpPort);
-  await occupy(livekit.rtcPort, "udp");
 
   const second = await prepareNativeConfiguration(f.repo, options);
   const after = second.instance.source!.ports;
@@ -345,15 +302,10 @@ test("a resumed instance moves off ports another program took", async () => {
   expect(second.env.TEAMHUB_DATABASE_URL).toContain(
     `:${after.postgres}/simplexai`,
   );
-  const moved = (await readLiveKitSettings(first.instance.root))!;
-  expect(moved.httpPort).not.toBe(livekit.httpPort);
-  expect(moved.rtcPort).not.toBe(livekit.rtcPort);
-  expect(moved.apiSecret).toBe(livekit.apiSecret);
-  expect(second.env.LIVEKIT_URL).toBe(`ws://127.0.0.1:${moved.httpPort}`);
   expect(second.warnings.join("")).toContain(
     `Port ${before.teamhub} is in use by another program; Linger's teamhub uses port ${after.teamhub} instead.`,
   );
-  expect(second.warnings).toHaveLength(5);
+  expect(second.warnings).toHaveLength(3);
 
   // Once the owner account exists, a Computer this installer enrolled keeps
   // the origin: the web port stays and its service reports the program.

@@ -13,7 +13,6 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/collaboration"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/idempotency"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/roomcreation"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicelive"
 	httpapi "github.com/simplexai-labs/linger/contracts-go/teamhubpublic"
 )
 
@@ -109,10 +108,6 @@ func (a *App) createRoom(c *gin.Context) {
 		a.writeError(c, http.StatusConflict, "ROOM_NAME_TAKEN", "a Room with this name already exists")
 		return
 	}
-	if errors.Is(err, voicelive.ErrInvalidTurn) || errors.Is(err, voicelive.ErrTurnConflict) {
-		a.writeError(c, http.StatusConflict, "VOICE_TURN_UNAVAILABLE", "The Live turn is no longer available.")
-		return
-	}
 	if errors.Is(err, roomcreation.ErrNotFound) {
 		a.writeError(c, http.StatusNotFound, "NOT_FOUND", "the Room creator is not an active Tenant member")
 		return
@@ -170,8 +165,6 @@ func (a *App) forwardRoomMessage(c *gin.Context) {
 		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "Forward target is invalid")
 	case errors.Is(err, collaboration.ErrForwardNotAllowed):
 		a.writeError(c, http.StatusNotFound, "FORWARD_NOT_ALLOWED", "Message could not be forwarded")
-	case errors.Is(err, voicelive.ErrInvalidTurn), errors.Is(err, voicelive.ErrTurnConflict):
-		a.writeError(c, http.StatusConflict, "VOICE_TURN_UNAVAILABLE", "The Live turn is no longer available.")
 	case errors.Is(err, idempotency.ErrConflict):
 		a.writeError(c, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "idempotency key was used with different input")
 	case err != nil:
@@ -206,10 +199,6 @@ func (a *App) createMessage(c *gin.Context) {
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		a.writeError(c, http.StatusNotFound, "ROOM_NOT_FOUND", "room was not found")
-		return
-	}
-	if errors.Is(err, voicelive.ErrInvalidTurn) || errors.Is(err, voicelive.ErrTurnConflict) {
-		a.writeError(c, http.StatusConflict, "VOICE_TURN_UNAVAILABLE", "The Live turn is no longer available.")
 		return
 	}
 	if errors.Is(err, idempotency.ErrConflict) {

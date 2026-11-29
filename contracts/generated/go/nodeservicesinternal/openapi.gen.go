@@ -742,19 +742,13 @@ func (e InternalErrorCode) Valid() bool {
 
 // Defines values for LocalComputerToolCallServer.
 const (
-	Browser    LocalComputerToolCallServer = "browser"
 	FeishuMail LocalComputerToolCallServer = "feishu_mail"
-	Playground LocalComputerToolCallServer = "playground"
 )
 
 // Valid indicates whether the value is a known member of the LocalComputerToolCallServer enum.
 func (e LocalComputerToolCallServer) Valid() bool {
 	switch e {
-	case Browser:
-		return true
 	case FeishuMail:
-		return true
-	case Playground:
 		return true
 	default:
 		return false
@@ -919,14 +913,12 @@ func (e ModelCallEffort) Valid() bool {
 
 // Defines values for ModelCallKind.
 const (
-	ModelCallKindAgentMemory  ModelCallKind = "agent_memory"
-	ModelCallKindApproval     ModelCallKind = "approval"
-	ModelCallKindInsight      ModelCallKind = "insight"
-	ModelCallKindMeetingNotes ModelCallKind = "meeting_notes"
-	ModelCallKindMemory       ModelCallKind = "memory"
-	ModelCallKindProfile      ModelCallKind = "profile"
-	ModelCallKindVoiceAsk     ModelCallKind = "voice_ask"
-	ModelCallKindWiki         ModelCallKind = "wiki"
+	ModelCallKindAgentMemory ModelCallKind = "agent_memory"
+	ModelCallKindApproval    ModelCallKind = "approval"
+	ModelCallKindInsight     ModelCallKind = "insight"
+	ModelCallKindMemory      ModelCallKind = "memory"
+	ModelCallKindProfile     ModelCallKind = "profile"
+	ModelCallKindWiki        ModelCallKind = "wiki"
 )
 
 // Valid indicates whether the value is a known member of the ModelCallKind enum.
@@ -938,13 +930,9 @@ func (e ModelCallKind) Valid() bool {
 		return true
 	case ModelCallKindInsight:
 		return true
-	case ModelCallKindMeetingNotes:
-		return true
 	case ModelCallKindMemory:
 		return true
 	case ModelCallKindProfile:
-		return true
-	case ModelCallKindVoiceAsk:
 		return true
 	case ModelCallKindWiki:
 		return true
@@ -2070,7 +2058,7 @@ type MemoryRebuildStatusPhase string
 // ModelCallEffort Reasoning effort for the Runtime's default model; omitted, low.
 type ModelCallEffort string
 
-// ModelCallKind An approval borrows its Run's place on the same endpoint or queues first. Recording questions and notes go before chat, can use the reserved place and swap out a running Run of lower priority. All three calls stop waiting when their caller leaves and never answer pending.
+// ModelCallKind An approval borrows its Run's place on the same endpoint or queues first, stops waiting when its caller leaves and never answers pending.
 type ModelCallKind string
 
 // ModelCallRequest defines model for ModelCallRequest.
@@ -2087,7 +2075,7 @@ type ModelCallRequest struct {
 	// Key Names the work, for example profile:<generation_id>. A request with the same key and the same content joins the running execution or receives its cached result; the same key with other content is a new request.
 	Key string `json:"key"`
 
-	// Kind An approval borrows its Run's place on the same endpoint or queues first. Recording questions and notes go before chat, can use the reserved place and swap out a running Run of lower priority. All three calls stop waiting when their caller leaves and never answer pending.
+	// Kind An approval borrows its Run's place on the same endpoint or queues first, stops waiting when its caller leaves and never answers pending.
 	Kind ModelCallKind `json:"kind"`
 
 	// Output Asks for one JSON object; omitted, the answer is text.
@@ -2538,12 +2526,6 @@ type UpdateDocumentBlockSemanticOperation struct {
 
 	// StableBlockId Opaque, case-sensitive TeamHub identifier.
 	StableBlockId DocumentInternalId `json:"stable_block_id"`
-}
-
-// VoiceWorkersReconcileResult defines model for VoiceWorkersReconcileResult.
-type VoiceWorkersReconcileResult struct {
-	// Ready Every worker the effective keys require is ready to take a job.
-	Ready bool `json:"ready"`
 }
 
 // WikiRefreshBasePage defines model for WikiRefreshBasePage.
@@ -3868,9 +3850,6 @@ type ClientInterface interface {
 	ScanLocalComputerSkillsWithBody(ctx context.Context, tenantId TenantId, ownerActorId OwnerActorId, computerId ComputerId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	ScanLocalComputerSkills(ctx context.Context, tenantId TenantId, ownerActorId OwnerActorId, computerId ComputerId, body ScanLocalComputerSkillsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ReconcileVoiceWorkers request
-	ReconcileVoiceWorkers(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 func (c *Client) GetLlmWikiHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4595,18 +4574,6 @@ func (c *Client) ScanLocalComputerSkillsWithBody(ctx context.Context, tenantId T
 
 func (c *Client) ScanLocalComputerSkills(ctx context.Context, tenantId TenantId, ownerActorId OwnerActorId, computerId ComputerId, body ScanLocalComputerSkillsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewScanLocalComputerSkillsRequest(c.Server, tenantId, ownerActorId, computerId, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ReconcileVoiceWorkers(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReconcileVoiceWorkersRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -6373,33 +6340,6 @@ func NewScanLocalComputerSkillsRequestWithBody(server string, tenantId TenantId,
 	return req, nil
 }
 
-// NewReconcileVoiceWorkersRequest generates requests for ReconcileVoiceWorkers
-func NewReconcileVoiceWorkersRequest(server string) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/v1/voice/workers:reconcile")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -6601,9 +6541,6 @@ type ClientWithResponsesInterface interface {
 	ScanLocalComputerSkillsWithBodyWithResponse(ctx context.Context, tenantId TenantId, ownerActorId OwnerActorId, computerId ComputerId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ScanLocalComputerSkillsResponse, error)
 
 	ScanLocalComputerSkillsWithResponse(ctx context.Context, tenantId TenantId, ownerActorId OwnerActorId, computerId ComputerId, body ScanLocalComputerSkillsJSONRequestBody, reqEditors ...RequestEditorFn) (*ScanLocalComputerSkillsResponse, error)
-
-	// ReconcileVoiceWorkersWithResponse request
-	ReconcileVoiceWorkersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ReconcileVoiceWorkersResponse, error)
 }
 
 type GetLlmWikiHealthResponse struct {
@@ -7854,37 +7791,6 @@ func (r ScanLocalComputerSkillsResponse) ContentType() string {
 	return ""
 }
 
-type ReconcileVoiceWorkersResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *VoiceWorkersReconcileResult
-	JSON401      *Unauthenticated
-}
-
-// Status returns HTTPResponse.Status
-func (r ReconcileVoiceWorkersResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ReconcileVoiceWorkersResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ReconcileVoiceWorkersResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 // GetLlmWikiHealthWithResponse request returning *GetLlmWikiHealthResponse
 func (c *ClientWithResponses) GetLlmWikiHealthWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetLlmWikiHealthResponse, error) {
 	rsp, err := c.GetLlmWikiHealth(ctx, reqEditors...)
@@ -8408,15 +8314,6 @@ func (c *ClientWithResponses) ScanLocalComputerSkillsWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseScanLocalComputerSkillsResponse(rsp)
-}
-
-// ReconcileVoiceWorkersWithResponse request returning *ReconcileVoiceWorkersResponse
-func (c *ClientWithResponses) ReconcileVoiceWorkersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ReconcileVoiceWorkersResponse, error) {
-	rsp, err := c.ReconcileVoiceWorkers(ctx, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReconcileVoiceWorkersResponse(rsp)
 }
 
 // ParseGetLlmWikiHealthResponse parses an HTTP response from a GetLlmWikiHealthWithResponse call
@@ -10302,39 +10199,6 @@ func ParseScanLocalComputerSkillsResponse(rsp *http.Response) (*ScanLocalCompute
 			return nil, err
 		}
 		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseReconcileVoiceWorkersResponse parses an HTTP response from a ReconcileVoiceWorkersWithResponse call
-func ParseReconcileVoiceWorkersResponse(rsp *http.Response) (*ReconcileVoiceWorkersResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ReconcileVoiceWorkersResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest VoiceWorkersReconcileResult
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthenticated
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
 
 	}
 

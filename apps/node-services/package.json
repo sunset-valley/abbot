@@ -1,7 +1,7 @@
 {
   "name": "@linger/node-services",
   "version": "0.0.0",
-  "description": "Node Services: Agent, Memory, LLM Wiki, Document Runtime and isolated Voice workers.",
+  "description": "Node Services: Agent, Memory, LLM Wiki, and Document Runtime.",
   "private": true,
   "type": "module",
   "engines": {
@@ -36,7 +36,6 @@
     "@linger/document-model": "workspace:*",
     "@linger/knowledge-format": "workspace:*",
     "@linger/service-kit": "workspace:*",
-    "@linger/voice-runtime": "workspace:*",
     "@linger/wire-contracts": "workspace:*",
     "ajv": "8.17.1",
     "hono": "^4.12.31",

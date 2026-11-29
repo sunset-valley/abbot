@@ -3133,7 +3133,7 @@ describe("LocalServerModule", () => {
     warn.mockRestore();
     await f.host.stop("quit");
 
-    // Removing the Composio key keeps the voice keys a person put in
+    // Removing the Composio key keeps the other settings a person put in
     // user.env by hand; without changes the finished
     // installation is followed as before.
     const again = fixture(
@@ -3146,7 +3146,7 @@ describe("LocalServerModule", () => {
         });
         writeFileSync(
           path.join(home, "instances", LOCAL_INSTANCE, "user.env"),
-          "COMPOSIO_API_KEY=composio-1\nSONIOX_API_KEY=soniox-1\n",
+          "COMPOSIO_API_KEY=composio-1\nTZ=Europe/Paris\n",
         );
       },
       installerApi([finishedJob]),
@@ -3162,7 +3162,7 @@ describe("LocalServerModule", () => {
         path.join(again.home, "instances", LOCAL_INSTANCE, "user.env"),
         "utf8",
       ),
-    ).toBe("SONIOX_API_KEY=soniox-1\n");
+    ).toBe("TZ=Europe/Paris\n");
     await again.host.stop("quit");
     // Its services still answer.
     const plain = fixture(
@@ -4117,7 +4117,7 @@ describe("LocalServerModule after a restart", () => {
       mkdirSync(source, { recursive: true });
       writeFileSync(
         path.join(source, ".env"),
-        "SONIOX_API_KEY=soniox\nTEAMHUB_SECRET_ENCRYPTION_KEY=other\n",
+        "COMPOSIO_API_KEY=composio\nTEAMHUB_SECRET_ENCRYPTION_KEY=other\n",
       );
       writeFileSync(
         path.join(home, "desktop", "local-server.json"),
@@ -4140,7 +4140,7 @@ describe("LocalServerModule after a restart", () => {
         path.join(f.home, "instances", LOCAL_INSTANCE, "user.env"),
         "utf8",
       );
-      expect(user).toContain("SONIOX_API_KEY='soniox'");
+      expect(user).toContain("COMPOSIO_API_KEY='composio'");
       expect(user).not.toContain("TEAMHUB_SECRET_ENCRYPTION_KEY");
     } finally {
       await f.host.stop("quit");
@@ -4150,13 +4150,16 @@ describe("LocalServerModule after a restart", () => {
   it("leaves a developer checkout's .env alone", async () => {
     const f = fixture(withCheckout, enrolled, (home) => {
       checkout(home);
-      writeFileSync(path.join(home, "src", ".env"), "XAI_API_KEY=xai\n");
+      writeFileSync(
+        path.join(home, "src", ".env"),
+        "COMPOSIO_API_KEY=composio\n",
+      );
       mkdirSync(path.join(home, "desktop", "source", "src"), {
         recursive: true,
       });
       writeFileSync(
         path.join(home, "desktop", "source", "src", ".env"),
-        "XAI_API_KEY=xai\n",
+        "COMPOSIO_API_KEY=composio\n",
       );
       writeFileSync(
         path.join(home, "desktop", "local-server.json"),

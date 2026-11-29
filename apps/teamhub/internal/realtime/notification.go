@@ -18,6 +18,11 @@ const (
 	maxNotificationFieldBytes   = 512
 )
 
+// ErrRetiredTopic reports a notification on a topic no TeamHub code
+// subscribes to. Triggers the schema still holds can emit one, so the
+// Listener drops it without a warning.
+var ErrRetiredTopic = errors.New("realtime notification topic is retired")
+
 type Notification struct {
 	Topic      string `json:"topic"`
 	Kind       string `json:"kind"`
@@ -56,23 +61,8 @@ func DecodeNotification(payload []byte) (Notification, error) {
 		if notification.Kind != "room.event" {
 			return Notification{}, errors.New("realtime room notification kind is invalid")
 		}
-	case "voicetasks":
-		if notification.Kind != "voice.tasks.changed" || notification.Sequence != 0 || notification.Revision != 0 {
-			return Notification{}, errors.New("realtime Live task notification is invalid")
-		}
-		return notification, nil
-	case "voice":
-		// voice.changed is a cursorless wake: the trigger commits no cursor and
-		// the voice event stream rereads PostgreSQL from its own cursor.
-		if notification.Kind == "voice.changed" {
-			if notification.Sequence != 0 || notification.Revision != 0 {
-				return Notification{}, errors.New("realtime voice change notification is invalid")
-			}
-			return notification, nil
-		}
-		if notification.Kind != "voice.partial" {
-			return Notification{}, errors.New("realtime voice notification kind is invalid")
-		}
+	case "voice", "voicetasks":
+		return Notification{}, ErrRetiredTopic
 	case "tenant":
 		// An invalidation hint is not persisted and carries no replay cursor;
 		// Sequence is the Room's room_seq for a Room hint and zero otherwise.
@@ -114,11 +104,7 @@ func DecodeNotification(payload []byte) (Notification, error) {
 		}
 		return notification, nil
 	}
-	if notification.Kind == "voice.partial" {
-		if notification.Sequence != 0 || notification.Revision < 1 {
-			return Notification{}, errors.New("realtime revision notification is invalid")
-		}
-	} else if notification.Sequence < 1 || notification.Revision != 0 {
+	if notification.Sequence < 1 || notification.Revision != 0 {
 		return Notification{}, errors.New("realtime event notification cursor is invalid")
 	}
 	return notification, nil

@@ -29,7 +29,6 @@ var (
 
 // MessageContent is a validated Human Message request.
 type MessageContent struct {
-	voiceLiveTurn             *httpapi.VoiceLiveTurnMarker
 	rawMessage                string
 	segments                  []httpapi.MessageSegment
 	encoded                   []byte
@@ -139,7 +138,6 @@ func NormalizeMessageCreateRequest(request httpapi.MessageCreateRequest) (Messag
 		}
 		seenVersions[id] = struct{}{}
 	}
-	content.voiceLiveTurn = request.VoiceLiveTurn
 	return content, nil
 }
 

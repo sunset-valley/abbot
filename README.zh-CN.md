@@ -80,7 +80,7 @@ Compose 容器只运行服务端，Agent 通过云端运行时运行在你连接
 
 ```bash
 pnpm install
-pnpm dev            # 启动 web、TeamHub、node-services、LiveKit
+pnpm dev            # 启动 web、TeamHub、node-services
 pnpm --filter @abbot/web check   # 前端 typecheck + lint + test
 ```
 
@@ -118,8 +118,8 @@ Linger 本身也建立在这些开源项目之上，Abbot 一并受益：
 [PolyStrata](https://github.com/simplexai-labs/PolyStrata)、
 [BlockNote](https://github.com/TypeCellOS/BlockNote)、[Yjs](https://github.com/yjs/yjs)、
 [Hocuspocus](https://github.com/ueberdosis/hocuspocus)、
-[Hindsight](https://github.com/vectorize-io/hindsight)、[Cua](https://github.com/trycua/cua)、
-[LiveKit](https://github.com/livekit/livekit)、[River](https://github.com/riverqueue/river)。
+[Hindsight](https://github.com/vectorize-io/hindsight)、[Cua](https://github.com/trycua/cua)
+和 [River](https://github.com/riverqueue/river)。
 完整的第三方组件和许可见 [NOTICE](NOTICE)。
 
 ## 许可证

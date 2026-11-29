@@ -451,7 +451,7 @@ func run(args []string) (resultErr error) {
 		BrowserConnections: browserConnections, Owners: owners,
 		ComputerPermissions: localtools.NewComputerPermissions(permissionOptions),
 		CLICredentials:      cliCredentials,
-		TeamHubCLIBin:       teamhubBin,
+
 		ModelSource:         modelSource,
 		ModelInvoker: provider.ModelInvoker{
 			TempBase:         operationTempBase,

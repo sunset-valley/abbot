@@ -314,7 +314,6 @@ describe("active product development commands", () => {
       "@linger/document-model": "workspace:*",
       "@linger/knowledge-format": "workspace:*",
       "@linger/service-kit": "workspace:*",
-      "@linger/voice-runtime": "workspace:*",
       "@linger/wire-contracts": "workspace:*",
       ajv: "8.17.1",
       hono: "^4.12.31",
@@ -485,7 +484,6 @@ describe("active product development commands", () => {
     const nodeServicesPackageJson = JSON.parse(
       await readRepositoryFile("apps/node-services/package.json"),
     ) as { scripts: Record<string, string> };
-    const rootCompose = await readRepositoryFile("docker-compose.yml");
     const teamhubMakefile = await readRepositoryFile("apps/teamhub/Makefile");
     const preCommit = await readRepositoryFile(".husky/pre-commit");
     const scripts = packageJson.scripts;
@@ -496,10 +494,7 @@ describe("active product development commands", () => {
     expect(scripts.dev).toContain("dev:teamhub:watch");
     expect(scripts.dev).not.toContain("dev:agent");
     expect(scripts.dev).not.toContain("document-runtime");
-    expect(scripts.dev).toContain("--names web,teamhub,node-services,livekit");
-    expect(scripts["dev:livekit"]).toBe(
-      "node scripts/with-local-env.mjs -- node --import tsx scripts/dev-livekit.ts",
-    );
+    expect(scripts.dev).toContain("--names web,teamhub,node-services ");
     expect(scripts["dev:agent"]).toBeUndefined();
     expect(scripts["dev:node-services"]).toBe(
       "node scripts/with-local-env.mjs -- pnpm --filter @linger/node-services start",
@@ -527,17 +522,11 @@ describe("active product development commands", () => {
     expect(scripts["local:config:prepare"]).toBeUndefined();
     expect(scripts["local:config:sync"]).toBeUndefined();
     expect(scripts["dev:teamhub"]).toContain("make -C apps/teamhub dev");
-    // pnpm dev runs no containers: the developer runs PostgreSQL, and
-    // LiveKit when they want it. Compose is the other way to start.
-    expect(
-      Object.keys(scripts).filter((name) => name.startsWith("dev:voice")),
-    ).toEqual([]);
+    // pnpm dev runs no containers: the developer runs PostgreSQL. Compose is
+    // the other way to start.
     expect(scripts["dev:infra:up"]).toBeUndefined();
     expect(teamhubMakefile).not.toMatch(/^dev-migrate:.*db-up/m);
     expect(teamhubMakefile).not.toContain("docker compose");
-    expect(rootCompose).toContain("livekit:");
-    expect(rootCompose).toContain("LIVEKIT_URL: ws://livekit:7880");
-    expect(rootCompose).toContain("LIVEKIT_API_URL: http://livekit:7880");
     expect(scripts["stack:up"]).toContain("docker compose up");
     expect(scripts["stack:up"]).not.toContain("local:config");
     expect(scripts["dev:check"]).toContain("localhost:3000/healthz");
@@ -639,7 +628,7 @@ ${scripts[name].replace(/^node scripts\/with-local-env\.mjs -- sh -c '(.*)'$/s, 
       Object.keys(template)
         .filter((name) => template[name] === "")
         .sort(),
-    ).toEqual(["COMPOSIO_API_KEY", "SONIOX_API_KEY", "XAI_API_KEY"]);
+    ).toEqual(["COMPOSIO_API_KEY"]);
     // Fixed local settings live in the defaults file the launcher loads first.
     expect(Object.keys(defaults).sort()).toEqual([
       "AGENT_HOME",
@@ -696,11 +685,6 @@ ${scripts[name].replace(/^node scripts\/with-local-env\.mjs -- sh -c '(.*)'$/s, 
       "MEMORY_SERVICE_TOKEN",
     ])
       expect(environment[name], name).toBeUndefined();
-    // Voice waits only for SONIOX_API_KEY or XAI_API_KEY; LiveKit points at
-    // the local server.
-    expect(environment.SONIOX_API_KEY).toBe("");
-    expect(environment.XAI_API_KEY).toBe("");
-    expect(environment.LIVEKIT_URL).toBe("ws://127.0.0.1:17880");
   });
 
   it("ships every Node role as one compose process with the Document port kept apart", async () => {

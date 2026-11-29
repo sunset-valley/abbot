@@ -37,15 +37,8 @@ func (q *Queries) CreateRoomHandoff(ctx context.Context, arg CreateRoomHandoffPa
 }
 
 const createRoomHandoffReport = `-- name: CreateRoomHandoffReport :exec
-INSERT INTO room_handoff_reports(message_id,handoff_id,voice_session_id)
-SELECT $1::text,handoff.id,(
- SELECT voice.id FROM voice_sessions voice
- WHERE voice.room_id=handoff.origin_room_id AND voice.created_by_actor_id=handoff.human_actor_id
-   AND voice.live_agent_actor_id=handoff.agent_actor_id AND voice.tenant_id=handoff.tenant_id
-   AND voice.purpose='chat_live' AND voice.status IN ('provisioning','connected','reconnecting')
-   AND voice.live_lease_until>clock_timestamp()
- ORDER BY voice.created_at DESC,voice.id LIMIT 1
-)
+INSERT INTO room_handoff_reports(message_id,handoff_id)
+SELECT $1::text,handoff.id
 FROM room_handoffs handoff WHERE handoff.id=$2::text
 `
 
@@ -216,85 +209,6 @@ func (q *Queries) ListAgentMessageRoomHandoffs(ctx context.Context, arg ListAgen
 		return nil, err
 	}
 	return items, nil
-}
-
-const listVoiceLiveRoomReports = `-- name: ListVoiceLiveRoomReports :many
-SELECT report.message_id,handoff.id AS handoff_id,handoff.room_id,room.name AS room_name,
-  handoff.state,message.body
-FROM room_handoff_reports report
-JOIN room_handoffs handoff ON handoff.id=report.handoff_id
-JOIN messages message ON message.id=report.message_id
-JOIN rooms room ON room.id=handoff.room_id AND room.deletion_started_at IS NULL AND room.deleted_at IS NULL
-JOIN voice_sessions voice ON voice.id=$1::text AND report.voice_session_id=voice.id
-  AND voice.room_id=handoff.origin_room_id AND voice.created_by_actor_id=handoff.human_actor_id
-  AND voice.live_agent_actor_id=handoff.agent_actor_id AND voice.tenant_id=handoff.tenant_id
-JOIN active_room_members human ON human.room_id=room.id AND human.actor_id=handoff.human_actor_id
-JOIN active_room_members agent ON agent.room_id=room.id AND agent.actor_id=handoff.agent_actor_id
-WHERE report.told_at IS NULL
-AND NOT EXISTS (
- SELECT 1 FROM room_member_states state WHERE state.room_id=room.id AND state.left_at IS NOT NULL
- AND (state.actor_id=human.actor_id AND state.participation_epoch_id=human.membership_epoch_id
-   OR state.actor_id=agent.actor_id AND state.participation_epoch_id=agent.membership_epoch_id)
-)
-ORDER BY message.created_at,message.id LIMIT 50
-`
-
-type ListVoiceLiveRoomReportsRow struct {
-	MessageID string `json:"message_id"`
-	HandoffID string `json:"handoff_id"`
-	RoomID    string `json:"room_id"`
-	RoomName  string `json:"room_name"`
-	State     string `json:"state"`
-	Body      string `json:"body"`
-}
-
-// Private reports remain in the direct chat after the call ends. Only new,
-// untold reports for this Human's AnotherMe are spoken during this call.
-func (q *Queries) ListVoiceLiveRoomReports(ctx context.Context, voiceSessionID string) ([]ListVoiceLiveRoomReportsRow, error) {
-	rows, err := q.db.Query(ctx, listVoiceLiveRoomReports, voiceSessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListVoiceLiveRoomReportsRow{}
-	for rows.Next() {
-		var i ListVoiceLiveRoomReportsRow
-		if err := rows.Scan(
-			&i.MessageID,
-			&i.HandoffID,
-			&i.RoomID,
-			&i.RoomName,
-			&i.State,
-			&i.Body,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const markVoiceLiveRoomReportsTold = `-- name: MarkVoiceLiveRoomReportsTold :exec
-UPDATE room_handoff_reports report SET told_at=clock_timestamp()
-FROM room_handoffs handoff,voice_sessions voice
-WHERE report.handoff_id=handoff.id
-  AND report.message_id=ANY($1::text[]) AND report.told_at IS NULL
-  AND voice.id=$2::text AND voice.room_id=handoff.origin_room_id
-  AND voice.created_by_actor_id=handoff.human_actor_id AND voice.live_agent_actor_id=handoff.agent_actor_id
-  AND voice.tenant_id=handoff.tenant_id AND report.voice_session_id=voice.id
-`
-
-type MarkVoiceLiveRoomReportsToldParams struct {
-	MessageIds     []string `json:"message_ids"`
-	VoiceSessionID string   `json:"voice_session_id"`
-}
-
-func (q *Queries) MarkVoiceLiveRoomReportsTold(ctx context.Context, arg MarkVoiceLiveRoomReportsToldParams) error {
-	_, err := q.db.Exec(ctx, markVoiceLiveRoomReportsTold, arg.MessageIds, arg.VoiceSessionID)
-	return err
 }
 
 const setRoomHandoffState = `-- name: SetRoomHandoffState :exec

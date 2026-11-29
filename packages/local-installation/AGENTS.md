@@ -34,44 +34,33 @@ credentials. A failed owner command, other login errors, or an unprovisioned
 account whose login fails must not be treated as a changed password.
 
 Each instance directory holds `user.env` (0600), the only file a person edits:
-`COMPOSIO_API_KEY`, `SONIOX_API_KEY`, `XAI_API_KEY` and `TZ`
-(`user-environment.ts`). Every mode merges it into the generated
-`compose.env` / `native.env` over a developer checkout's `.env` and under the
-installer's own values; other names are ignored with a warning, and the file
-is created from a template once; ordinary reads never rewrite it. The desktop source
-package's `.env` is not read. Voice keys are normally saved in the app
-(TeamHub); a key in `user.env` overrides it. Whenever the distribution has
-voice tools for this computer, Native prepares them and runs LiveKit with
-the key pair and ports in the instance's `livekit.env`, with or without a
-voice key; without them, or when they fail to prepare or LiveKit cannot
-reserve a local port, TeamHub gets `TEAMHUB_VOICE_MEDIA=off` and the install
-continues. On cold first installs (no provisioned account, no `SONIOX_API_KEY`
-or `XAI_API_KEY`, and an unextracted, undamaged voice-tools archive) when an
-explicit `launchVoiceToolsBackground` callback is supplied (such as
-`createVoiceToolsBackgroundLauncher(installerScript)` from
-`apps/linger-installer`), Native reserves LiveKit's loopback HTTP port before
-launching the parallel `runtime` branch (reclaiming orphans once on `EADDRINUSE`
-and disabling voice if still occupied), passes `TEAMHUB_VOICE_TOOLS_BIN` to
-TeamHub only, spawns a detached `--prepare-voice-tools` worker strictly after
-`reclaimEarlierProcesses`, and releases the reservation and commits `"go\n"`
-only right before returning a kept-running outcome (aborting the worker on
-cancellation or rollback); upgrades, existing accounts, configured voice keys,
-and damaged caches keep voice preparation and LiveKit startup synchronous. `acquireNativeArtifact`
-locks per artifact under `tools/native/components/.locks/<key>` with bounded
-`INSTANCE_BUSY` retries so concurrent component preparations do not contend.
-The services' `voice`
-setting tracks only the tools, so a key change never restarts them through
-it. A native process restarts when its generated environment changes.
-The desktop passes the system proxy it resolved for Soniox as
+`COMPOSIO_API_KEY` and `TZ` (`user-environment.ts`). Every mode merges it into
+the generated `compose.env` / `native.env` over a developer checkout's `.env`
+and under the installer's own values; other names are ignored with a warning,
+except `SONIOX_API_KEY` and `XAI_API_KEY`, which earlier templates wrote and
+which are ignored silently. The file is created from a template once; ordinary
+reads never rewrite it. The desktop source package's `.env` is not read.
+`acquireNativeArtifact` locks per artifact under
+`tools/native/components/.locks/<key>` with bounded `INSTANCE_BUSY` retries so
+concurrent component preparations do not contend. A native process restarts
+when its generated environment changes.
+The desktop passes the system proxy it resolved as
 `LINGER_SYSTEM_HTTPS_PROXY` (`service-proxy.ts`). When the person set no
 `HTTPS_PROXY` themselves, Native gives only TeamHub and node-services
 `HTTPS_PROXY` with loopback added to `NO_PROXY`. TeamHub then sends every
-https call to the outside through it (voice key checks and file
-transcription, Composio, web search, connected-app file transfers), and the
-node-services voice workers tunnel Soniox and xAI through it. Native records the proxy in
-their settings, so a changed or removed system proxy restarts them on the
-next start; without one their settings are unchanged. The installer's own
-commands, LiveKit, the localmodels tool and the web server never get it.
+https call to the outside through it (Composio, web search, connected-app
+file transfers). Native records the proxy in their settings, so a changed or
+removed system proxy restarts them on the next start; without one their
+settings are unchanged. The installer's own commands, the localmodels tool and
+the web server never get it.
+
+Earlier releases also ran a native LiveKit for voice. A leftover one keeps a
+live process record and a restarting supervisor, which orphan reclaim does not
+end, so `livekit` remains a `NativeService` name in `retiredNativeServices`:
+starting the services, `stopNativeSource` and the legacy migration stop it
+when it runs, and nothing starts it. `nativeServices` (stop order, logs and
+timings) lists only the four current services. A leftover `livekit.env` and a
+`voiceTools` list in an older `distribution.json` are ignored.
 
 Adopting a legacy environment keeps nonempty values already set in `user.env`.
 Adoption and saved key updates recognize plain, exported and whitespace-formatted
@@ -92,10 +81,8 @@ while checking ::1 (and non-loopback local interfaces when `allInterfaces` is
 set) instead of closing and rebinding 127.0.0.1, and falls back
 to unprivileged non-ephemeral ports when OS ephemeral UDP ports fail or
 collide. The web static host listens on both.
-Creating an instance also reserves other instances' saved LiveKit HTTP and RTC
-ports, even while their voice services are stopped. Each
-start re-checks a stopped service's ports and moves one another program took
-to a free port, persisted in `instance.json` or `livekit.env`, so the service
+Each start re-checks a stopped service's ports and moves one another program
+took to a free port, persisted in `instance.json`, so the service
 restarts with the new environment. The web port is the product origin
 (`instance.origin`, `WEB_PUBLIC_ORIGIN`). For the desktop's instance
 (`externalComputer`) it moves like the others: the desktop follows the origin
@@ -167,8 +154,7 @@ bounded by the 120 s deadline, retrying only on `psql` exit code `2`,
 `COMMAND_STDIN_UNAVAILABLE`, or `COMMAND_TIMEOUT`, failing immediately on other
 exits or spawn errors with password redaction or if `postgres` stops), skipping
 `pg_isready`, `createdb`, and `preLingerSchema`.
-A running PostgreSQL whose configuration changed restarts like LiveKit and
-TeamHub: a release that repins the PostgreSQL archive unpacks it into a new
+A running PostgreSQL whose configuration changed restarts like TeamHub: a release that repins the PostgreSQL archive unpacks it into a new
 component folder, so the server an earlier release left running differs in
 its executable path and must not stop the install. On an already-initialized
 cluster (`PG_VERSION` 17 with `postmaster.opts`), `prepareNativeDatabase` first
@@ -320,7 +306,7 @@ leave PostgreSQL holding `postmaster.pid` against every retry.
 The supervisor writes one `[linger-supervisor] <name>` line to the service's
 log when it starts the service and for every exit (code, signal, uptime and
 whether it restarts). A start with `restartOnExit` (all native services—
-PostgreSQL, LiveKit, TeamHub, node-services and web—at `SERVICE_RESTART_POLICY`)
+PostgreSQL, TeamHub, node-services and web—at `SERVICE_RESTART_POLICY`)
 makes the supervisor itself start the service
 again when it exits unasked, after 1, 2 and then 5 seconds, ending first what
 the exited service left under the lease. The supervisor owns the service and
@@ -405,9 +391,7 @@ without adding contract fields. Each wall-clock second counts toward exactly one
 stage on the critical path, so stage durations sum to the total job duration:
 `runtime` runs alongside `release`, `images`, and (on overlapped installs)
 `migrate`, `services`, and `account`, and counts only the wait beyond that
-parallel work, appearing only when the runtime branch finishes last. LiveKit
-binds its saved port before the fork on both paths, because the BYOK gateway
-may ask the OS for a free port. On fresh installs (`!switchingCheckout`, no provisioned account unless a
+parallel work, appearing only when the runtime branch finishes last. On fresh installs (`!switchingCheckout`, no provisioned account unless a
 legacy backup was set aside, and no running services) and cold resumes
 (`resume: true`, `!switchingCheckout`, and no running services), `migrate`,
 `services`, and `account` run concurrently with `runtime` and
@@ -415,7 +399,7 @@ legacy backup was set aside, and no running services) and cold resumes
 `services`/`account` `succeeded` events and `saveSourceBinding` until both
 branches succeed and aborting and draining both before rollback on failure; on
 upgrades and live re-runs (`!overlapWithRuntime`), blocking `runtime` checks,
-`migrate`, and `bindLiveKit` run sequentially first, after which
+and `migrate` run sequentially first, after which
 `prepareModelGateway` runs concurrently with
 `startAndAwaitServices` and `provisionAccount` under the same
 `Promise.allSettled`, abort, and deferred `saveSourceBinding` barrier. On both

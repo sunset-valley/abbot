@@ -2,7 +2,7 @@
 
 This monorepo uses React/Vite for Web, Go for TeamHub and the Local Computer
 Daemon, and TypeScript for the Agent Service, Document Runtime, LLM Wiki,
-Memory, and Voice services.
+and Memory services.
 
 ## Common Commands
 
@@ -10,11 +10,10 @@ Memory, and Voice services.
   in the current worktree when needed.
 - `pnpm dev`: migrate the PostgreSQL that `TEAMHUB_DATABASE_URL` names, then run
   Web, TeamHub, and the node-services process (Agent Service, Memory, LLM Wiki,
-  Document Runtime, Voice) on this machine, plus `livekit-server` from `PATH`
-  whether or not a voice key is set. It starts no containers; the developer runs
-  PostgreSQL.
+  Document Runtime) on this machine. It starts no containers; the developer
+  runs PostgreSQL.
 - `docker compose up --build`: build and run every service in containers,
-  PostgreSQL and LiveKit included.
+  PostgreSQL included.
 - `pnpm --filter @abbot/web test <test-file>`: run one Web test (the script sets the Node flags jsdom needs).
 - `pnpm --filter @linger/node-services exec vitest run <test-file>`: run one
   Node Services test, including the Agent Service's under `tests/agent/`.
@@ -37,11 +36,11 @@ Memory, and Voice services.
 - `apps/teamhub`: Go service owning Account, Room, Work Item, and persisted collaboration state.
 - `apps/node-services`: one Node process hosting the `agent` (Agent Service:
   Agent lifecycle, Runtime execution, and TeamHub callbacks), `memory`,
-  `llm-wiki`, `document`, and `voice` roles selected by `NODE_SERVICES_ROLES`. Agent,
+  `llm-wiki`, and `document` roles selected by `NODE_SERVICES_ROLES`. Agent,
   Memory, and LLM Wiki share one HTTP port; the Document Runtime is the
   Hocuspocus/Yjs protocol and BlockNote/Yjs computation adapter on its own
   port, and it loads and saves native Documents' `document_bodies` rows in
-  TeamHub's database. Voice supervises isolated ASR, recorder and Live workers from the voice-runtime package. TeamHub parses SKILL.md itself.
+  TeamHub's database. TeamHub parses SKILL.md itself.
 - `apps/teamhub-cli`: standalone Agent CLI calling TeamHub business APIs directly
   through the client generated from `teamhub-agent-api`; it owns its command
   schemas and host file helpers.
@@ -117,8 +116,8 @@ Memory, and Voice services.
   `make check-repository` and `make check-repository-gate`. `.env.example` keeps every
   entry active with the value `pnpm dev` uses (the code default or the
   matching `scripts/local-defaults.env` value), so a copied template turns on
-  every feature that needs no personal key; only personal keys (Composio,
-  Soniox) stay empty. Comment out only entries whose value depends on the host
+  every feature that needs no personal key; only personal keys (Composio) stay
+  empty. Comment out only entries whose value depends on the host
   or would break a mode (for example `NODE_ENV`, `COMPOSE_PROJECT_NAME`).
   Every fixed local default for `pnpm dev` lives in
   `scripts/local-defaults.env`; `scripts/with-local-env.mjs` only merges files.

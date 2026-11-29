@@ -6,8 +6,6 @@
 /** One-shot calls and chains; the only kinds the HTTP contract accepts. */
 const modelCallKinds = [
   "approval",
-  "voice_ask",
-  "meeting_notes",
   "memory",
   "agent_memory",
   "wiki",
@@ -93,9 +91,6 @@ export interface ModelLease {
   release(result: ModelLeaseResult): void;
 }
 
-/** A question or the notes of a recording go before chat. */
-export const RECORDING_PRIORITY = 5;
-
 export const COMPACTION_PRIORITY = 20;
 
 export function softLimit(hard: number): number {
@@ -128,18 +123,6 @@ export const modelCallPolicies: Readonly<
     interactive: true,
     attempts: 1,
     timeoutMs: 15_000,
-  },
-  voice_ask: {
-    priority: RECORDING_PRIORITY,
-    interactive: true,
-    attempts: 1,
-    timeoutMs: 45_000,
-  },
-  meeting_notes: {
-    priority: RECORDING_PRIORITY,
-    interactive: true,
-    attempts: 1,
-    timeoutMs: 60_000,
   },
   agent_memory: {
     priority: 30,

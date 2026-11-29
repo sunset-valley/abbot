@@ -92,7 +92,7 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
 - `internal/<feature>`: business behavior, transactions and data access with
   package tests: `collaboration` (Human Rooms and Messages),
   `agentregistry` (Agents, starter Agents, Skill bindings, Another Me),
-  `voice` (voice features), and the older feature packages.
+  `pocketnote` (Pocket Notes), and the older feature packages.
 - `internal/store/queries`: sqlc SQL sources; generated files live in `internal/store`.
 - `internal/skill`: parses Skill Packages, resolves effective Skill sets, and
   reconciles the repository-level built-in Skill catalog into TeamHub.
@@ -150,62 +150,18 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   is gone (404; Gmail deletes a draft once it is sent) fails with a
   may-have-been-sent message and starts a new draft next time; other upload
   errors keep the draft. A delivery that is in flight, `sent` or `unknown`
-  blocks Voice Live and Agent sends of that canvas, and an Agent's confirmed
+  blocks Agent sends of that canvas, and an Agent's confirmed
   send of a canvas-bound draft records a `sent` (or `unknown`) row, so the
   card cannot send it again. `GET` reports `sent` whenever the header says so, and
   `can_edit`; only editors may send or decline. While the latest content is
   still rendering these routes answer 503 with `Retry-After`.
-- The live voice's About the User holds the Human's whole memory.md and the
-  email addresses they use: their own (login, active Gmail connection,
-  addresses in the current Profile) and up to ten recipients of Gmail canvases
-  they sent, read from `document_texts`; all of it goes to the voice provider
-  with the instructions. Live writes a recipient as heard and leaves matching
-  it to TeamHub: before a canvas write, TeamHub compares each `to`/`cc`
-  address not on that list with it, name before `@` and domain apart (edit
-  distance, or a shared start with Jaro-Winkler): a close one holds the write
-  as `needs_confirmation` with reason `check_recipient` and the suggested
-  address (the known one, or the heard name at the known domain). The write
-  goes ahead when the model writes the suggestion, or keeps its own with
-  `confirmed` once the user stood by it (no recorded question is needed: the
-  model may have suggested the known address itself, and sending asks again).
-  It never replaces an address itself.
-- Live whole-document rewrites preserve top-level image, file, audio and video
-  blocks. The model keeps their exported `document-asset:` lines in order;
-  missing, repeated or reordered markers are rejected before any write.
-  Nested media requires targeted text edits. Text runs are edited from last
-  to first with revision checks; a conflict stops the rewrite and reports
-  whether earlier runs changed. Gmail canvases keep their separate header,
-  body and attachment rules; an inline image still blocks a body rewrite.
-- Live voice write tools that finish a send return a `next` asking the model
-  to say it was sent; a result without one can leave the voice silent. Creating
-  a Room or an Agent and adding members return `voicelive.DoneNext`, and an
-  accepted Room handoff says it is under way, not done; each asks for one warm
-  first-person line that does not repeat the acknowledgement spoken before the
-  call. `needs_confirmation` asks the model to put the question in its own
-  words, never reading the summary out, and asks for no progress line of its
-  own when the yes comes: Voice Runtime's acknowledgement rule covers it.
-- The live voice's persona is warm and lightly playful and says what it does
-  in the first person; Voice Runtime's tone rules have each reply open with a
-  brief reaction and keep it to two or three short sentences. Humor softens
-  when the user is rushed or upset. Started work is not done; its
-  acknowledgement must not repeat an already-spoken preamble. Change the
-  persona here and the tone rules in Voice Runtime together.
-- Live voice writes need the user's yes from a turn after the question
-  (`voiceLiveConfirmed`), except `voicelive.DirectYesTools`: sending a Gmail
-  canvas, which is open beside the chat, and handing a request off to a Room
-  run when the user's own turn told the model to do it and that turn neither
-  asked about it nor wrote, changed or attached to a canvas; otherwise the
-  details are read back and the yes comes in the user's next turn. A handoff
-  preview shows the Room and the first 120 characters of the instruction,
-  while its confirmation binds the whole instruction.
-
 - A Room permits 100 Routines: recurring ones count while they exist, and
   one-shot ones count until they fire. There is no separate one-shot limit.
   Interval Routines store `interval_minutes` (10 to 10080 in 10-minute
   increments), advance on a fixed `dueAt + k * interval` grid without drift or
   catch-up, and skip overlapping scheduled fires while an undelivered quiet
   wake or non-terminal trigger Message from the last 24 hours remains
-  unfinished. Agent API, CLI, and Live Voice standardize on `every_n_minutes` +
+  unfinished. Agent API and CLI standardize on `every_n_minutes` +
   `interval_minutes` (and still accept `every_n_hours` + `interval_hours` on
   input for compatibility with older CLI/Desktop builds); Web API keeps
   `every_n_hours` + `interval_hours` for whole-hour intervals and uses
@@ -365,60 +321,20 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
 - Do not add tables or columns for job leases, attempts, retry schedules, or
   outbox delivery, and do not start new polling goroutines in `app.go`.
   Exceptions need sub-second latency or a long-lived connection (realtime/SSE,
-  voice, presentation sequence pacing, the River due notifier);
+  presentation sequence pacing, the River due notifier);
   state the reason in the pull request. SQL that inserts River rows calls
   `notify_river_queue` so the job does not wait for the queue's poll. Such a
   loop is woken on commit and sleeps until its next due time, with a fallback
   of at least one minute; it never polls on a short fixed interval.
-- Voice recording timestamps come from a recorder clock distinct from PostgreSQL.
-  A recorder is bound to a persisted Capture epoch; normalize a reported start
-  earlier than the Capture's clock to that clock before confirming its timeline.
-  A missing start stays unconfirmed. Keep audio duration and transcript offsets
-  on the confirmed timeline, and enqueue an already-requested Stop when the
-  initial recorder becomes known, including after restart reconciliation.
-  Every voice job retries a failing step, so give each wait that a person sees
-  a terminal that outlasts a dependency outage. After Stop, a failed
-  reconciliation of an epoch whose recorder sent its terminal receipt spends
-  the epoch's `stop_reconcile_failures` budget with the shared `voiceRetryDelay`
-  backoff; an exhausted budget fails the Capture with that epoch so its voice
-  session can close. Never fail an epoch whose recorder may still write its
-  staging: it keeps its owed stop. A shutdown or not-yet-due deferral spends
-  nothing.
-- A stopped Capture whose recorder saved no audio is not failed outright: its
-  epoch fails with `audio_unavailable` and materialization finalizes the
-  Capture from its live transcript, without an audio Document, once that
-  transcript has speech, kept its integrity and is covered up to its frozen
-  end (Stop, or the earlier end of the input track). Completion then writes the
-  transcript Document, the completion Message (transcript card only) and Quick
-  Notes, and the Meeting Wiki picks it up as any finalized recording. The
-  Meetings browser still lists only recordings with audio. Without speech,
-  integrity or coverage within the transcript wait, the Capture fails.
-- Voice: `TEAMHUB_VOICE_MEDIA` (`on` by default) builds the voice media plane
-  over LiveKit; `off`, a missing `LINGER_SECRET_SEED`, or missing ffmpeg keep
-  voice off (the last two log `voice.media_unavailable`) without stopping
-  TeamHub. When `TEAMHUB_VOICE_TOOLS_BIN` names a pre-reserved absolute tools
-  directory, `NewHLSMaterializerWithToolsBin` enables voice media before
-  extraction completes and resolves `ffmpeg`/`ffprobe` lazily, preferring
-  `TEAMHUB_VOICE_TOOLS_BIN` over system `PATH` (falling back to `PATH` without
-  caching until the bundled binaries appear).
-  `internal/voicekey` resolves the Soniox and xAI keys at each use, the
-  environment key over one saved in the product (`voice_provider_keys`, sealed
-  with `TEAMHUB_SECRET_ENCRYPTION_KEY`), so a save applies without a restart
-  on every replica. A save wakes the Node Services voice workers best effort.
-  Only a save checks a key with its provider, never a use. A Soniox key is
-  also probed on the realtime stream (the start request, no audio, five
-  seconds at most), and Soniox's HTTP status gives a refusal its code
-  (`VOICE_KEY_REJECTED`, `VOICE_KEY_NO_BALANCE`,
-  `VOICE_KEY_NO_REALTIME_PERMISSION`, else `VOICE_PROVIDER_UNAVAILABLE`).
-  Per-account voice transcription preferences live in `voice_settings`
-  (`GET/PUT /v0/tenants/{tenantId}/voice-settings`); transcription is cloud
-  Soniox only. A `local` speech provider saved earlier reads and saves as
-  `auto`, and the old local speech fields in a settings update are accepted
-  and ignored. `voice_sessions.speech_config` persists the resolved
-  `SpeechDispatchConfig` for a session so LiveKit dispatch metadata stays
-  identical across reconnects and reconciles. `VoiceMediaPolicy` keeps
-  `voice_media_supported` as the unified boolean with optional
-  `active_speech_provider` (`cloud` or `none`).
+- TeamHub has no voice features. The voice tables (`voice_*`,
+  `capture_sessions` and their companions) stay in the schema with the rows
+  earlier recordings left: Meetings, hiding a meeting, Memory and Wiki still
+  read finished recordings and their Documents, and Messages keep their
+  `meeting_notes` segments. Only hiding a meeting writes them (`hidden_at`),
+  and nothing expires their rows.
+  Their triggers may still notify the retired `voice:` and `voicetasks:`
+  topics, which the realtime Listener drops silently. Pocket Note tracking
+  keeps its River kind `voice.pocket_note_tracking` so queued refreshes run.
 - Web search: `internal/websearch` runs Agent searches and page reads through
   Tavily, Brave, Firecrawl and You.com with deployment-wide keys in
   `web_search_keys` (sealed with `TEAMHUB_SECRET_ENCRYPTION_KEY`, read at each

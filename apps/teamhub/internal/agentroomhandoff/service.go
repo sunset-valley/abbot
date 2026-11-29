@@ -25,7 +25,6 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/messagecreation"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/roomcreation"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/store"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicelive"
 )
 
 const (
@@ -120,43 +119,6 @@ func (s *Service) HandOff(ctx context.Context, token string, input Input) (Resul
 	return result, tx.Commit(ctx)
 }
 
-// HandOffLive uses the active call's own Human and AnotherMe without starting
-// a direct-chat Meta. It rechecks the lease in the publishing transaction.
-func HandOffLive(ctx context.Context, pool *pgxpool.Pool, sessionID string, input Input) (Result, error) {
-	if err := validateInput(input); err != nil {
-		return Result{}, err
-	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return Result{}, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	queries := store.New(tx)
-	current, err := queries.LockVoiceLiveSessionCurrent(ctx, sessionID)
-	if err != nil {
-		return Result{}, err
-	}
-	if !current {
-		return Result{}, voicelive.ErrNotFound
-	}
-	session, err := voicelive.ActiveSession(ctx, queries, sessionID)
-	if err != nil {
-		return Result{}, err
-	}
-	direct, err := queries.GetAnotherMeDirectRoomAgent(ctx, store.GetAnotherMeDirectRoomAgentParams{RoomID: session.RoomID, TenantID: session.TenantID})
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && (direct.AgentActorID != session.Agent.ID || direct.HumanActorID != session.HumanActorID) {
-		return Result{}, ErrNotFromDirectChat
-	}
-	if err != nil {
-		return Result{}, err
-	}
-	result, err := handOffInTx(ctx, tx, handoffCaller{session.TenantID, session.HumanActorID, session.Agent.ID}, session.RoomID, input, nil)
-	if err != nil {
-		return Result{}, err
-	}
-	return result, tx.Commit(ctx)
-}
-
 type handoffCaller struct{ tenant, human, agent string }
 
 func validateInput(input Input) error {
@@ -196,10 +158,8 @@ func handOffInTx(ctx context.Context, tx pgx.Tx, caller handoffCaller, directRoo
 		return Result{InboxID: stored.InboxID, HandoffID: stored.HandoffID, Replay: true}, nil
 	}
 
-	if verifyHuman != nil {
-		if err := verifyHuman(); err != nil {
-			return Result{}, err
-		}
+	if err := verifyHuman(); err != nil {
+		return Result{}, err
 	}
 	// Departure and admission serialize with the instruction's publication.
 	if err := roomcreation.LockMemberships(ctx, queries, directRoomID, input.RoomID); err != nil {

@@ -450,10 +450,9 @@ func (s *Service) onboardingFinished(
 
 // RemindProfileSetup wakes the AnotherMe of each unfinished setup that a newly
 // active Connection serves, so a Human who connected an app but never reached
-// the cards' status, for example by starting by voice, is still offered a
-// Profile. Each setup is reminded once, when the Room has been quiet for
-// reminder.Window, and only while the Human has no Profile and no status has
-// offered one. It returns how long until a Room still in
+// the cards' status is still offered a Profile. Each setup is reminded once,
+// when the Room has been quiet for reminder.Window, and only while the Human
+// has no Profile and no status has offered one. It returns how long until a Room still in
 // conversation is quiet; the caller tries again then.
 func (s *Service) RemindProfileSetup(ctx context.Context, connectionID string, now time.Time) (time.Duration, error) {
 	cards, err := store.New(s.pool).ListProfileSetupReminderCards(ctx, connectionID)

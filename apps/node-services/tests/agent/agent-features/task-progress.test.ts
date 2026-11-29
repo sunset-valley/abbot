@@ -41,7 +41,7 @@ const setup = (
 ) => {
   let clock = START;
   let snapshot: () => TaskProgressSnapshot | Promise<TaskProgressSnapshot> =
-    options.snapshot ?? (() => ({ live_foreground: false, tasks: [] }));
+    options.snapshot ?? (() => ({ tasks: [] }));
   const timers = { set: vi.fn(), clear: vi.fn() } satisfies FeatureTimers;
   const sent: Message[] = [];
   const background: Promise<unknown>[] = [];
@@ -115,7 +115,6 @@ describe("task-progress feature", () => {
     const lastSpoke = START - 15 * MINUTE;
     const { composed, fire, sent, due, logger } = setup({
       snapshot: () => ({
-        live_foreground: false,
         agent_last_spoke_at: iso(lastSpoke),
         tasks: [
           running({
@@ -161,7 +160,6 @@ describe("task-progress feature", () => {
     const spoke = START + 4 * MINUTE;
     const { composed, fire, sent, due, setSnapshot } = setup();
     setSnapshot(() => ({
-      live_foreground: false,
       agent_last_spoke_at: iso(spoke),
       tasks: [running()],
     }));
@@ -177,7 +175,6 @@ describe("task-progress feature", () => {
     const tasks = [running()];
     const { composed, fire, sent, due, setSnapshot } = setup();
     setSnapshot(() => ({
-      live_foreground: false,
       agent_last_spoke_at: iso(START - QUIET),
       tasks,
     }));
@@ -205,24 +202,11 @@ describe("task-progress feature", () => {
     expect(due()).toBe(second + 4 * QUIET);
   });
 
-  it("never reminds while a Live call holds the foreground", async () => {
-    const { composed, fire, sent, due, read } = setup({
-      snapshot: () => ({ live_foreground: true, tasks: [] }),
-    });
-    await composed.bindSources({ bootstrap: undefined as never });
-    await fire();
-    expect(sent).toEqual([]);
-    expect(due()).toBe(START + 2 * QUIET);
-    await fire();
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(sent).toEqual([]);
-  });
-
   it("waits for a busy Meta instead of steering into its Run", async () => {
     let busy = true;
     const { composed, fire, sent, due } = setup({
       busy: () => busy,
-      snapshot: () => ({ live_foreground: false, tasks: [running()] }),
+      snapshot: () => ({ tasks: [running()] }),
     });
     await composed.bindSources({ bootstrap: undefined as never });
     await fire();
@@ -239,7 +223,7 @@ describe("task-progress feature", () => {
     const { composed, fire, sent, due, logger } = setup({
       snapshot: () => {
         if (fail) throw new Error("TeamHub down");
-        return { live_foreground: false, tasks: [running()] };
+        return { tasks: [running()] };
       },
       followUp: () =>
         skip ? { status: "skipped", reason: "stale" } : { status: "accepted" },
@@ -287,10 +271,7 @@ describe("task-progress reminder text", () => {
 
   it("says when the Agent has not spoken in the Room yet", () => {
     expect(
-      renderTaskProgressReminder(
-        { live_foreground: false, tasks: [running()] },
-        START,
-      ).split("\n")[0],
+      renderTaskProgressReminder({ tasks: [running()] }, START).split("\n")[0],
     ).toBe(
       "[Task progress check] Tasks you coordinate are still at work, and you have not said anything in this Room yet. As of now:",
     );

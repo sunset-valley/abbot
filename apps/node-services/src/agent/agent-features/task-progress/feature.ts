@@ -111,8 +111,6 @@ export function createTaskProgressFeature(
             return arm(context, now() + RETRY_MS);
           }
           const at = now();
-          // The Live call tells the user meanwhile; look again afterwards.
-          if (snapshot.live_foreground) return arm(context, at + QUIET_MS);
           // Nothing at work: the next Run, which may delegate, arms again.
           if (snapshot.tasks.length === 0) {
             reminder = undefined;

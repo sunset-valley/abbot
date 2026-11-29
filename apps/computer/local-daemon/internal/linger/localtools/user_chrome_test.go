@@ -440,62 +440,6 @@ func fixtureEntry(t *testing.T) string {
 	return path
 }
 
-// liveSessionOnProfile records a Live browser session that holds profile, as
-// its first browser call leaves it.
-func liveSessionOnProfile(t *testing.T, m *Manager, key, profile string) *operation {
-	t.Helper()
-	release, err := m.acquireChromeProfile(t.Context(), profile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	op := &operation{manager: m, label: "linger-live", ctx: ctx, cancel: cancel, directory: t.TempDir(), userChrome: &browserConnection{Profile: profile}, releaseProfile: release, chromeSeat: profile}
-	m.tryLockLive()
-	if m.liveSessions == nil {
-		m.liveSessions = map[string]*liveBrowserSession{}
-	}
-	m.liveSessions[key] = &liveBrowserSession{op: op, used: time.Now()}
-	m.unlockLive()
-	m.mu.Lock()
-	m.operations[op] = true
-	m.mu.Unlock()
-	return op
-}
-
-func TestTaskTakesTheChromeOfALiveCallBetweenItsTurns(t *testing.T) {
-	m := newConnectionManager(t)
-	live := liveSessionOnProfile(t, m, "tenant\x00owner\x00agent\x00voice-1", "Default")
-	previous, previousRetry := profileWait, profileRetry
-	// The wait spans several retries, so a retry also refuses the running call.
-	profileWait, profileRetry = 150*time.Millisecond, 40*time.Millisecond
-	defer func() { profileWait, profileRetry = previous, previousRetry }()
-	// A Live call in progress keeps the profile.
-	m.tryLockLive()
-	if _, err := m.acquireChromeProfile(t.Context(), "Default"); err == nil || !strings.Contains(err.Error(), "BROWSER_BUSY") {
-		t.Fatalf("a task took the Chrome of a running Live call: %v", err)
-	}
-	m.unlockLive()
-	// Between turns, the waiting task gets it and the Live session ends.
-	release, err := m.acquireChromeProfile(t.Context(), "Default")
-	if err != nil {
-		t.Fatalf("a task waited out an idle Live call: %v", err)
-	}
-	release()
-	if !live.cleanupFinished || live.releaseProfile != nil || len(m.liveSessions) != 0 {
-		t.Fatal("the idle Live session kept running")
-	}
-	// A Live session on another profile is left alone.
-	other := liveSessionOnProfile(t, m, "tenant\x00owner\x00agent\x00voice-2", "Profile 1")
-	if again, ok := m.tryChromeProfile("Default"); !ok {
-		t.Fatal("the freed profile stayed busy")
-	} else {
-		again()
-	}
-	if other.cleanupFinished || len(m.liveSessions) != 1 {
-		t.Fatal("a Live session on another profile was closed")
-	}
-}
-
 func TestLaterTasksOfAnAgentReuseTheEverydayChromeConnection(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -813,37 +757,6 @@ func TestUserChromeUnknownActionSettlesWhenTheTaskStops(t *testing.T) {
 		t.Fatalf("input stayed blocked: %v", err)
 	}
 	_ = next.finish(true)
-}
-
-// A Live session whose cleanup is unconfirmed leaves the table anyway; its
-// Operation stays for cleanup retries.
-func TestLiveSessionWithFailedCleanupLeavesTheTable(t *testing.T) {
-	m := newConnectionManager(t)
-	key := "tenant\x00owner\x00agent\x00voice-1"
-	live := liveSessionOnProfile(t, m, key, "Default")
-	live.unknown = true
-	m.liveSessions[key].used = time.Now().Add(-time.Hour)
-	_, err := m.CallLiveBrowser(t.Context(), "tenant", "owner", "agent", "voice-2", "browser_snapshot", nil)
-	if errors.Is(err, mcpproxy.ErrCleanupUnconfirmed) {
-		t.Fatalf("a failed cleanup broke the next Live call: %v", err)
-	}
-	if m.liveSessions[key] != nil {
-		t.Fatal("the session whose cleanup failed stayed in the table")
-	}
-}
-
-// A Live call waiting behind another gives up with its caller.
-func TestLiveCallStopsWaitingWithItsCaller(t *testing.T) {
-	m := newConnectionManager(t)
-	if !m.tryLockLive() {
-		t.Fatal("the Live slot was taken")
-	}
-	defer m.unlockLive()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-	if _, err := m.CallLiveBrowser(ctx, "tenant", "owner", "agent", "voice-1", "browser_snapshot", nil); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err=%v, want the caller's deadline", err)
-	}
 }
 
 func fileAccessPrefs(value string) string {

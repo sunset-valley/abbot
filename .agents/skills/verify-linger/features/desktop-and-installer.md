@@ -38,7 +38,6 @@ Authoritative references:
 | Auto-updater (`updater.ts`) | `download` mode only: verifies Ed25519 manifest, notifies in tray & account menu, opens release URL.                                  | `app-bundle` mode: downloads & verifies `.app.tar.gz`, swaps `.app` in place, relaunches. Developer ID updates keep TCC grants.                                                          |
 | Quit vs Uninstall           | Close hides to tray; Quit runs `--stop-local-models` while core services keep running. Uninstall is manual `--stop` + folder removal. | Close hides window (Dock/tray reopens); Quit runs `--stop-local-models`. Dragging `.app` to Trash does not automatically run `--stop`.                                                   |
 | Window chrome & tray        | Frameless (`frame: false`) with custom `titlebar.html`; tray disabled under `--ozone-platform=headless --disable-gpu`.                | Native traffic lights (`hiddenInset`, `data-desktop-chrome="inset"`), menu bar tray & Dock focus.                                                                                        |
-| Floating Voice window       | Always-on-top `floating` window, no parent so it survives main-window hide/minimize, unthrottled opener.                              | Same plus `setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })`.                                                                              |
 | OS permissions & UI control | No `window.lingerDesktop.permissions` API; X11 desktop driver (`local-computer.md`).                                                  | Setup `permissions` step (Full Disk Access, Folders, Automation) + runtime `permissions.v1` (Screen Recording + Accessibility) + `CuaDriver.app`.                                        |
 | Process & port supervision  | Reads `/proc/<pid>/{stat,status,environ}` directly (no `procps` needed) with 64-hex `LINGER_NATIVE_PROCESS_LEASE`.                    | `/bin/ps` with `LC_ALL=C` (plus 0.1.2 localized `lstart` adoption) and active connect probe for macOS wildcard shadowing.                                                                |
 | Runtime sign-in & CLI       | `usesBrowserOAuth = false` (Codex device-code login); login-shell env probe; bundles `teamhub.sh`.                                    | `usesBrowserOAuth = true` (system browser OAuth); login-shell env probe; bundles `teamhub.sh`.                                                                                           |
@@ -56,12 +55,12 @@ It runs the deterministic suites for Desktop, Local Installer, Local Installatio
 
 Individual repository gates and OS-gated tests (a test skipped on one host OS is not a pass on the other):
 
-| Scope                       | Command                                                                                                                                                                                                                                                       | Platform notes                                                   |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Desktop check + packaging   | `make check-desktop` (`@linger/desktop` typecheck/lint/test, `python3 -m unittest discover -s apps/desktop/packaging -p '*_test.py'`, `node apps/desktop/scripts/build-daemon.mjs --all`)                                                                     | Runs on Linux/macOS.                                             |
-| Local Installer check       | `make check-installer` (`@linger/linger-installer` typecheck/lint/test)                                                                                                                                                                                       | Cross-platform.                                                  |
-| Local Installation engine   | `make check-packages` (covers `@linger/local-installation` and `@linger/service-kit`)                                                                                                                                                                         | `native-dependencies.test.ts` glibc test runs on Linux x64 only. |
-| Packaging & release scripts | `pnpm exec vitest run scripts/ci/desktop-release.test.ts scripts/prepare-source-archive.test.ts scripts/prepare-source-dependencies.test.ts scripts/prepare-native-postgres.test.ts scripts/prepare-native-voice-tools.test.ts scripts/source-native.test.ts` | Deterministic packaging, manifest, and release-script contracts. |
+| Scope                       | Command                                                                                                                                                                                                            | Platform notes                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Desktop check + packaging   | `make check-desktop` (`@linger/desktop` typecheck/lint/test, `python3 -m unittest discover -s apps/desktop/packaging -p '*_test.py'`, `node apps/desktop/scripts/build-daemon.mjs --all`)                          | Runs on Linux/macOS.                                             |
+| Local Installer check       | `make check-installer` (`@linger/linger-installer` typecheck/lint/test)                                                                                                                                            | Cross-platform.                                                  |
+| Local Installation engine   | `make check-packages` (covers `@linger/local-installation` and `@linger/service-kit`)                                                                                                                              | `native-dependencies.test.ts` glibc test runs on Linux x64 only. |
+| Packaging & release scripts | `pnpm exec vitest run scripts/ci/desktop-release.test.ts scripts/prepare-source-archive.test.ts scripts/prepare-source-dependencies.test.ts scripts/prepare-native-postgres.test.ts scripts/source-native.test.ts` | Deterministic packaging, manifest, and release-script contracts. |
 
 ## Isolation rules for live Desktop and Installer runs
 
@@ -89,7 +88,7 @@ Never run live verification against a developer's real `~/.simplexai`, `<appData
 5. Confirm the main window opens signed in, `Another Me` (`Linger`) and `Getting Started` exist, and this machine's Computer shows **Online** in both the tray menu and Settings → Computers.
 6. Sign out and verify "Sign in with this computer's account" (`POST /v0/local/identity` HMAC check) signs back in without re-running setup.
 
-**Pass:** All 5 native services (`postgres`, `livekit`, `teamhub`, `node-services`, `web`) and the bundled Computer Daemon reach healthy/online state; `desktop/local-server.json` is written; owner credentials stay private on disk; no root/elevated process is used.
+**Pass:** All 4 native services (`postgres`, `teamhub`, `node-services`, `web`) and the bundled Computer Daemon reach healthy/online state; `desktop/local-server.json` is written; owner credentials stay private on disk; no root/elevated process is used.
 
 **Evidence:** Screenshots of Welcome/Customize, Installing progress, Ready (with password masked), and signed-in Room with Online Computer; redacted `local-server.json` summary; `daemon status --json`; file permission listing for `local-account.json` and `credential.json` (never print secrets).
 
@@ -171,12 +170,6 @@ This journey proves the updater mechanics. The [upgrade from the previous releas
 **Evidence:** for each target and upgrade path, the from and to versions and digests, the baseline and after records from step 2, `daemon status --json`, the process list with executable paths, persisted message and Run IDs of the replies, a **Save Diagnostics** archive, and screenshots of `Updating Linger`, the account menu version and Settings › Models. Record a failure on the first launch even when Try Again or a reboot later recovers it.
 
 **Automation:** `verify-local-client.mjs` and the unit suites cover the resume logic but install no previous release. `scripts/acceptance/room-journey.mjs` checks the Agent reply after each step. `scripts/smoke-local-runner.sh` covers only an in-place Computer bundle upgrade, not Desktop. The Desktop release-to-release upgrade itself has no automation yet.
-
-### Floating Voice Mode and Recording window
-
-**Setup:** Signed-in Desktop connected to a server with Voice enabled (LiveKit running and provider key configured).
-
-**Journey:** Start Voice Mode or Recording and open its floating window (`window.open("", "linger-voice-window-<n>")`). Minimize or hide the main Desktop window to tray; confirm the floating window stays visible and always-on-top while active audio stays unthrottled. On **macOS**, switch Spaces and enter a fullscreen app to confirm `setVisibleOnAllWorkspaces` keeps the window visible. Drag it by its title bar and click the main window and other apps; it stays above them. Then close or navigate the main window and verify the floating window closes without orphaning.
 
 ### OS permissions and desktop control
 

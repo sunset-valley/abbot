@@ -246,9 +246,6 @@ func (s *Service) send(
 		if err := queries.SetRoomHandoffState(ctx, store.SetRoomHandoffStateParams{ID: input.HandoffID, State: state}); err != nil {
 			return Result{}, err
 		}
-		if err := queries.NotifyVoiceLiveRoomAlert(ctx, store.NotifyVoiceLiveRoomAlertParams{RoomID: roomID, WakeID: input.HandoffID}); err != nil {
-			return Result{}, err
-		}
 	}
 	stored := persistedResult{
 		Accepted: true, InboxID: "room:" + roomID, MessageIDs: messageIDs,

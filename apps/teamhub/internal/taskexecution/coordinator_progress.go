@@ -9,13 +9,10 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/store"
 )
 
-// CoordinatorProgress is what a Meta's Task progress check reads: whether
-// Live holds the Meta's foreground, when its Agent last spoke in its Room,
-// and every Task it coordinates that is still at work.
+// CoordinatorProgress is what a Meta's Task progress check reads: when its
+// Agent last spoke in its Room, and every Task it coordinates that is still
+// at work.
 type CoordinatorProgress struct {
-	// LiveForeground is set while a Live call coordinates the Meta's work;
-	// nothing else is read then.
-	LiveForeground bool
 	// AgentLastSpokeAt is nil when the Agent never spoke in the Room.
 	AgentLastSpokeAt *time.Time
 	Tasks            []ActiveTask
@@ -42,10 +39,6 @@ func ReadCoordinatorProgress(ctx context.Context, queries *store.Queries, contex
 	}
 	if err != nil {
 		return CoordinatorProgress{}, err
-	}
-	live, err := queries.VoiceLiveOwnsContext(ctx, contextKey)
-	if err != nil || live {
-		return CoordinatorProgress{LiveForeground: live}, err
 	}
 	rows, err := queries.ListCoordinatorActiveTasks(ctx, store.ListCoordinatorActiveTasksParams{
 		TenantID: meta.TenantID, CoordinatorContextKey: contextKey,

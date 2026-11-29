@@ -127,7 +127,7 @@ VERIFY_ROOM_STARTUP=1 .agents/skills/verify-linger/scripts/verify.sh
 ```
 
 It runs `apps/web/e2e/room-startup.spec.ts`: real form login and durable messages,
-then holds actual Room-list, Another Me, and voice-policy HTTP responses at the
+then holds actual Room-list and Another Me HTTP responses at the
 browser transport boundary. Chat must remain usable before each response is
 released, and release must preserve composer identity, draft, focus, and scroll.
 It also records cold/cached in-app navigation and reads the sent draft in a fresh
@@ -135,9 +135,7 @@ session. It also holds a real Message acknowledgement while submitting a second 
 checks that a newer identical draft survives, and opens an Online Document card through
 one combined open request while editor code loads in parallel. The Document is edited,
 saved and read in a fresh browser context. No business response is replaced;
-microphone/Voice Runtime and Agent execution are outside this proof. This stack
-reports voice input as unsupported (`voice_media_supported: false`). After the held policy response is released,
-voice controls stay hidden while chat state remains intact.
+Agent execution is outside this proof.
 
 For production-bundle startup measurements against the same owned real services:
 

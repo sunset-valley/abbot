@@ -2,8 +2,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { SYSTEM_PROXY_VARIABLE } from "@linger/local-installation/service-proxy";
 
-// The voice websocket the services open; a PAC script is evaluated for it.
-const SONIOX_URL = "wss://stt-rt.soniox.com/transcribe-websocket";
+// An outside https endpoint TeamHub calls (Composio); a PAC script is
+// evaluated for it, standing in for every outside call the services make.
+const PROBE_URL = "https://backend.composio.dev/";
 // A PAC or WPAD lookup can take seconds; startup never waits longer.
 const RESOLVE_TIMEOUT_MS = 1_500;
 
@@ -45,7 +46,7 @@ export async function systemProxy(
   const timeout = new AbortController();
   try {
     const resolution = await Promise.race([
-      resolveProxy(SONIOX_URL),
+      resolveProxy(PROBE_URL),
       delay(timeoutMs, undefined, { ref: false, signal: timeout.signal }),
     ]);
     if (resolution === undefined) return { env: {}, source: "unavailable" };

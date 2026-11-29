@@ -18,8 +18,7 @@ WHERE item.id=sqlc.arg(task_id)::text
   AND item.tenant_id=sqlc.arg(tenant_id)::text
   AND item.kind='task'
   AND item.archived_at IS NULL
-  AND (EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=sqlc.arg(origin_room_id)::text)
-   OR EXISTS (SELECT 1 FROM voice_live_tasks voice WHERE voice.work_item_id=item.id AND voice.home_room_id=sqlc.arg(origin_room_id)::text));
+  AND EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=sqlc.arg(origin_room_id)::text);
 
 -- name: ListDelegatedTasksForCoordinator :many
 SELECT item.id AS task_id,item.title,item.created_at,
@@ -35,8 +34,7 @@ JOIN task_execution_generations generation
 WHERE item.tenant_id=sqlc.arg(tenant_id)::text
   AND item.kind='task'
   AND item.archived_at IS NULL
-  AND (EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=sqlc.arg(origin_room_id)::text)
-   OR EXISTS (SELECT 1 FROM voice_live_tasks voice WHERE voice.work_item_id=item.id AND voice.home_room_id=sqlc.arg(origin_room_id)::text))
+  AND EXISTS (SELECT 1 FROM work_item_room_links origin WHERE origin.work_item_id=item.id AND origin.link_type='origin' AND origin.room_id=sqlc.arg(origin_room_id)::text)
 ORDER BY item.created_at DESC,item.id DESC
 LIMIT 50;
 
@@ -104,31 +102,15 @@ WHERE item.id=sqlc.arg(task_id)::text
   AND item.kind='task'
   AND item.archived_at IS NULL;
 
--- name: ListRoomBackgroundTasks :many
--- The background Tasks this Room's Meta delegated that are still running,
--- oldest first. Waiting for an approval counts as running.
-SELECT item.id, item.title, item.description, item.created_at, item.task_execution_status
-FROM work_item_room_links origin
-JOIN work_items item ON item.id=origin.work_item_id AND item.tenant_id=origin.tenant_id
-WHERE origin.room_id=sqlc.arg(room_id)::text AND origin.tenant_id=sqlc.arg(tenant_id)::text
-  AND origin.link_type='origin' AND item.kind='task' AND item.archived_at IS NULL
-  AND item.task_execution_status IN ('running','waiting_for_approval')
-ORDER BY item.created_at, item.id
-LIMIT 50;
-
 -- name: ListRoomRunningTasks :many
--- The Tasks running for this Room, oldest first: the background Tasks its Meta
--- delegated and the tasks Live started with it as their home Room; live
--- marks the latter, which have no Meta. quiet marks a Task started during a
--- proactive wake or a Routine that serves a Tracking Item.
-SELECT item.id, item.title, item.description, item.created_at, item.quiet,
-       EXISTS (SELECT 1 FROM voice_live_tasks voice WHERE voice.work_item_id=item.id)::boolean AS live
+-- The background Tasks this Room's Meta delegated that are running, oldest
+-- first. quiet marks a Task started during a proactive wake or a Routine that
+-- serves a Tracking Item.
+SELECT item.id, item.title, item.description, item.created_at, item.quiet
 FROM work_items item
 WHERE item.id IN (
     SELECT origin.work_item_id FROM work_item_room_links origin
     WHERE origin.room_id=sqlc.arg(room_id)::text AND origin.tenant_id=sqlc.arg(tenant_id)::text AND origin.link_type='origin'
-    UNION
-    SELECT live.work_item_id FROM voice_live_tasks live WHERE live.home_room_id=sqlc.arg(room_id)::text
   )
   AND item.tenant_id=sqlc.arg(tenant_id)::text AND item.kind='task' AND item.archived_at IS NULL
   AND item.task_execution_status IN ('running','waiting_for_approval')

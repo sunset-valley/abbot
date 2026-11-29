@@ -18,13 +18,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/teamhub ./cmd/teamhub && \
 	CGO_ENABLED=0 go build -trimpath -o /out/teamhub-account ./cmd/account && \
 	CGO_ENABLED=0 go build -trimpath -o /out/teamhub-skill-package-audit ./cmd/skill-package-audit
 
-FROM alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f AS runtime-dependencies
-RUN apk add --no-cache ffmpeg
-
-FROM dependencies AS release-dependencies
-COPY --from=runtime-dependencies /usr/bin/ffmpeg /release-dependencies/ffmpeg
-
-FROM runtime-dependencies AS runtime-base
+FROM alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f AS runtime-base
 RUN addgroup -S teamhub && adduser -S -G teamhub teamhub
 RUN mkdir -p /data && chown teamhub:teamhub /data
 WORKDIR /app

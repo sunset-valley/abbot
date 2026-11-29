@@ -88,7 +88,7 @@ Linger's data.
 
 ```bash
 pnpm install
-pnpm dev                          # web, TeamHub, node-services, LiveKit
+pnpm dev                          # web, TeamHub, node-services
 pnpm --filter @abbot/web check    # web typecheck + lint + tests
 ```
 
@@ -132,8 +132,8 @@ Linger itself builds on these open-source projects, and Abbot benefits from
 them too: [PolyStrata](https://github.com/simplexai-labs/PolyStrata),
 [BlockNote](https://github.com/TypeCellOS/BlockNote), [Yjs](https://github.com/yjs/yjs),
 [Hocuspocus](https://github.com/ueberdosis/hocuspocus),
-[Hindsight](https://github.com/vectorize-io/hindsight), [Cua](https://github.com/trycua/cua),
-[LiveKit](https://github.com/livekit/livekit) and [River](https://github.com/riverqueue/river).
+[Hindsight](https://github.com/vectorize-io/hindsight), [Cua](https://github.com/trycua/cua)
+and [River](https://github.com/riverqueue/river).
 [NOTICE](NOTICE) lists every third-party component and its license.
 
 ## License

@@ -229,7 +229,8 @@ Gateway and runs Agents. The daemon exits with the app.
   services on launch with `installer.js --resume`, which also restarts them
   when the instance's `user.env` changed. Before it starts the installer
   (`--resume`, or the installer that sets up) it asks
-  `session.resolveProxy` for the Soniox websocket URL (`system-proxy.ts`,
+  `session.resolveProxy` for Composio's API URL, standing in for every outside
+  call the services make (`system-proxy.ts`,
   at most 1.5 s, alongside the Node runtime check) and passes an HTTP
   proxy, the first choice of a fixed or PAC setting, as
   `LINGER_SYSTEM_HTTPS_PROXY`; the installer gives it to TeamHub and
@@ -328,7 +329,7 @@ Gateway and runs Agents. The daemon exits with the app.
   the renewal named when it never bound a Daemon Identity and has no Agents
   (the orphan that earlier Set Up Again left), in the same transaction.
   Before installing or resuming it moves the
-  `COMPOSIO_API_KEY`, `SONIOX_API_KEY`, `XAI_API_KEY` and `TZ` of an unpacked
+  `COMPOSIO_API_KEY` and `TZ` of an unpacked
   source package's `.env` into `<home>/instances/desktop/user.env` once and
   deletes that `.env` (never a `LINGER_CHECKOUT`'s), logging only the names
   of other values it drops; the installer reads only `user.env` for the
@@ -342,16 +343,12 @@ Gateway and runs Agents. The daemon exits with the app.
   folder, or no signed-in runtime with each runtime's reported state) and logs
   `local_server.another_me_missing` or
   `local_server.computer_offline_after_agents`. Customize → API keys takes the
-  Composio key only (`provider-keys.ts`); voice keys are saved in the app,
-  and a `SONIOX_API_KEY` or `XAI_API_KEY` written into `user.env` by hand
-  still reaches the services and overrides the app's. Install saves the edits
+  Composio key only (`provider-keys.ts`). Install saves the edits
   before the installer starts (`installer.js --instance desktop --user-keys`,
   the keys on stdin) into the owner-only `instances/desktop/user.env` of the
   install location, and the page only learns which keys are saved. Both
   engines pass them to the services whenever they are configured (an edit
-  runs a new job even after a finished one); Native also starts its bundled
-  LiveKit whenever this computer has voice tools, with or without a voice
-  key (see Source Package and Release). There is no settings page
+  runs a new job even after a finished one). There is no settings page
   after setup yet: keys change on the next Install or Try Again.
   When the setup window opens and runs `inspect()`, in addition to prewarming
   Node, `LocalServer` silently pre-stages a bundled local source archive (source
@@ -398,8 +395,9 @@ Gateway and runs Agents. The daemon exits with the app.
   Desktop logs and `config.json`, the installer job JSON and logs, the
   instance JSON and service logs under each install home. Credential files (`gateway.json`, `caller.key`,
   `control.key`, `credential.json`, `launch.html`, `*.env`, `*.input.json`,
-  keys, cookies, databases) never go in, every saved voice key is replaced
-  wherever a log printed it, and every text passes through `redact` plus a
+  keys, cookies, databases) never go in, every key value `user.env` holds
+  (including a stale `SONIOX_API_KEY` or `XAI_API_KEY` an older install left)
+  is replaced wherever a log printed it, and every text passes through `redact` plus a
   secret-key JSON filter, and the person's home folder becomes `~`. It also
   bundles the newest bounded `localmodels` active source state
   (`runtime/localmodels/state/model-source.json`), per-model library records
@@ -474,29 +472,6 @@ Gateway and runs Agents. The daemon exits with the app.
   each allowed `UNREACHABLE_PROBE_TIMEOUT_MS` (longer than the launch's 1 s
   fast check), so a server slowed by heavy load is not taken for a stopped
   one; a resume that fails shows the start failure page as on launch.
-- `src/main/voice-window.ts`: the floating voice window. Electron cannot open
-  Document Picture-in-Picture windows, so the SPA opens a small native window
-  with `window.open("")` under the target `linger-voice-window-<n>`
-  (`voiceWindowRequest` in `navigation.ts` allows only that, from the server's
-  page; every other `window.open` is still denied) and renders its Voice Mode
-  or Recording window into it, so the call and its state stay in the main
-  page. The window is always on top (on every macOS Space), has no
-  parent so it stays up when the main window is minimized or closed to the
-  tray, and closes with the page (reload, crash, main window closed). While it
-  is open the page is not background-throttled. Only a window the main page
-  itself opened is kept; one from a frame in it is destroyed. It opens at the
-  bottom right of the main window's screen and resizes down to 240x96. Its
-  title is the one the page gives it in the interface language (in English,
-  "Meeting"); a blank title keeps "Linger". It is moved by its native title bar,
-  cannot be minimized, and its close button ends the call or the recording;
-  it has no way back into the page or to the main window, and the app has no
-  in-page voice windows. `lingerDesktop.voiceWindow.floats` tells the SPA the
-  app supports this; an app without `voiceWindow` keeps the in-page windows.
-  Stacking (`voiceWindowLevel`, `voiceWindowOptions`): macOS floats it at
-  `floating` on every Space and over full-screen apps; Linux uses
-  `pop-up-menu`. The main window showing, restoring or taking focus,
-  and a display being added, removed or changed, call `setAlwaysOnTop(true)`
-  again, which only restacks it; never toggle it off and on.
 - `src/shell/*.html`: app-owned pages (title bar, offline/setup page). They
   have no network access and talk to the main process via `src/preload/shell.ts`.
   Their text lives in the `*.messages.ts` beside them; the main process
@@ -679,7 +654,7 @@ home> --stop-local-models` (the mode and the log events keep that name)
 
 Read [Packaging Details](../../docs/desktop-release.md#packaging-details) before
 changing `build.mjs`, `packaging/`, `distribution/`, the source package, or the
-bundled native PostgreSQL, voice tools, TeamHub, or services, and before
+bundled native PostgreSQL, TeamHub, or services, and before
 building a package.
 
 ## Development Environment

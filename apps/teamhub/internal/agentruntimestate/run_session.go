@@ -67,13 +67,6 @@ func (s *Service) ClaimLocalRun(ctx context.Context, input ClaimLocalRunInput) (
 		if !isNoRows(err) {
 			return ClaimLocalRunResult{}, err
 		}
-		live, err := queries.VoiceLiveOwnsContext(ctx, input.ContextKey)
-		if err != nil {
-			return ClaimLocalRunResult{}, err
-		}
-		if live {
-			return ClaimLocalRunResult{}, nil
-		}
 		for {
 			queued, err := queries.LockNextQueuedAgentLocalRun(ctx, input.ContextKey)
 			if isNoRows(err) {
@@ -116,12 +109,6 @@ func (s *Service) ClaimLocalRun(ctx context.Context, input ClaimLocalRunInput) (
 				return ClaimLocalRunResult{}, err
 			}
 			result, err := claimedRunResult(ctx, queries, owner, claimed)
-			if err != nil {
-				return ClaimLocalRunResult{}, err
-			}
-			// A queued input may predate Live. Enrich it only when Meta actually
-			// resumes, under the same Context lock and transaction as the claim.
-			result.Run.Inputs[0].RuntimeInput, err = attachLiveHandover(ctx, queries, owner, result.Run.Inputs[0].RuntimeInput)
 			if err != nil {
 				return ClaimLocalRunResult{}, err
 			}

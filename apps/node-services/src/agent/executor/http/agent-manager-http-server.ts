@@ -430,9 +430,7 @@ const createAgentManagerHttpApp = <TRuntimeSettings>(
       if (
         !isRecord(body) ||
         !isRecord(body.arguments) ||
-        !["browser", "playground", "feishu_mail"].includes(
-          String(body.server),
-        ) ||
+        body.server !== "feishu_mail" ||
         (body.deadline_ms !== undefined &&
           (!Number.isInteger(body.deadline_ms) ||
             Number(body.deadline_ms) < 1_000 ||

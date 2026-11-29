@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voice"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/pocketnote"
 )
 
 func TestPocketNoteDayTurnsOverAtLocalMidnight(t *testing.T) {
@@ -19,8 +19,8 @@ func TestPocketNoteDayTurnsOverAtLocalMidnight(t *testing.T) {
 		{lastSecond.Add(time.Second).In(time.FixedZone("PDT", -7*3600)), "2026-10-02"},
 	}
 	for _, tc := range cases {
-		if got := voice.PocketNoteDay(tc.now).Format(voice.PocketNoteDateLayout); got != tc.want {
-			t.Errorf("voice.PocketNoteDay(%s) = %s, want %s", tc.now, got, tc.want)
+		if got := pocketnote.PocketNoteDay(tc.now).Format(pocketnote.PocketNoteDateLayout); got != tc.want {
+			t.Errorf("pocketnote.PocketNoteDay(%s) = %s, want %s", tc.now, got, tc.want)
 		}
 	}
 }

@@ -57,7 +57,7 @@ func TestDecodeInvalidationNotification(t *testing.T) {
 	}
 	for _, payload := range []string{
 		`{"topic":"tenant:tenant_1","kind":"invalidate.secrets","resource_id":"x","sequence":0,"revision":0}`,
-		`{"topic":"tenant:tenant_1","kind":"voice.changed","resource_id":"x","sequence":1,"revision":0}`,
+		`{"topic":"tenant:tenant_1","kind":"room.event","resource_id":"x","sequence":1,"revision":0}`,
 		`{"topic":"tenant:tenant_1","kind":"invalidate.document","resource_id":"document_1","sequence":3,"revision":0}`,
 		`{"topic":"tenant:tenant_1","kind":"invalidate.room","resource_id":"room_1","sequence":0,"revision":2}`,
 	} {
@@ -72,7 +72,7 @@ func TestHumanEventsTopicFollowsRoomEventsAndHints(t *testing.T) {
 	subscription := broker.Subscribe(HumanEventsTopic)
 	defer subscription.Close()
 	broker.Publish(Event{Topic: "room:room_1", Kind: "message.draft.changed", ResourceID: "draft_1", Revision: 2})
-	broker.Publish(Event{Topic: "voice:voice_1", Kind: "voice.changed", ResourceID: "voice_1", Sequence: 1})
+	broker.Publish(Event{Topic: "agent-inbox:agent_1", Kind: "context.changed", ResourceID: "context_1", Revision: 1})
 	broker.Publish(Event{Topic: "room:room_1", Kind: "room.event", ResourceID: "event_1", Sequence: 3})
 	broker.Publish(Event{Topic: "tenant:tenant_1", Kind: "invalidate.computers", ResourceID: "tenant_1"})
 	burst := subscription.Drain(<-subscription.Events())

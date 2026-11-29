@@ -21,8 +21,7 @@ export const setupMessages = defineMessages("setup", {
   runtimeHint: "Choose which account to sign in with.",
   auto: "Auto",
   appIntegrations: "App integrations (optional)",
-  appIntegrationsHint:
-    "Composio connects apps; turn on voice inside the app. Keys stay on this computer.",
+  appIntegrationsHint: "Composio connects apps. Keys stay on this computer.",
   composioKey: "Composio API key",
   show: "Show",
   hide: "Hide",

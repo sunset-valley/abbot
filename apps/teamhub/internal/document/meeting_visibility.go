@@ -1,5 +1,20 @@
 package document
 
+import (
+	"context"
+
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/store"
+)
+
+// HideMeeting removes a meeting from the Space's Meetings only. The Capture,
+// its Documents and what Memory already took in are kept. It reports whether
+// the meeting existed.
+func (s *Service) HideMeeting(ctx context.Context, tenantID, captureSessionID string) (bool, error) {
+	return store.New(s.pool).HideMeeting(ctx, store.HideMeetingParams{
+		CaptureSessionID: captureSessionID, TenantID: tenantID,
+	})
+}
+
 // Meetings is a virtual reading view, not a new placement or access grant.
 // A Capture-linked source recording always belongs to Meetings, independent of
 // processing status. Final audio/transcript move only while both are active.

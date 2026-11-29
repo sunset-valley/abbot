@@ -33,11 +33,8 @@ components:
     TaskProgressSnapshot:
       type: object
       additionalProperties: false
-      required: [live_foreground, tasks]
+      required: [tasks]
       properties:
-        live_foreground:
-          type: boolean
-          description: A Live call coordinates this Meta's work now; tasks is then empty and nothing else is read.
         agent_last_spoke_at:
           type: string
           format: date-time

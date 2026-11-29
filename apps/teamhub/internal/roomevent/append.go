@@ -124,21 +124,3 @@ func MemberRemoved(member httpapi.RoomMember) any {
 		Member httpapi.RoomMember `json:"member"`
 	}{Kind: "room.member.removed", Member: member}
 }
-
-func AppendCaptureSessionChanged(
-	ctx context.Context,
-	queries *store.Queries,
-	tenantID, roomID, actorID, sessionID, status string,
-) error {
-	if roomID == "" {
-		return nil
-	}
-	_, err := Append(ctx, queries, Input{
-		TenantID: tenantID, RoomID: roomID, EventType: "capture.session.changed",
-		ActorID: actorID, ResourceID: sessionID,
-		Payload: map[string]any{
-			"kind": "capture.session.changed", "session_id": sessionID, "status": status,
-		},
-	})
-	return err
-}

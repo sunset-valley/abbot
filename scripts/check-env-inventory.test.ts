@@ -36,18 +36,11 @@ describe("env inventory", () => {
           "const a = process.env.DIRECT_READ;",
           'const b = env["INDEXED_READ"];',
           'const c = requiredEnvironment(env, "HELPER_READ");',
-          'const d = required("SONIOX_API_KEY");',
-          'const e = required("lowercase");',
+          'const e = requiredEnvironment(env, "lowercase");',
           'const f = readListenAddress(\n  env,\n  "LISTEN_READ",\n  fallback,\n);',
         ].join("\n"),
       ).sort(),
-    ).toEqual([
-      "DIRECT_READ",
-      "HELPER_READ",
-      "INDEXED_READ",
-      "LISTEN_READ",
-      "SONIOX_API_KEY",
-    ]);
+    ).toEqual(["DIRECT_READ", "HELPER_READ", "INDEXED_READ", "LISTEN_READ"]);
   });
 
   it("sees variables kept as data and read later", () => {

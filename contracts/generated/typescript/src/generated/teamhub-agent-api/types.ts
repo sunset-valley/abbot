@@ -1576,7 +1576,7 @@ export interface components {
       entry_document_id?: components["schemas"]["Id"];
       entry_document_version_id?: components["schemas"]["Id"];
     } & (unknown | unknown);
-    /** @description A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it. */
+    /** @description A finished recording's quick notes. Messages recorded with it stay readable; no flow creates it, and a Human Message carrying it is refused. */
     MeetingNotesSegment: {
       /**
        * @description discriminator enum property added by openapi-typescript

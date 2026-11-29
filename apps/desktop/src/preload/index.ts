@@ -99,7 +99,6 @@ const api: LingerDesktopApi = {
       },
     },
   },
-  voiceWindow: { floats: true },
   language: {
     set: (language) => ipcRenderer.invoke(IPC.languageSet, language),
   },

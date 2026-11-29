@@ -7,19 +7,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voice"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/pocketnote"
 	httpapi "github.com/simplexai-labs/linger/contracts-go/teamhubpublic"
 )
 
 func (a *App) listPocketNotes(c *gin.Context) {
 	params := contractParams[httpapi.ListPocketNotesParams](c)
-	limit := voice.PocketNoteDefaultLimit
+	limit := pocketnote.PocketNoteDefaultLimit
 	if params.Limit != nil {
 		limit = *params.Limit
 	}
 	var before pgtype.Date
 	if params.Cursor != nil {
-		day, err := time.Parse(voice.PocketNoteDateLayout, *params.Cursor)
+		day, err := time.Parse(pocketnote.PocketNoteDateLayout, *params.Cursor)
 		if err != nil {
 			a.writeError(c, http.StatusBadRequest, "INVALID_CURSOR", "Pocket Note cursor is invalid")
 			return
@@ -35,7 +35,7 @@ func (a *App) listPocketNotes(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, err := a.voice.ListPocketNotes(ctx, tenantID, ownerID, before, limit)
+	page, err := a.pocketNotes.ListPocketNotes(ctx, tenantID, ownerID, before, limit)
 	if err != nil {
 		a.internalError(c, "list Pocket Notes", err)
 		return
@@ -47,7 +47,7 @@ func (a *App) listPocketNotes(c *gin.Context) {
 // page list only ever holds days the Human actually wrote on.
 func (a *App) putTodayPocketNote(c *gin.Context) {
 	var request httpapi.PocketNoteUpdateRequest
-	if decodeJSON(c, &request) != nil || utf8.RuneCountInString(request.Text) > voice.PocketNoteMaxRunes {
+	if decodeJSON(c, &request) != nil || utf8.RuneCountInString(request.Text) > pocketnote.PocketNoteMaxRunes {
 		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "text must be a string of at most 20000 characters")
 		return
 	}
@@ -56,7 +56,7 @@ func (a *App) putTodayPocketNote(c *gin.Context) {
 	if !ok {
 		return
 	}
-	note, err := a.voice.PutTodayPocketNote(ctx, tenantID, ownerID, request.Text)
+	note, err := a.pocketNotes.PutTodayPocketNote(ctx, tenantID, ownerID, request.Text)
 	if err != nil {
 		a.internalError(c, "write Pocket Note", err)
 		return
@@ -68,8 +68,8 @@ func (a *App) putTodayPocketNote(c *gin.Context) {
 // only earlier days can be deleted; what Memory already took in is kept.
 func (a *App) deletePocketNote(c *gin.Context) {
 	noteDate := c.Param("noteDate")
-	day, err := time.Parse(voice.PocketNoteDateLayout, noteDate)
-	if err != nil || !day.Before(voice.PocketNoteDay(time.Now())) {
+	day, err := time.Parse(pocketnote.PocketNoteDateLayout, noteDate)
+	if err != nil || !day.Before(pocketnote.PocketNoteDay(time.Now())) {
 		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "Only a day before today can be deleted")
 		return
 	}
@@ -77,7 +77,7 @@ func (a *App) deletePocketNote(c *gin.Context) {
 	if !ok {
 		return
 	}
-	err = a.voice.HidePocketNote(c.Request.Context(), tenantID, ownerID, day)
+	err = a.pocketNotes.HidePocketNote(c.Request.Context(), tenantID, ownerID, day)
 	if err != nil {
 		a.internalError(c, "delete Pocket Note", err)
 		return

@@ -3352,7 +3352,7 @@ type Id = string
 // ManifestVersion Immutable strict Semantic Version for a Skill Manifest.
 type ManifestVersion = string
 
-// MeetingNotesSegment A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it.
+// MeetingNotesSegment A finished recording's quick notes. Messages recorded with it stay readable; no flow creates it, and a Human Message carrying it is refused.
 type MeetingNotesSegment struct {
 	// CaptureId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	CaptureId Id `json:"capture_id"`

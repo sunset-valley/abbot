@@ -464,7 +464,6 @@ describe("desktop-release.sh build", () => {
             manifestSha256: "b".repeat(64),
           },
           nativeSources: [],
-          voiceTools: [],
         },
         null,
         2,

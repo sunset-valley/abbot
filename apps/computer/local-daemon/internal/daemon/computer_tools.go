@@ -6,23 +6,17 @@ import (
 	"errors"
 	"time"
 
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/linger/localtools"
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/linger/transport"
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/protocol"
 	wire "github.com/simplexai-labs/linger/contracts-go/runnergateway"
 )
 
-type liveBrowserTools interface {
-	CallLiveBrowser(context.Context, string, string, string, string, string, json.RawMessage) (json.RawMessage, error)
-}
-
 func (d *Daemon) handleComputerTool(ctx context.Context, stream transport.Stream, command protocol.Command) error {
 	var request struct {
-		ToolSessionID string          `json:"tool_session_id"`
-		Server        string          `json:"server"`
-		Name          string          `json:"tool_name"`
-		Arguments     json.RawMessage `json:"arguments"`
-		DeadlineMS    int64           `json:"deadline_ms"`
+		Server     string          `json:"server"`
+		Name       string          `json:"tool_name"`
+		Arguments  json.RawMessage `json:"arguments"`
+		DeadlineMS int64           `json:"deadline_ms"`
 	}
 	if json.Unmarshal(command.Payload, &request) != nil || request.DeadlineMS < 1000 || request.DeadlineMS > 120000 {
 		return errors.New("invalid Computer tool command")
@@ -57,29 +51,11 @@ func (d *Daemon) handleComputerTool(ctx context.Context, stream transport.Stream
 	} else {
 		callCtx, cancel := context.WithTimeout(ctx, time.Duration(request.DeadlineMS)*time.Millisecond)
 		defer cancel()
-		var err error
-		switch request.Server {
-		case "browser":
-			if tools, ok := d.localTools.(liveBrowserTools); ok {
-				var data json.RawMessage
-				data, err = tools.CallLiveBrowser(callCtx, command.TenantID, command.OwnerActorID, command.AgentID, request.ToolSessionID, request.Name, request.Arguments)
-				if err == nil {
-					result, err = liveBrowserResult(data)
-				}
-			}
-		case "playground":
-			result, err = d.callPlayground(callCtx, command.TenantID, command.AgentID, request.Name, request.Arguments)
-		case "feishu_mail":
-			if d.feishuMail != nil {
-				result = d.feishuMail.Call(callCtx, request.Name, request.Arguments)
-			}
-		}
-		if failure := localtools.BrowserCallNotRun(err); failure != "" {
-			// Nothing ran: the owner's Chrome is not connected or is busy,
-			// or the Computer has no browser for the Agent profile.
-			result = map[string]any{"status": failure}
-		} else if err != nil {
-			result = map[string]any{"status": "outcome_unknown", "detail": "Local tool did not confirm its result; inspect the current state before retrying."}
+		// Only Feishu mail is served. An older TeamHub may still ask for the
+		// retired Live voice servers ("browser", "playground"); they stay
+		// unavailable.
+		if request.Server == "feishu_mail" && d.feishuMail != nil {
+			result = d.feishuMail.Call(callCtx, request.Name, request.Arguments)
 		}
 	}
 	encodedResult, err := json.Marshal(result)
@@ -95,16 +71,4 @@ func (d *Daemon) handleComputerTool(ctx context.Context, stream transport.Stream
 		return err
 	}
 	return stream.Send(ctx, protocol.Event{Type: protocol.EventComputerToolResult, ProtocolVersion: protocol.Version, CommandID: command.CommandID, RunnerID: command.RunnerID, Payload: payload})
-}
-
-// liveBrowserResult is a browser tool's own result, delivered as ok: it
-// replaces the unavailable placeholder, and a failed browser action is the
-// result's isError, not this status.
-func liveBrowserResult(data json.RawMessage) (map[string]any, error) {
-	result := map[string]any{}
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, err
-	}
-	result["status"] = "ok"
-	return result, nil
 }

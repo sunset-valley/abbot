@@ -42,7 +42,7 @@ For a full core acceptance, select the journeys exposed by the target deployment
 For a routine change, select affected journeys and their shared boundaries.
 Record disabled capabilities and missing dependencies instead of silently omitting them.
 Also exercise [personal meeting visibility](library.md#meetings-and-personal-visibility) and [Pocket Notes/Profile](wiki.md#pocket-notes-and-current-profile) when available.
-Voice and proactive behavior have additional recipes below. Supplier events require their own authorized connections; private-chat proactive review is enabled by default.
+Proactive behavior has an additional recipe below. Supplier events require their own authorized connections; private-chat proactive review is enabled by default.
 
 ## Release and release candidate regression
 
@@ -55,24 +55,22 @@ A release report without this journey, or with a target marked blocked, does not
 Use this table to reconcile the map with the capabilities in `docs/` and the [README](../../../../README.md).
 A recipe row is a test definition, not a passing result. Mark each selected variant in the run report.
 
-| Product capability                 | Required recipe and important branches                                                                                                                                                                                                                                    | Conditional dependency                                                                                      |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Room collaboration                 | [Rooms](rooms.md): account/session/settings, Room/Thread, drafts, activity, shares, membership denial                                                                                                                                                                     | A second Human for access comparisons                                                                       |
-| Document and Workspace             | [Documents](documents.md) and [Library](library.md): editing, History, comments, permissions, previews, folders and cross-entry identity                                                                                                                                  | Document Runtime; real Agent for comment responses                                                          |
-| Work Items and Tasks               | [Tasks](tasks.md): ordinary responsibility changes, Dashboard, direct Task delegation, action approvals, state/resumption, Meta delivery, shared files, Routine pause/delete                                                                                              | Real Computer and model for execution                                                                       |
-| Agent memory                       | [Agent memory](wiki.md#agent-memory-across-rooms): extraction, publication, fresh Room use, correction, isolation                                                                                                                                                         | The Agent's online Computer with signed-in Codex or Claude Code; no model gateway                           |
-| Agent execution                    | [Lifecycle](rooms.md#execution-lifecycle): initialization, queued input, prepared Context update, Stop, interrupted Run and next request                                                                                                                                  | Real Runtime; distinguish idle reconnect from interruption                                                  |
-| Runtime and Local Computer         | [Local Computer](local-computer.md), [Agent entry](rooms.md#agent-entry-and-response) and [configuration](rooms.md#agent-configuration-skills-and-deletion): install, enroll, offline, removal/revocation, busy guards                                                    | Run native platform checks separately on macOS/Linux                                                        |
-| Desktop Client and Local Installer | [Desktop & Installer](desktop-and-installer.md): packaged `.dmg`/`.tar.gz` install, Quick Install, Connect to Server, auto-updater, floating voice window, OS permissions, diagnostics, loopback manager CSRF/session auth, port recovery, uninstall and legacy migration | Native macOS arm64 (14.0+), Linux x64 (glibc ≥ 2.35); isolated `LINGER_DESKTOP_USER_DATA` and `LINGER_HOME` |
-| BYOK and Model Source              | [BYOK & Model Source](byok.md): BYOK base URL + path + endpoint, error pass-through, active-Run guard, managed Pi provisioning, retired local source refusal, quit/resume, scheduling                                                                                     | Computer ≥ 0.56.0 + real/stub endpoint for BYOK                                                             |
-| Files, Skill, CLI and MCP          | [File delivery](documents.md#agent-file-delivery), [Skills](rooms.md#agent-configuration-skills-and-deletion), [Connected Apps](tasks.md#connected-apps-and-external-tools)                                                                                               | Exact Skill binding; authorized supplier for external effects                                               |
-| Personal Wiki                      | [Wiki](wiki.md): source admission, nightly and meeting refresh, preview, publication, grounded and unanswered questions, failed refresh ends, answer benchmark, Notes/Profile                                                                                             | Wiki worker, model, Another Me; a nightly, meeting, mailbox or operator refresh trigger                     |
-| Hardware Voice                     | [Voice](#voice-input-and-recording) and [meetings](library.md#meeting-archive-separation): recording, transcription, Ask → Agent → Task, interruption/recovery                                                                                                            | LiveKit, ASR, microphone/device, configured runtime                                                         |
-| Voice Mode                         | [Voice](#voice-input-and-recording): continuous dictation, endpointing, one message per turn, stop/restart                                                                                                                                                                | Live media and speech provider; separate from meeting recording                                             |
-| Global search                      | [Search](library.md#search-and-return-to-context): message/Thread, Document body, Agent, Room, inaccessible/deleted objects                                                                                                                                               | Current searchable content and second identity                                                              |
-| Canvas                             | [Canvas](documents.md#canvas-and-human-edits): co-edit, Human text preservation, images, draft/send and supplier failure                                                                                                                                                  | Gmail test account/object for actual external delivery                                                      |
-| Proactive reminders                | [Proactive reminders](#routines-and-proactive-reminders): private-chat review, quiet wake, suppression, deduplication, feedback and removal                                                                                                                               | Another Me and a ready Computer; authorized supplier only for app-event variants                            |
-| User Memory                        | [memory.md delivery](wiki.md#user-memory-delivery-to-another-me): Profile bootstrap, published version, new and existing Context delivery, correction; [nightly maintenance](wiki.md#maintenance-schedule)                                                                | Memory maintenance and Another Me; distinct from Agent memory                                               |
+| Product capability                 | Required recipe and important branches                                                                                                                                                                                                             | Conditional dependency                                                                                      |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Room collaboration                 | [Rooms](rooms.md): account/session/settings, Room/Thread, drafts, activity, shares, membership denial                                                                                                                                              | A second Human for access comparisons                                                                       |
+| Document and Workspace             | [Documents](documents.md) and [Library](library.md): editing, History, comments, permissions, previews, folders and cross-entry identity                                                                                                           | Document Runtime; real Agent for comment responses                                                          |
+| Work Items and Tasks               | [Tasks](tasks.md): ordinary responsibility changes, Dashboard, direct Task delegation, action approvals, state/resumption, Meta delivery, shared files, Routine pause/delete                                                                       | Real Computer and model for execution                                                                       |
+| Agent memory                       | [Agent memory](wiki.md#agent-memory-across-rooms): extraction, publication, fresh Room use, correction, isolation                                                                                                                                  | The Agent's online Computer with signed-in Codex or Claude Code; no model gateway                           |
+| Agent execution                    | [Lifecycle](rooms.md#execution-lifecycle): initialization, queued input, prepared Context update, Stop, interrupted Run and next request                                                                                                           | Real Runtime; distinguish idle reconnect from interruption                                                  |
+| Runtime and Local Computer         | [Local Computer](local-computer.md), [Agent entry](rooms.md#agent-entry-and-response) and [configuration](rooms.md#agent-configuration-skills-and-deletion): install, enroll, offline, removal/revocation, busy guards                             | Run native platform checks separately on macOS/Linux                                                        |
+| Desktop Client and Local Installer | [Desktop & Installer](desktop-and-installer.md): packaged `.dmg`/`.tar.gz` install, Quick Install, Connect to Server, auto-updater, OS permissions, diagnostics, loopback manager CSRF/session auth, port recovery, uninstall and legacy migration | Native macOS arm64 (14.0+), Linux x64 (glibc ≥ 2.35); isolated `LINGER_DESKTOP_USER_DATA` and `LINGER_HOME` |
+| BYOK and Model Source              | [BYOK & Model Source](byok.md): BYOK base URL + path + endpoint, error pass-through, active-Run guard, managed Pi provisioning, retired local source refusal, quit/resume, scheduling                                                              | Computer ≥ 0.56.0 + real/stub endpoint for BYOK                                                             |
+| Files, Skill, CLI and MCP          | [File delivery](documents.md#agent-file-delivery), [Skills](rooms.md#agent-configuration-skills-and-deletion), [Connected Apps](tasks.md#connected-apps-and-external-tools)                                                                        | Exact Skill binding; authorized supplier for external effects                                               |
+| Personal Wiki                      | [Wiki](wiki.md): source admission, nightly and meeting refresh, preview, publication, grounded and unanswered questions, failed refresh ends, answer benchmark, Notes/Profile                                                                      | Wiki worker, model, Another Me; a nightly, meeting, mailbox or operator refresh trigger                     |
+| Global search                      | [Search](library.md#search-and-return-to-context): message/Thread, Document body, Agent, Room, inaccessible/deleted objects                                                                                                                        | Current searchable content and second identity                                                              |
+| Canvas                             | [Canvas](documents.md#canvas-and-human-edits): co-edit, Human text preservation, images, draft/send and supplier failure                                                                                                                           | Gmail test account/object for actual external delivery                                                      |
+| Proactive reminders                | [Proactive reminders](#routines-and-proactive-reminders): private-chat review, quiet wake, suppression, deduplication, feedback and removal                                                                                                        | Another Me and a ready Computer; authorized supplier only for app-event variants                            |
+| User Memory                        | [memory.md delivery](wiki.md#user-memory-delivery-to-another-me): Profile bootstrap, published version, new and existing Context delivery, correction; [nightly maintenance](wiki.md#maintenance-schedule)                                         | Memory maintenance and Another Me; distinct from Agent memory                                               |
 
 Also reconcile Web routes in `apps/web/src/app/router.tsx`: login, Computer connection,
 Room, stable Document links, shared Document/history links, Library/Wiki/Wiki preview/Meetings,
@@ -122,57 +120,13 @@ The repository entry is `make check-e2e` (`pnpm test:e2e`): the config test, the
 Logout, staying on the login page after reload, and wrong password are in `room-login-chain.spec.ts`.
 No E2E covers an Agent reply; that needs a deterministic model gateway that does not exist.
 The default `verify.sh` starts real TeamHub, Document Runtime and PostgreSQL.
-It does not provide a product Agent, real model, external account or audio service.
+It does not provide a product Agent, real model or external account.
 When serving built Web assets, verify the build mode as well as the Git revision.
 Every E2E build writes production assets to `apps/web/dist`; do not rebuild while a server is using that directory.
 Runner smoke/soak uses real local processes with simulated dependencies.
 Runner live still simulates TeamHub; a passing command does not prove the complete product journey.
 
 ## Conditional journeys
-
-### Voice input and recording
-
-For physical microphone loopback, check the test speaker mute state and restore it after playback. Record the human transcript, distinct agent reply, and inbound/outbound media separately. Report word errors even when transport passes.
-
-Read [Voice](../../../../docs/voice.md).
-Reuse the voice unit tests under `apps/web/src/features/rooms`, `make check-voice-runtime`, and the [acceptance prerequisites](../../../../apps/voice-runtime/acceptance/).
-Use an actual microphone and the configured speech services for a real audio claim.
-Speak a known short phrase; check transcription, one intended message, draft preservation and released microphone access after stopping.
-For recording, stop and reopen the actual recording and transcript.
-If testing an audio request to an Agent, verify its separate delivered answer or Task result.
-Keep audio, transcript, message IDs and visible status evidence.
-Start a recording from the sidebar **Meetings** control (`New Meeting` when switching from Live while saving). The production entry selects the Human's Another Me Direct Room (`recording-entry.tsx`).
-Keep recording and its final audio, transcript and completion message in that same Room when navigating elsewhere.
-On Linger Desktop, verify the floating Voice Mode and Recording window separately ([Desktop & Installer](desktop-and-installer.md#floating-voice-mode-and-recording-window)).
-Spoken words are transcription, not control commands: saying "stop" must not stop the recording or silently create a Task.
-Submit two different Ask messages. First ask a factual question that only the confirmed transcript answers.
-Then explicitly request a background Task with a unique file marker. Correlate the sent receipt with the single private Room message and its recording-context attachment.
-Another Me can answer or ask for clarification instead of creating a Task. Record what it actually did. Only mark Task delivery passed after a distinct Task and its usable output exist.
-When an Agent was just moved between Computers, test Ask before an ordinary Room turn. A connected Computer does not prove its Agent is ready. Record a subsequent successful retry separately.
-Use the recorder's Stop control and reopen the saved transcript.
-The service also supports other Agent Direct Rooms. Test that boundary separately from the production entry:
-one unavailable Direct Room peer must not block another capture's completion; restoring it delivers exactly one completion message.
-Reuse `TestVoiceCompletionRetriesOneRoomWithoutBlockingAnother`; its synthetic media does not prove real audio.
-Interrupt the owned network/session and verify the documented local buffering/upload recovery without duplicate transcript or Task.
-For Voice Mode, verify endpointing, overlapping draft edits, duplicate events, stop and a subsequent fresh session.
-Prerecorded audio can verify provider transport/transcription; it does not prove microphone capture, acoustics or device recovery.
-On a remote Compose install, confirm a LiveKit signaling endpoint **and** its advertised media ports are reachable by both the browser and the workers. Test Live only when a live worker has registered. Do not place provider keys in evidence.
-When the UI shows Listening without a message, distinguish a live input track, increasing outbound packet counts and audio energy, the server's accepted turn, and a persisted reply. For a fixed audio file, record the distinct Human and Agent message IDs plus inbound audio energy. For a real microphone, test a fresh phrase; a previous file-input reply cannot satisfy that check.
-Do not count mocked LiveKit events as actual audio or actual provider transcripts.
-If the deployment disables a capability, verify its unavailable state and report the real-audio journey as skipped.
-
-Voice needs `TEAMHUB_VOICE_MEDIA=on` (the default), `LINGER_SECRET_SEED`, and `ffmpeg`/`ffprobe` on `PATH`.
-Each feature also needs its provider key: `SONIOX_API_KEY` for recording and dictation, `XAI_API_KEY` for Live.
-A key comes from the environment or is saved in the app; an environment key wins and cannot be replaced from the app.
-When `voice_available` is true without a saved Soniox key, the Voice Mode button, Pocket Note microphone and Meetings recording control remain visible and open `VoiceKeyDialog` on click; Voice Mode also runs Grok Live with `XAI_API_KEY` alone without Soniox.
-Live also needs the `LIVEKIT_*` media service. Live tools such as Slack, documents, routines and Agent creation each need their own connection or permission.
-
-Check the key paths separately:
-
-- Settings → Account → API keys shows the Composio row, plus Soniox and xAI rows only when `voice_available` is true.
-- Saving a key in the voice dialog applies without a restart; the voice workers start within seconds. Record the policy read before and after.
-- With the key in the environment, the API keys row shows `Set by your server` / `Set with <ENV_VAR> on the server.` and hides the edit button; direct `PUT /v0/voice-provider-keys/{provider}` conflict returns HTTP `409 VOICE_KEY_FROM_ENVIRONMENT`.
-- A saved key is shared by everyone on the server and TeamHub currently exposes only `PUT /v0/voice-provider-keys/{provider}` (no public `DELETE` route or UI removal button). Use a disposable test environment/database and never put keys in evidence.
 
 ### Routines and proactive reminders
 

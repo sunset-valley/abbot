@@ -63,42 +63,6 @@ func (q *Queries) DeleteExpiredRoutineEventDeliveries(ctx context.Context, rowLi
 	return result.RowsAffected(), nil
 }
 
-const deleteExpiredVoiceSessions = `-- name: DeleteExpiredVoiceSessions :execrows
-DELETE FROM voice_sessions WHERE id IN (
-  SELECT voice.id FROM voice_sessions voice
-  WHERE voice.closed_at<now()-interval '7 days'
-    AND NOT EXISTS (SELECT 1 FROM capture_sessions capture WHERE capture.voice_session_id=voice.id)
-  LIMIT $1::int)
-`
-
-// A session without a recording goes after the segment rule emptied it. A
-// recording and everything it owns stay.
-func (q *Queries) DeleteExpiredVoiceSessions(ctx context.Context, rowLimit int32) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredVoiceSessions, rowLimit)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteExpiredVoiceTranscriptSegments = `-- name: DeleteExpiredVoiceTranscriptSegments :execrows
-DELETE FROM voice_transcript_segments WHERE id IN (
-  SELECT segment.id FROM voice_sessions voice
-  JOIN voice_transcript_segments segment ON segment.voice_session_id=voice.id
-  WHERE voice.closed_at<now()-interval '7 days' AND segment.capture_session_id IS NULL
-  LIMIT $1::int)
-`
-
-// Seven days after a voice session closes, the words spoken outside a
-// recording go.
-func (q *Queries) DeleteExpiredVoiceTranscriptSegments(ctx context.Context, rowLimit int32) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredVoiceTranscriptSegments, rowLimit)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteFinishedOneShotRoutines = `-- name: DeleteFinishedOneShotRoutines :execrows
 DELETE FROM room_reminders WHERE id IN (
   SELECT id FROM room_reminders
@@ -126,25 +90,6 @@ DELETE FROM agent_memories WHERE agent_id IN (
 // the memory of a deleted (revoked) Agent has no such transaction.
 func (q *Queries) DeleteRevokedAgentMemories(ctx context.Context, rowLimit int32) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteRevokedAgentMemories, rowLimit)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteSettledVoiceTranscriptUncertainties = `-- name: DeleteSettledVoiceTranscriptUncertainties :execrows
-DELETE FROM voice_transcript_uncertainties
-WHERE (capture_session_id, event_id) IN (
-  SELECT uncertainty.capture_session_id, uncertainty.event_id FROM capture_sessions capture
-  JOIN voice_transcript_uncertainties uncertainty ON uncertainty.capture_session_id=capture.id
-  WHERE capture.status IN ('finalized','failed') AND capture.updated_at<now()-interval '7 days'
-  LIMIT $1::int)
-`
-
-// A recording reads its transcript uncertainties only while it records or
-// recovers; recovering ones keep them for a retry.
-func (q *Queries) DeleteSettledVoiceTranscriptUncertainties(ctx context.Context, rowLimit int32) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSettledVoiceTranscriptUncertainties, rowLimit)
 	if err != nil {
 		return 0, err
 	}

@@ -1048,11 +1048,10 @@ again: Chrome reloads the extension on the change, which closes the chooser,
 and saves the setting a few seconds later. Release
 bundles patch Playwright to keep focus emulation on its CDP connections, this
 Chrome and the Agent Chrome alike. Without it a background tab is hidden: it
-stops rendering, clicks wait for it, and mouse and key events are lost. One task or Live call holds a seat at a time, so tasks of
+stops rendering, clicks wait for it, and mouse and key events are lost. One task holds a seat at a time, so tasks of
 one Agent take turns. An unknown action blocks the calls to its seat and
 settles once the task's Playwright child, the only sender, has stopped. A task
-waits up to 40 seconds for a seat and a Live call up to 8 seconds; the call
-then fails with `BROWSER_BUSY`, which Live reports as `browser_busy`. A task
+waits up to 40 seconds for a seat; the call then fails with `BROWSER_BUSY`. A task
 passes the seat on when it ends and its Playwright child has stopped, even when
 an unrelated part of its cleanup fails. The `computer` tool names are Cua 0.35.4's real names, such as
 `move_cursor`, `press_key`, `launch_app` and `bring_to_front`. `doctor` reports

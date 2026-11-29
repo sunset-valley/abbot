@@ -66,11 +66,6 @@ export const TARGETS = [
     ],
   },
   {
-    target: "check-voice-runtime",
-    lane: "fast",
-    packages: ["apps/voice-runtime"],
-  },
-  {
     target: "check-teamhub-cli",
     lane: "fast",
     ci: "teamhub-cli",

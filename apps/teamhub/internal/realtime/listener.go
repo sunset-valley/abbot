@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -137,6 +138,9 @@ func (listener *Listener) run(ctx context.Context, connection listenerConnection
 		notification, err := current.WaitForNotification(ctx)
 		if err == nil {
 			decoded, decodeErr := DecodeNotification([]byte(notification.Payload))
+			if errors.Is(decodeErr, ErrRetiredTopic) {
+				continue
+			}
 			if decodeErr != nil {
 				listener.invalidNotifications.Add(1)
 				listener.logger.Warn("discard invalid realtime notification", "error", decodeErr)

@@ -22,9 +22,7 @@ import { requestUrlText } from "@linger/service-kit";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   compileFailureExcerpt,
-  createVoiceToolsBackgroundLauncher,
   installNativeSource,
-  prepareVoiceToolsAndStartLiveKit,
   stopNativeSource,
 } from "./native-source.js";
 import {
@@ -40,18 +38,7 @@ import {
   needsAppleDeveloperTools,
 } from "./apple-developer-tools.js";
 import type { InstallOutcome, InstallerEvent } from "./events.js";
-import {
-  prepareNativeDependencies,
-  prepareNativeVoiceTools,
-  resolveNativeVoiceToolsPlan,
-} from "./native-dependencies.js";
-import {
-  prepareLiveKitSettings,
-  readLiveKitSettings,
-  startNativeLiveKit,
-} from "./native-livekit.js";
-import { PortAllocationError } from "./ports.js";
-import { updateUserKeys } from "./user-environment.js";
+import { prepareNativeDependencies } from "./native-dependencies.js";
 import {
   NATIVE_RUNTIME_DIRECTORY,
   NATIVE_RUNTIME_FILES,
@@ -67,11 +54,7 @@ import {
   prepareByokRuntime,
   restoreByokSource,
 } from "./byok-source.js";
-import {
-  atomicPrivate,
-  privateDirectory,
-  withInstanceLock,
-} from "./instance.js";
+import { atomicPrivate, privateDirectory } from "./instance.js";
 import {
   inspectNativeListeners,
   inspectNativeProcess,
@@ -92,18 +75,7 @@ vi.mock("./apple-developer-tools.js", () => ({
 }));
 vi.mock("./native-dependencies.js", () => ({
   prepareNativeDependencies: vi.fn(),
-  prepareNativeVoiceTools: vi.fn(),
-  resolveNativeVoiceToolsPlan: vi.fn(),
 }));
-vi.mock("./native-livekit.js", async (original) => {
-  const actual = await original<typeof import("./native-livekit.js")>();
-  return {
-    ...actual,
-    prepareLiveKitSettings: vi.fn(actual.prepareLiveKitSettings),
-    readLiveKitSettings: vi.fn(),
-    startNativeLiveKit: vi.fn(),
-  };
-});
 // Setting the model source runs the localmodels tool, which these tests never
 // install.
 vi.mock("./byok-source.js", async (original) => ({
@@ -910,10 +882,7 @@ test("a move to a new checkout that fails before the restart leaves the services
     (await loadInstance({ home: f.home, name: "desktop" }))?.source?.repo,
   ).toBe(moved);
   expect(
-    vi
-      .mocked(startNativeProcess)
-      .mock.calls.filter(([options]) => options.name !== "livekit")
-      .map(([options]) => options.cwd),
+    vi.mocked(startNativeProcess).mock.calls.map(([options]) => options.cwd),
   ).toEqual([moved, moved, moved]);
 });
 
@@ -1238,7 +1207,21 @@ test("stops native business services even if owned gateway shutdown reports a fa
   ).rejects.toThrow("Gateway unavailable");
   expect(
     vi.mocked(stopNativeProcess).mock.calls.map((call) => call[1]),
-  ).toEqual(["web", "node-services", "teamhub", "livekit", "postgres"]);
+  ).toEqual(["web", "node-services", "teamhub", "postgres"]);
+});
+
+test("stopping also stops a LiveKit an earlier release left running", async () => {
+  const f = await fixture();
+  const { prepareNativeConfiguration } = await import("./native-source.js");
+  const { instance } = await prepareNativeConfiguration(f.repo, {
+    home: f.home,
+    name: "stop-retired",
+  });
+  f.running.add("livekit");
+  await stopNativeSource(instance, new AbortController().signal);
+  expect(
+    vi.mocked(stopNativeProcess).mock.calls.map((call) => call[1]),
+  ).toEqual(["livekit", "web", "node-services", "teamhub", "postgres"]);
 });
 
 test("a full disk ends startup at once instead of at the deadline", async () => {
@@ -2230,1004 +2213,39 @@ test("bundled services that do not verify fall back to installing packages", asy
   );
   expect(existsSync(directory)).toBe(false);
 });
-async function installVoice(
-  tools: "bundled" | "absent" | "failed",
-  keys: Record<string, string> = {},
-  f?: Awaited<ReturnType<typeof fixture>>,
-) {
-  f ??= await fixture();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  if (Object.keys(keys).length)
-    await updateUserKeys(path.join(f.home, "instances", "native-voice"), keys);
-  const bin = path.join(f.home, "voice", "bin");
-  if (tools === "failed")
-    vi.mocked(prepareNativeVoiceTools).mockRejectedValue(
-      new Error("voice tools download failed"),
-    );
-  else
-    vi.mocked(prepareNativeVoiceTools).mockResolvedValue(
-      tools === "bundled"
-        ? { bin, livekit: path.join(bin, "livekit-server") }
-        : undefined,
-    );
-  const settings = {
-    httpPort: 30000,
-    rtcPort: 30001,
-    apiKey: "APIabcdef123456",
-    apiSecret: "s".repeat(64),
-  };
-  vi.mocked(readLiveKitSettings).mockResolvedValue(settings);
-  const events: string[] = [];
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-voice",
-    setupChoice: "pi",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: (event) => events.push(event.message),
-  });
-  const services = vi
-    .mocked(startNativeProcess)
-    .mock.calls.map(([options]) => options)
-    .filter((options) => options.name !== "postgres");
-  const env = (name: string) =>
-    services.find((options) => options.name === name)!.env;
-  return { f, bin, settings, events: events.join(""), services, env };
-}
-
-for (const keys of [{}, { SONIOX_API_KEY: "soniox-1" }] as Record<
-  string,
-  string
->[])
-  test(`voice tools start LiveKit and put ffmpeg on PATH ${Object.keys(keys).length ? "with" : "without"} a voice key`, async () => {
-    const { bin, settings, events, services, env } = await installVoice(
-      "bundled",
-      keys,
-    );
-    expect(prepareNativeVoiceTools).toHaveBeenCalled();
-    for (const options of services)
-      expect(JSON.parse(options.settings!).voice).toBe(bin);
-    expect(startNativeLiveKit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        executable: path.join(bin, "livekit-server"),
-        settings,
-      }),
-    );
-    for (const name of ["teamhub", "node-services"]) {
-      expect(env(name).PATH!.split(path.delimiter)[0]).toBe(bin);
-      expect(env(name).TEAMHUB_VOICE_MEDIA).toBeUndefined();
-      expect(env(name).LIVEKIT_API_KEY).toBeTruthy();
-    }
-    // A key in user.env passes through unchanged.
-    expect(env("node-services").SONIOX_API_KEY).toBe(
-      "SONIOX_API_KEY" in keys ? "soniox-1" : undefined,
-    );
-    expect(events).not.toContain("soniox-1");
-  });
-
-test("LiveKit holds its port before the model gateway chooses one", async () => {
+test("a LiveKit an earlier release left running stops and no voice settings reach the services", async () => {
   const f = await fixture();
-  const livekit = net.createServer();
-  const modelController = net.createServer();
-  const listen = (server: net.Server, port: number) =>
-    new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen({ host: "127.0.0.1", port, exclusive: true }, () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-  const close = (server: net.Server) =>
-    new Promise<void>((resolve) => {
-      if (server.listening) server.close(() => resolve());
-      else resolve();
-    });
-  const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-    "./native-livekit.js",
-  );
-  vi.mocked(readLiveKitSettings).mockImplementation(actual.readLiveKitSettings);
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.join(f.home, "voice"),
-    livekit: path.join(f.home, "voice", "livekit-server"),
-  });
-  vi.mocked(startNativeLiveKit).mockImplementation(async ({ settings }) => {
-    if (!livekit.listening) await listen(livekit, settings.httpPort);
-    f.running.add("livekit");
-  });
-  vi.mocked(prepareModelGateway).mockImplementation(async (instance) => {
-    if (modelController.listening) return;
-    const settings = (await actual.readLiveKitSettings(instance.root))!;
-    // Force the allocation observed on a cold setup: the gateway gets
-    // LiveKit's assigned port whenever LiveKit has not bound it yet.
-    try {
-      await listen(modelController, settings.httpPort);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
-      await listen(modelController, 0);
-    }
-  });
-  const stop = vi.mocked(stopNativeProcess).getMockImplementation()!;
-  vi.mocked(stopNativeProcess).mockImplementation(async (root, name) => {
-    if (name === "livekit") await close(livekit);
-    await stop(root, name);
-  });
-  try {
-    const installed = await runFlow(f);
-    expect(installed.code, installed.message).toBe(0);
-    const livekitAddress = livekit.address();
-    const controllerAddress = modelController.address();
-    expect(livekitAddress).not.toBeNull();
-    expect(controllerAddress).not.toBeNull();
-    expect(controllerAddress).not.toEqual(livekitAddress);
-
-    // On a retry after a later startup failure, roll back only the LiveKit
-    // this run started; keep the gateway and reuse the original port.
-    const instanceRoot = path.join(f.home, "instances", "native-flow");
-    await stopNativeProcess(instanceRoot, "livekit");
-    vi.mocked(prepareModelGateway).mockRejectedValueOnce(
-      new Error("test gateway startup failure"),
-    );
-    expect(await runFlow(f)).toMatchObject({
-      code: 1,
-      message: expect.stringContaining("test gateway startup failure"),
-    });
-    expect(livekit.listening).toBe(false);
-    expect(modelController.address()).toEqual(controllerAddress);
-    expect(await runFlow(f)).toMatchObject({ code: 0 });
-    expect(livekit.address()).toEqual(livekitAddress);
-  } finally {
-    await Promise.all([close(livekit), close(modelController)]);
-  }
-});
-
-test("an overlapped setup binds LiveKit before the runtime branch prepares the model gateway", async () => {
-  const f = await fixture();
-  const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-    "./native-livekit.js",
-  );
-  vi.mocked(readLiveKitSettings).mockImplementation(actual.readLiveKitSettings);
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.join(f.home, "voice"),
-    livekit: path.join(f.home, "voice", "livekit-server"),
-  });
-  const order: string[] = [];
-  // A slow bind gives a racing runtime branch time to reach the gateway.
-  vi.mocked(startNativeLiveKit).mockImplementation(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    f.running.add("livekit");
-    order.push("livekit bound");
-  });
-  vi.mocked(prepareModelGateway).mockImplementation(async () => {
-    order.push("gateway");
-  });
-  const events: InstallerEvent[] = [];
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  // A fresh setup with no services running takes the overlapped path.
-  const result = await installNativeSource({
-    ...f,
-    name: "native-flow-overlap-livekit",
-    setupChoice: "pi",
-    signal: new AbortController().signal,
-    onEvent: (event) => events.push(event),
-  });
-  expect(result.code, result.message).toBe(0);
-  expect(order).toEqual(["livekit bound", "gateway"]);
-  const servicesRunning = events.findIndex(
-    (event) =>
-      event.kind === "stage" &&
-      event.stage === "services" &&
-      event.state === "running" &&
-      event.message === "Starting native collaboration services…",
-  );
-  expect(servicesRunning).toBeGreaterThanOrEqual(0);
-});
-
-for (const tools of ["absent", "failed"] as const)
-  test(`voice stays off and the install continues when voice tools are ${tools}`, async () => {
-    const { events, services, env } = await installVoice(tools, {
-      SONIOX_API_KEY: "soniox-1",
-    });
-    for (const options of services)
-      expect(JSON.parse(options.settings!).voice).toBe("off");
-    expect(startNativeLiveKit).not.toHaveBeenCalled();
-    expect(env("teamhub").TEAMHUB_VOICE_MEDIA).toBe("off");
-    expect(env("node-services").SONIOX_API_KEY).toBe("soniox-1");
-    expect(events).toContain("Voice stays off");
-    if (tools === "failed")
-      expect(events).toContain("voice tools download failed");
-    expect(events).not.toContain("soniox-1");
-  });
-
-test("voice stays off and the install continues when LiveKit UDP port allocation fails", async () => {
-  vi.mocked(prepareLiveKitSettings).mockRejectedValueOnce(
-    new PortAllocationError("udp", "127.0.0.1 bind: EADDRINUSE", 54_321),
-  );
-  const { events, services, env } = await installVoice("bundled", {
-    SONIOX_API_KEY: "soniox-1",
-  });
-  for (const options of services)
-    expect(JSON.parse(options.settings!).voice).toBe("off");
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-  expect(env("teamhub").TEAMHUB_VOICE_MEDIA).toBe("off");
-  expect(env("teamhub").LIVEKIT_URL).toBeUndefined();
-  expect(events).toContain(
-    "Voice stays off: LiveKit could not reserve a local port",
-  );
-  expect(events).toContain("UDP: 127.0.0.1 bind: EADDRINUSE (port 54321)");
-});
-
-test("voice still stays off on LiveKit port exhaustion even when checkout .env defines LIVEKIT_URL", async () => {
-  const f = await fixture();
-  await writeFile(
-    path.join(f.repo, ".env"),
-    "LIVEKIT_URL=ws://127.0.0.1:17880\n",
-  );
-  const bin = path.join(f.home, "voice");
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin,
-    livekit: path.join(bin, "livekit-server"),
-  });
-  vi.mocked(readLiveKitSettings).mockResolvedValue({
-    httpPort: 30000,
-    rtcPort: 30001,
-    apiKey: "APIabcdef123456",
-    apiSecret: "s".repeat(64),
-  });
-  vi.mocked(prepareLiveKitSettings).mockRejectedValueOnce(
-    new PortAllocationError("udp", "127.0.0.1 bind: EADDRINUSE", 54_322),
-  );
-  const events: string[] = [];
-  const outcome = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-voice-checkout-env",
-    setupChoice: "pi",
-    externalComputer: false,
-    signal: new AbortController().signal,
-    onEvent: (event) => events.push(event.message),
-  });
-  expect(outcome.code, outcome.message).toBe(0);
-  const services = vi
-    .mocked(startNativeProcess)
-    .mock.calls.map(([options]) => options)
-    .filter((options) => options.name !== "postgres");
-  for (const options of services)
-    expect(JSON.parse(options.settings!).voice).toBe("off");
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-  const teamhub = services.find((options) => options.name === "teamhub")!;
-  expect(teamhub.env.TEAMHUB_VOICE_MEDIA).toBe("off");
-  expect(events.join("")).toContain(
-    "Voice stays off: LiveKit could not reserve a local port",
-  );
-});
-
-test("non-port LiveKit configuration errors still fail preflight", async () => {
-  const f = await fixture();
-  vi.mocked(prepareLiveKitSettings).mockRejectedValueOnce(
-    new Error("disk permission denied"),
-  );
-  const outcome = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-voice-error",
-    setupChoice: "pi",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(outcome.code).toBe(1);
-  expect(outcome.message).toContain("disk permission denied");
-});
-
-test("a changed voice key leaves the voice setting alone", async () => {
-  const first = await installVoice("bundled", { XAI_API_KEY: "xai-1" });
-  vi.mocked(startNativeProcess).mockClear();
-  const second = await installVoice(
-    "bundled",
-    { XAI_API_KEY: "xai-2" },
-    first.f,
-  );
-  const voice = (run: typeof first) =>
-    run.services.map((options) => JSON.parse(options.settings!).voice);
-  expect(voice(second)).toEqual(voice(first));
-  expect(second.env("node-services").XAI_API_KEY).toBe("xai-2");
-});
-
-test("cold first install defers voice tools extraction, reserves LiveKit HTTP port, and commits after releasing it", async () => {
-  const f = await fixture();
-  const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-    "./native-livekit.js",
-  );
-  vi.mocked(readLiveKitSettings).mockImplementation(actual.readLiveKitSettings);
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  const bin = path.join(
-    f.home,
-    "tools",
-    "native",
-    "components",
-    "a".repeat(64),
-    "bin",
-  );
-  const livekit = path.join(bin, "livekit-server");
-  vi.mocked(resolveNativeVoiceToolsPlan).mockResolvedValue({
-    bin,
-    livekit,
-    prepared: false,
-    damaged: false,
-  });
-
-  const tryBind = (port: number) =>
-    new Promise<"free" | "in_use">((resolve, reject) => {
-      const probe = net.createServer();
-      probe.once("error", (error: NodeJS.ErrnoException) => {
-        if (error.code === "EADDRINUSE") resolve("in_use");
-        else reject(error);
-      });
-      probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => {
-        probe.close(() => resolve("free"));
-      });
-    });
-
-  let portStateDuringRuntime: "free" | "in_use" | undefined;
-  vi.mocked(prepareRuntime).mockImplementation(async () => {
-    const root = path.join(f.home, "instances", "native-voice-async");
-    const liveKitSettings = (await actual.readLiveKitSettings(root))!;
-    portStateDuringRuntime = await tryBind(liveKitSettings.httpPort);
-    return { code: 0, state: "ready", message: "ready" };
-  });
-
-  let liveKitHttpPort: number | undefined;
-  let portStateDuringGateway: "free" | "in_use" | undefined;
-  vi.mocked(prepareModelGateway).mockImplementation(async (instance) => {
-    const liveKitSettings = (await actual.readLiveKitSettings(instance.root))!;
-    liveKitHttpPort = liveKitSettings.httpPort;
-    portStateDuringGateway = await tryBind(liveKitHttpPort);
-  });
-
-  const order: string[] = [];
-  let portStateAtLaunch: Promise<"free" | "in_use"> | undefined;
-  vi.mocked(reclaimNativeOrphans).mockImplementation(async () => {
-    order.push("reclaim");
-    return [];
-  });
-  let portStateAtCommit: Promise<"free" | "in_use"> | undefined;
-  const commit = vi.fn(() => {
-    order.push("commit");
-    if (liveKitHttpPort !== undefined) {
-      portStateAtCommit = tryBind(liveKitHttpPort);
-    }
-  });
-  const abort = vi.fn(() => {
-    order.push("abort");
-  });
-  const launchVoiceToolsBackground = vi.fn(() => {
-    order.push("launch");
-    const root = path.join(f.home, "instances", "native-voice-async");
-    portStateAtLaunch = actual
-      .readLiveKitSettings(root)
-      .then((settings) => tryBind(settings!.httpPort));
-    return { commit, abort };
-  });
-  const events: string[] = [];
-
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-voice-async",
-    setupChoice: "pi",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: (event) => events.push(event.message),
-    launchVoiceToolsBackground,
-  });
-
-  expect(result.code, result.message).toBe(0);
-  expect(launchVoiceToolsBackground).toHaveBeenCalledTimes(1);
-  expect(prepareNativeVoiceTools).not.toHaveBeenCalled();
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-  expect(portStateDuringRuntime).toBe("in_use");
-  expect(await portStateAtLaunch).toBe("in_use");
-  expect(portStateDuringGateway).toBe("in_use");
-  expect(await portStateAtCommit).toBe("free");
-  expect(order).toEqual(["reclaim", "launch", "commit"]);
-  expect(commit).toHaveBeenCalledTimes(1);
-  expect(abort).not.toHaveBeenCalled();
-  expect(events.join("")).toContain(
-    "Voice tools preparation and LiveKit startup are continuing in the background.",
-  );
-
-  const services = vi
-    .mocked(startNativeProcess)
-    .mock.calls.map(([options]) => options)
-    .filter((options) => options.name !== "postgres");
-  const env = (name: string) =>
-    services.find((options) => options.name === name)!.env;
-  for (const options of services) {
-    expect(JSON.parse(options.settings!).voice).toBe(bin);
-  }
-  expect(env("teamhub").TEAMHUB_VOICE_TOOLS_BIN).toBe(bin);
-  expect(env("node-services").TEAMHUB_VOICE_TOOLS_BIN).toBeUndefined();
-  expect(env("web").TEAMHUB_VOICE_TOOLS_BIN).toBeUndefined();
-  for (const name of ["teamhub", "node-services"]) {
-    expect(env(name).PATH!.split(path.delimiter)[0]).toBe(bin);
-    expect(env(name).TEAMHUB_VOICE_MEDIA).toBeUndefined();
-    expect(env(name).LIVEKIT_URL).toMatch(/^ws:\/\/127\.0\.0\.1:\d+$/);
-    expect(env(name).LIVEKIT_API_KEY).toBeTruthy();
-    expect(env(name).LIVEKIT_API_SECRET).toBeTruthy();
-  }
-});
-
-test("cold install rollback releases LiveKit port reservation and aborts background voice worker", async () => {
-  const f = await fixture();
-  const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-    "./native-livekit.js",
-  );
-  vi.mocked(readLiveKitSettings).mockImplementation(actual.readLiveKitSettings);
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  const bin = path.join(
-    f.home,
-    "tools",
-    "native",
-    "components",
-    "b".repeat(64),
-    "bin",
-  );
-  vi.mocked(resolveNativeVoiceToolsPlan).mockResolvedValue({
-    bin,
-    livekit: path.join(bin, "livekit-server"),
-    prepared: false,
-    damaged: false,
-  });
-
-  let reservedPort: number | undefined;
-  vi.mocked(prepareModelGateway).mockImplementation(async (instance) => {
-    reservedPort = (await actual.readLiveKitSettings(instance.root))!.httpPort;
-    throw new Error("gateway failed");
-  });
-
-  const commit = vi.fn();
-  const abort = vi.fn();
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-voice-async-fail",
-    setupChoice: "pi",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-    launchVoiceToolsBackground: () => ({ commit, abort }),
-  });
-
-  expect(result.code).toBe(1);
-  expect(abort).toHaveBeenCalledTimes(1);
-  expect(commit).not.toHaveBeenCalled();
-  expect(reservedPort).toBeDefined();
-  const portAfterFailure = await new Promise<"free" | "in_use">(
-    (resolve, reject) => {
-      const probe = net.createServer();
-      probe.once("error", (error: NodeJS.ErrnoException) => {
-        if (error.code === "EADDRINUSE") resolve("in_use");
-        else reject(error);
-      });
-      probe.listen(
-        { host: "127.0.0.1", port: reservedPort!, exclusive: true },
-        () => {
-          probe.close(() => resolve("free"));
-        },
-      );
-    },
-  );
-  expect(portAfterFailure).toBe("free");
-});
-
-test("prepareVoiceToolsAndStartLiveKit starts LiveKit only on go when the instance is still running", async () => {
-  const f = await fixture();
-  const { prepareNativeConfiguration } = await import("./native-source.js");
-  const configured = await prepareNativeConfiguration(f.repo, {
-    home: f.home,
-    name: "native-bg-worker",
-    externalComputer: true,
-  });
-  const liveKitSettings = {
-    httpPort: 31234,
-    rtcPort: 31235,
-    apiKey: "APIabcdef123456",
-    apiSecret: "s".repeat(64),
-  };
-  const livekitBin = path.join(f.home, "voice", "bin", "livekit-server");
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.dirname(livekitBin),
-    livekit: livekitBin,
-  });
-  vi.mocked(readLiveKitSettings).mockResolvedValue(liveKitSettings);
-
-  async function* chunks(items: string[]) {
-    for (const item of items) yield item;
-  }
-
-  // Running postgres + teamhub + "go\n" starts LiveKit.
-  f.running.add("postgres");
-  f.running.add("teamhub");
-  await prepareVoiceToolsAndStartLiveKit({
-    home: f.home,
-    instanceName: configured.instance.name,
-    waitForGoOnStdin: true,
-    stdin: chunks(["go\n"]),
-  });
-  expect(prepareNativeVoiceTools).toHaveBeenCalledTimes(1);
-  expect(startNativeLiveKit).toHaveBeenCalledTimes(1);
-  expect(startNativeLiveKit).toHaveBeenCalledWith(
-    expect.objectContaining({
-      root: configured.instance.root,
-      executable: livekitBin,
-      settings: liveKitSettings,
-    }),
-  );
-
-  // "abort\n" skips LiveKit.
-  vi.mocked(startNativeLiveKit).mockClear();
-  await prepareVoiceToolsAndStartLiveKit({
-    home: f.home,
-    instanceName: configured.instance.name,
-    waitForGoOnStdin: true,
-    stdin: chunks(["abort\n"]),
-  });
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-
-  // Empty EOF skips LiveKit.
-  await prepareVoiceToolsAndStartLiveKit({
-    home: f.home,
-    instanceName: configured.instance.name,
-    waitForGoOnStdin: true,
-    stdin: chunks([]),
-  });
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-
-  // Only postgres running (teamhub stopped by --stop) skips LiveKit.
-  f.running.clear();
-  f.running.add("postgres");
-  await prepareVoiceToolsAndStartLiveKit({
-    home: f.home,
-    instanceName: configured.instance.name,
-    waitForGoOnStdin: true,
-    stdin: chunks(["go\n"]),
-  });
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-
-  // Already running livekit skips duplicate startup.
-  f.running.add("teamhub");
   f.running.add("livekit");
-  await prepareVoiceToolsAndStartLiveKit({
-    home: f.home,
-    instanceName: configured.instance.name,
-    waitForGoOnStdin: true,
-    stdin: chunks(["go\n"]),
-  });
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-
-  // Serializes with withInstanceLock: waits until lock is released before starting LiveKit.
-  f.running.delete("livekit");
-  let lockHeld!: () => void;
-  let releaseLock!: () => void;
-  const held = new Promise<void>((resolve) => {
-    lockHeld = resolve;
-  });
-  const holder = withInstanceLock(configured.instance, async () => {
-    lockHeld();
-    await new Promise<void>((resolve) => {
-      releaseLock = resolve;
-    });
-  });
-  await held;
-  const lockedRun = prepareVoiceToolsAndStartLiveKit({
-    home: f.home,
-    instanceName: configured.instance.name,
-    waitForGoOnStdin: true,
-    stdin: chunks(["go\n"]),
-    lockWaitMs: 5_000,
-  });
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-  releaseLock();
-  await holder;
-  await lockedRun;
-  expect(startNativeLiveKit).toHaveBeenCalledTimes(1);
-
-  const log = await readFile(
-    path.join(configured.instance.root, "native", "logs", "livekit.log"),
-    "utf8",
-  );
-  expect(log).toContain(
-    "Instance core services are not running; skipping background LiveKit startup.",
-  );
-  expect(log).toContain(
-    "Native LiveKit is already running; skipping duplicate startup.",
-  );
-});
-
-test("existing provisioned account, configured voice key, or damaged cache keeps voice tools synchronous", async () => {
-  for (const scenario of [
-    "provisioned_account",
-    "soniox_key",
-    "xai_key",
-    "damaged_cache",
-  ] as const) {
-    const f = await fixture();
-    const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-      "./native-livekit.js",
-    );
-    vi.mocked(readLiveKitSettings).mockImplementation(
-      actual.readLiveKitSettings,
-    );
-    vi.mocked(prepareRuntime).mockResolvedValue({
-      code: 0,
-      state: "ready",
-      message: "ready",
-    });
-    const instanceName = `native-sync-${scenario.replace(/_/g, "-")}`;
-    const instanceRoot = path.join(f.home, "instances", instanceName);
-    if (scenario === "provisioned_account") {
-      const { prepareNativeConfiguration } = await import("./native-source.js");
-      await prepareNativeConfiguration(f.repo, {
-        home: f.home,
-        name: instanceName,
-        externalComputer: true,
-      });
-      await atomicPrivate(
-        path.join(instanceRoot, "local-account.json"),
-        JSON.stringify({
-          email: "owner@example.com",
-          password: "secret-password-123",
-          provisioned: true,
-        }),
-      );
-    } else if (scenario === "soniox_key") {
-      await updateUserKeys(instanceRoot, { SONIOX_API_KEY: "soniox-key" });
-    } else if (scenario === "xai_key") {
-      await updateUserKeys(instanceRoot, { XAI_API_KEY: "xai-key" });
-    }
-
-    const bin = path.join(f.home, "voice", "bin");
-    const livekit = path.join(bin, "livekit-server");
-    vi.mocked(resolveNativeVoiceToolsPlan).mockResolvedValue({
-      bin,
-      livekit,
-      prepared: false,
-      damaged: scenario === "damaged_cache",
-    });
-    vi.mocked(prepareNativeVoiceTools).mockResolvedValue({ bin, livekit });
-    const launchVoiceToolsBackground = vi.fn();
-
-    const result = await installNativeSource({
-      home: f.home,
-      repo: f.repo,
-      name: instanceName,
-      setupChoice: "pi",
-      externalComputer: true,
-      signal: new AbortController().signal,
-      onEvent: () => {},
-      launchVoiceToolsBackground,
-    });
-
-    expect(result.code, `${scenario}: ${result.message}`).toBe(0);
-    expect(launchVoiceToolsBackground).not.toHaveBeenCalled();
-    expect(prepareNativeVoiceTools).toHaveBeenCalled();
-    expect(startNativeLiveKit).toHaveBeenCalled();
-    vi.mocked(prepareNativeVoiceTools).mockClear();
-    vi.mocked(startNativeLiveKit).mockClear();
-  }
-});
-
-test("persistent EADDRINUSE on LiveKit port disables voice instead of deferring unreserved", async () => {
-  const f = await fixture();
-  const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-    "./native-livekit.js",
-  );
   vi.mocked(prepareRuntime).mockResolvedValue({
     code: 0,
     state: "ready",
     message: "ready",
   });
-  const blocker = net.createServer();
-  await new Promise<void>((resolve, reject) => {
-    blocker.once("error", reject);
-    blocker.listen({ host: "127.0.0.1", port: 0, exclusive: true }, () => {
-      blocker.off("error", reject);
-      resolve();
-    });
-  });
-  const occupiedPort = (blocker.address() as net.AddressInfo).port;
-  try {
-    const blockedSettings = {
-      httpPort: occupiedPort,
-      rtcPort: occupiedPort + 1,
-      apiKey: "APIabcdef123456",
-      apiSecret: "s".repeat(64),
-    };
-    vi.mocked(prepareLiveKitSettings).mockResolvedValueOnce(blockedSettings);
-    vi.mocked(readLiveKitSettings).mockImplementation(
-      actual.readLiveKitSettings,
-    );
-    const bin = path.join(f.home, "voice", "bin");
-    vi.mocked(resolveNativeVoiceToolsPlan).mockResolvedValue({
-      bin,
-      livekit: path.join(bin, "livekit-server"),
-      prepared: false,
-      damaged: false,
-    });
-    const launchVoiceToolsBackground = vi.fn();
-    const events: string[] = [];
-
-    const result = await installNativeSource({
-      home: f.home,
-      repo: f.repo,
-      name: "native-voice-eaddrinuse",
-      setupChoice: "pi",
-      externalComputer: true,
-      signal: new AbortController().signal,
-      onEvent: (event) => events.push(event.message),
-      launchVoiceToolsBackground,
-    });
-
-    expect(result.code, result.message).toBe(0);
-    expect(launchVoiceToolsBackground).not.toHaveBeenCalled();
-    expect(prepareNativeVoiceTools).not.toHaveBeenCalled();
-    expect(startNativeLiveKit).not.toHaveBeenCalled();
-    expect(events.join("")).toContain(
-      `Voice stays off: LiveKit could not reserve local port ${occupiedPort} (EADDRINUSE).`,
-    );
-    const teamhub = vi
-      .mocked(startNativeProcess)
-      .mock.calls.map(([options]) => options)
-      .find((options) => options.name === "teamhub")!;
-    expect(teamhub.env.TEAMHUB_VOICE_MEDIA).toBe("off");
-    expect(teamhub.env.TEAMHUB_VOICE_TOOLS_BIN).toBeUndefined();
-    expect(JSON.parse(teamhub.settings!).voice).toBe("off");
-  } finally {
-    await new Promise<void>((resolve) => blocker.close(() => resolve()));
-  }
-});
-
-test("non-desktop install aborted during computer stage aborts background voice worker instead of committing", async () => {
-  const f = await fixture();
-  const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-    "./native-livekit.js",
-  );
-  vi.mocked(readLiveKitSettings).mockImplementation(actual.readLiveKitSettings);
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  const bin = path.join(f.home, "voice", "bin");
-  vi.mocked(resolveNativeVoiceToolsPlan).mockResolvedValue({
-    bin,
-    livekit: path.join(bin, "livekit-server"),
-    prepared: false,
-    damaged: false,
-  });
-
-  const controller = new AbortController();
-  const commit = vi.fn();
-  const abort = vi.fn();
-  vi.mocked(connectComputer).mockImplementationOnce(async () => {
-    controller.abort();
-    throw new DOMException("Aborted", "AbortError");
-  });
-
   const result = await installNativeSource({
     home: f.home,
     repo: f.repo,
-    name: "native-voice-computer-abort",
+    name: "native-retired-livekit",
     setupChoice: "pi",
-    externalComputer: false,
-    signal: controller.signal,
+    signal: new AbortController().signal,
     onEvent: () => {},
-    launchVoiceToolsBackground: () => ({ commit, abort }),
   });
-
-  expect(result.code).toBe(130);
-  expect(result.state).toBe("cancelled");
-  expect(commit).not.toHaveBeenCalled();
-  expect(abort).toHaveBeenCalledTimes(1);
-});
-
-test("prepareVoiceToolsAndStartLiveKit cancels in-flight extraction cleanly on stdin abort", async () => {
-  const f = await fixture();
-  const { prepareNativeConfiguration } = await import("./native-source.js");
-  const configured = await prepareNativeConfiguration(f.repo, {
-    home: f.home,
-    name: "native-bg-abort-inflight",
-    externalComputer: true,
-  });
-
-  let extractionStarted!: () => void;
-  const started = new Promise<void>((resolve) => {
-    extractionStarted = resolve;
-  });
-  let extractionAborted = false;
-  vi.mocked(prepareNativeVoiceTools).mockImplementation(
-    ({ signal }) =>
-      new Promise((_resolve, reject) => {
-        extractionStarted();
-        const abortNow = () => {
-          extractionAborted = true;
-          reject(new DOMException("Aborted", "AbortError"));
-        };
-        if (signal.aborted) {
-          abortNow();
-          return;
-        }
-        signal.addEventListener("abort", abortNow, { once: true });
-      }),
-  );
-
-  let sendAbort!: () => void;
-  async function* controlledStdin() {
-    await new Promise<void>((resolve) => {
-      sendAbort = resolve;
-    });
-    yield "abort\n";
-  }
-
-  const running = prepareVoiceToolsAndStartLiveKit({
-    home: f.home,
-    instanceName: configured.instance.name,
-    waitForGoOnStdin: true,
-    stdin: controlledStdin(),
-  });
-  await started;
-  sendAbort();
-  await expect(running).resolves.toBeUndefined();
-  expect(extractionAborted).toBe(true);
-  expect(startNativeLiveKit).not.toHaveBeenCalled();
-
-  const log = await readFile(
-    path.join(configured.instance.root, "native", "logs", "livekit.log"),
-    "utf8",
-  );
-  expect(log).toContain('installer signaled "abort"');
-});
-
-test("createVoiceToolsBackgroundLauncher spawns the explicit script path and delivers commit or abort over stdin", async () => {
-  const dir = await realpath(
-    await mkdtemp(path.join(os.tmpdir(), "linger-voice-launcher-")),
-  );
-  try {
-    const script = path.join(dir, "custom-entry.mjs");
-    await writeFile(
-      script,
-      [
-        'import { renameSync, writeFileSync } from "node:fs";',
-        'let stdin = "";',
-        "for await (const chunk of process.stdin) stdin += String(chunk);",
-        "const out = process.env.VOICE_LAUNCHER_OUT;",
-        "const tmp = `${out}.tmp`;",
-        "writeFileSync(tmp, JSON.stringify({ argv: process.argv.slice(1), stdin, marker: process.env.VOICE_LAUNCHER_MARKER }));",
-        "renameSync(tmp, out);",
-      ].join("\n"),
-    );
-
-    const relativeScript = path.relative(process.cwd(), script);
-    const launcher = createVoiceToolsBackgroundLauncher(relativeScript);
-    const home = path.join(dir, "home");
-
-    const commitOut = path.join(dir, "commit.json");
-    const commitHandle = launcher({
-      home,
-      instanceName: "voice-commit",
-      env: {
-        ...process.env,
-        VOICE_LAUNCHER_OUT: commitOut,
-        VOICE_LAUNCHER_MARKER: "commit-marker",
-      },
-    });
-    commitHandle.commit();
-    commitHandle.abort();
-    await vi.waitFor(() => expect(existsSync(commitOut)).toBe(true), {
-      timeout: 10_000,
-    });
-    expect(JSON.parse(await readFile(commitOut, "utf8"))).toEqual({
-      argv: [
-        path.resolve(relativeScript),
-        "--prepare-voice-tools",
-        "--home",
-        home,
-        "--instance",
-        "voice-commit",
-      ],
-      stdin: "go\n",
-      marker: "commit-marker",
-    });
-
-    const abortOut = path.join(dir, "abort.json");
-    const abortHandle = launcher({
-      home,
-      instanceName: "voice-abort",
-      env: {
-        ...process.env,
-        VOICE_LAUNCHER_OUT: abortOut,
-        VOICE_LAUNCHER_MARKER: "abort-marker",
-      },
-    });
-    abortHandle.abort();
-    abortHandle.commit();
-    await vi.waitFor(() => expect(existsSync(abortOut)).toBe(true), {
-      timeout: 10_000,
-    });
-    expect(JSON.parse(await readFile(abortOut, "utf8"))).toEqual({
-      argv: [
-        path.resolve(relativeScript),
-        "--prepare-voice-tools",
-        "--home",
-        home,
-        "--instance",
-        "voice-abort",
-      ],
-      stdin: "abort\n",
-      marker: "abort-marker",
-    });
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("omitting launchVoiceToolsBackground keeps voice tools synchronous regardless of process.argv[1]", async () => {
-  const f = await fixture();
-  const actual = await vi.importActual<typeof import("./native-livekit.js")>(
-    "./native-livekit.js",
-  );
-  vi.mocked(readLiveKitSettings).mockImplementation(actual.readLiveKitSettings);
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  const bin = path.join(f.home, "voice", "bin");
-  const livekit = path.join(bin, "livekit-server");
-  vi.mocked(resolveNativeVoiceToolsPlan).mockResolvedValue({
-    bin,
-    livekit,
-    prepared: false,
-    damaged: false,
-  });
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({ bin, livekit });
-
-  const originalArgv1 = process.argv[1];
-  process.argv[1] = "/opt/linger/dist/installer.js";
-  try {
-    const result = await installNativeSource({
-      home: f.home,
-      repo: f.repo,
-      name: "native-voice-no-argv-sniff",
-      setupChoice: "pi",
-      externalComputer: true,
-      signal: new AbortController().signal,
-      onEvent: () => {},
-    });
-    expect(result.code, result.message).toBe(0);
-    expect(prepareNativeVoiceTools).toHaveBeenCalledTimes(1);
-    expect(startNativeLiveKit).toHaveBeenCalledTimes(1);
-  } finally {
-    if (originalArgv1 === undefined) process.argv.splice(1, 1);
-    else process.argv[1] = originalArgv1;
+  expect(result.code).toBe(0);
+  expect(f.running.has("livekit")).toBe(false);
+  expect(
+    vi.mocked(stopNativeProcess).mock.calls.map(([, name]) => name),
+  ).toContain("livekit");
+  const services = vi
+    .mocked(startNativeProcess)
+    .mock.calls.map(([options]) => options);
+  expect(services.map((options) => options.name)).not.toContain("livekit");
+  for (const options of services) {
+    expect(JSON.parse(options.settings!)).not.toHaveProperty("voice");
+    for (const key of [
+      "TEAMHUB_VOICE_MEDIA",
+      "TEAMHUB_VOICE_TOOLS_BIN",
+      "LIVEKIT_URL",
+    ])
+      expect(options.env).not.toHaveProperty(key);
   }
 });
 
@@ -3794,7 +2812,7 @@ for (const variant of ["resume", "setup choice"] as const)
     expect(migrateSawRuntimeDone).toBe(true);
   });
 
-test("checkout switch orders runtime, migrate, and LiveKit, then runs local stack in parallel with services and defers source binding", async () => {
+test("checkout switch orders runtime and migrate, then runs local stack in parallel with services and defers source binding", async () => {
   const f = await fixture();
   const name = "native-flow-switch-parallel";
   vi.mocked(prepareRuntime).mockResolvedValue({
@@ -3819,20 +2837,9 @@ test("checkout switch orders runtime, migrate, and LiveKit, then runs local stac
   await cp(f.repo, next, { recursive: true });
   const repoB = await realpath(next);
 
-  const actualLiveKit = await vi.importActual<
-    typeof import("./native-livekit.js")
-  >("./native-livekit.js");
-  vi.mocked(readLiveKitSettings).mockImplementation(
-    actualLiveKit.readLiveKitSettings,
-  );
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.join(f.home, "voice"),
-    livekit: path.join(f.home, "voice", "livekit-server"),
-  });
-
   const order: string[] = [];
   let runtimeDone = false;
-  let liveKitBound = false;
+  let migrated = false;
   vi.mocked(prepareRuntime).mockImplementationOnce(async () => {
     runtimeDone = true;
     order.push("runtime");
@@ -3844,16 +2851,9 @@ test("checkout switch orders runtime, migrate, and LiveKit, then runs local stac
     if (args.includes("migrate")) {
       expect(runtimeDone).toBe(true);
       order.push("migrate");
+      migrated = true;
     }
     return baseRun(command, args, options);
-  });
-
-  vi.mocked(startNativeLiveKit).mockClear();
-  vi.mocked(startNativeLiveKit).mockImplementationOnce(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 15));
-    f.running.add("livekit");
-    liveKitBound = true;
-    order.push("livekit");
   });
 
   // Bidirectional barrier proves prepareModelGateway and startNativeProcess
@@ -3872,7 +2872,7 @@ test("checkout switch orders runtime, migrate, and LiveKit, then runs local stac
   });
 
   vi.mocked(prepareModelGateway).mockImplementationOnce(async () => {
-    expect(liveKitBound).toBe(true);
+    expect(migrated).toBe(true);
     order.push("gateway");
     markGatewayEntered();
     await serviceStartEntered;
@@ -3939,8 +2939,7 @@ test("checkout switch orders runtime, migrate, and LiveKit, then runs local stac
   const outcome = await runPromise;
 
   expect(outcome.code, outcome.message).toBe(0);
-  expect(startNativeLiveKit).toHaveBeenCalledTimes(1);
-  expect(order).toEqual(["runtime", "migrate", "livekit", "gateway"]);
+  expect(order).toEqual(["runtime", "migrate", "gateway"]);
   expect((await loadInstance({ name, home: f.home }))?.releaseDir).toBe(repoB);
   expect(events).toContainEqual(
     expect.objectContaining({
@@ -4321,7 +3320,6 @@ test("the system proxy reaches only TeamHub and node-services, and restarts them
     // Without a system proxy the settings are what they were before it.
     expect(Object.keys(JSON.parse(direct.teamhub!.settings!))).toEqual([
       "env",
-      "voice",
       "identity",
     ]);
     expect(JSON.parse(direct["node-services"]!.settings!)).toEqual(
@@ -4450,12 +3448,11 @@ test("logs per-step stop timings and a summary even on partial stop failure", as
     expect.stringMatching(/^Stopped native web in [\d.]+s\.$/),
     expect.stringMatching(/^Stopped native node-services in [\d.]+s\.$/),
     expect.stringMatching(/^Stopped native teamhub in [\d.]+s\.$/),
-    expect.stringMatching(/^Stopped native livekit in [\d.]+s\.$/),
     expect.stringMatching(/^Stopped native postgres in [\d.]+s\.$/),
     expect.stringMatching(/^Stopped native orphans in [\d.]+s\.$/),
     expect.stringMatching(/^Stopped native model gateway in [\d.]+s\.$/),
     expect.stringMatching(
-      /^Native stop timings \(s\): computer [\d.]+, web [\d.]+, node-services [\d.]+, teamhub [\d.]+, livekit [\d.]+, postgres [\d.]+, orphans [\d.]+, gateway [\d.]+\.$/,
+      /^Native stop timings \(s\): computer [\d.]+, web [\d.]+, node-services [\d.]+, teamhub [\d.]+, postgres [\d.]+, orphans [\d.]+, gateway [\d.]+\.$/,
     ),
   ]);
 
@@ -4648,7 +3645,7 @@ test("minimal 8-file release skeleton fails fast without Go or pnpm fallback whe
   }
 });
 
-test("same-checkout cold resume with restored BYOK starts recovery eagerly before database startup and LiveKit finish", async () => {
+test("same-checkout cold resume with restored BYOK starts recovery eagerly before database startup finishes", async () => {
   const f = await fixture();
   const name = "native-flow-cold-byok-eager";
   vi.mocked(prepareRuntime).mockResolvedValue({
@@ -4670,20 +3667,8 @@ test("same-checkout cold resume with restored BYOK starts recovery eagerly befor
   // takes the `overlapWithRuntime === true` path.
   f.running.clear();
 
-  const actualLiveKit = await vi.importActual<
-    typeof import("./native-livekit.js")
-  >("./native-livekit.js");
-  vi.mocked(readLiveKitSettings).mockImplementation(
-    actualLiveKit.readLiveKitSettings,
-  );
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.join(f.home, "voice"),
-    livekit: path.join(f.home, "voice", "livekit-server"),
-  });
-
   const order: string[] = [];
   let dbFinished = false;
-  let liveKitBound = false;
   let recoveryCompleted = false;
   let restoreEntered!: () => void;
   const onRestoreEntered = new Promise<void>((resolve) => {
@@ -4703,14 +3688,8 @@ test("same-checkout cold resume with restored BYOK starts recovery eagerly befor
     order.push("db-finished");
     return result;
   });
-  vi.mocked(startNativeLiveKit).mockImplementationOnce(async () => {
-    f.running.add("livekit");
-    liveKitBound = true;
-    order.push("livekit");
-  });
   vi.mocked(restoreByokSource).mockImplementationOnce(async () => {
     expect(dbFinished).toBe(false);
-    expect(liveKitBound).toBe(false);
     order.push("restore-byok-entered");
     restoreEntered();
     await restoreReleased;
@@ -4751,9 +3730,6 @@ test("same-checkout cold resume with restored BYOK starts recovery eagerly befor
   });
   expect(order.indexOf("restore-byok-entered")).toBeLessThan(
     order.indexOf("db-finished"),
-  );
-  expect(order.indexOf("restore-byok-entered")).toBeLessThan(
-    order.indexOf("livekit"),
   );
   expect(order.indexOf("restore-byok-done")).toBeLessThan(
     order.indexOf("gateway"),

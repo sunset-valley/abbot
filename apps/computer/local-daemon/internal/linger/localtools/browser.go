@@ -26,14 +26,6 @@ func nativeDesktop() bool {
 // same everyday Chrome profile, below the MCP client's tool timeout.
 var profileWait = 40 * time.Second
 
-// profileRetry is how often a waiting task asks an idle Live call for the
-// profile again; a variable so tests can retry without a real second.
-var profileRetry = time.Second
-
-// liveProfileWait is shorter: the user is waiting on the line, and the voice
-// model answers that the browser is busy instead of falling silent.
-var liveProfileWait = 8 * time.Second
-
 var errBrowserBusy = errors.New("BROWSER_BUSY: the user's Chrome is in use by another task or browser call. No action was taken; retry after it finishes")
 
 // nativeBrowserCall runs one browser tool in the Agent Chrome profile or in
@@ -227,11 +219,6 @@ func (op *operation) holdUserChromeProfile(ctx context.Context, profile string) 
 	if op.releaseProfile != nil {
 		return op.chromeSeat, nil
 	}
-	if op.live {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeoutCause(ctx, liveProfileWait, errBrowserBusy)
-		defer cancel()
-	}
 	seat := userChromeSeat(op.manager.env, profile, op.spec.AgentID)
 	release, err := op.manager.acquireChromeProfile(ctx, seat)
 	if err != nil {
@@ -310,7 +297,7 @@ func (op *operation) dropBrowserSession() error {
 }
 
 // releaseChromeProfile passes the everyday Chrome profile this task holds,
-// if any, to the next task or Live call.
+// if any, to the next task.
 func (op *operation) releaseChromeProfile() {
 	op.profileMu.Lock()
 	defer op.profileMu.Unlock()
@@ -352,26 +339,14 @@ func (m *Manager) acquireChromeProfile(ctx context.Context, seat string) (func()
 	m.mu.Unlock()
 	waitCtx, cancel := context.WithTimeout(ctx, profileWait)
 	defer cancel()
-	retry := time.NewTicker(profileRetry)
-	defer retry.Stop()
-	for {
-		select {
-		case slot <- struct{}{}:
-			return releaseOnce(slot), nil
-		default:
+	select {
+	case slot <- struct{}{}:
+		return releaseOnce(slot), nil
+	case <-waitCtx.Done():
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
 		}
-		// A Live call between turns gives the seat up to a task.
-		m.releaseIdleLiveChrome(seat)
-		select {
-		case slot <- struct{}{}:
-			return releaseOnce(slot), nil
-		case <-retry.C:
-		case <-waitCtx.Done():
-			if ctx.Err() != nil {
-				return nil, context.Cause(ctx)
-			}
-			return nil, errBrowserBusy
-		}
+		return nil, errBrowserBusy
 	}
 }
 
@@ -385,12 +360,6 @@ func (m *Manager) tryChromeProfile(profile string) (func(), bool) {
 		m.chromeProfiles[profile] = slot
 	}
 	m.mu.Unlock()
-	select {
-	case slot <- struct{}{}:
-		return releaseOnce(slot), true
-	default:
-	}
-	m.releaseIdleLiveChrome(profile)
 	select {
 	case slot <- struct{}{}:
 		return releaseOnce(slot), true

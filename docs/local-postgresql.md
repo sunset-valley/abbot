@@ -4,7 +4,7 @@
 with the `vector` extension. This page covers only that database and the
 problems that come up while running the services from source. See
 [CONTRIBUTING.md](../CONTRIBUTING.md) for the toolchain versions, the `.env`
-template, `pnpm dev`, and the optional LiveKit server.
+template, and `pnpm dev`.
 
 The default database is
 `postgres://simplexai:simplexai@localhost:5432/simplexai_dev`. If you use
@@ -95,7 +95,6 @@ psql -d simplexai_dev -c "CREATE EXTENSION IF NOT EXISTS vector"
 | Symptom                                                         | Fix                                                                                                                                                         |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `make -C apps/teamhub fmt-check` lists files you did not change | The local `gofmt` is not the version in `apps/teamhub/go.mod`; install that toolchain.                                                                      |
-| `livekit-server` warning during `pnpm dev`                      | Voice is off; the app still runs.                                                                                                                           |
 | `database "simplexai_dev" does not exist`                       | Create the database; see above.                                                                                                                             |
 | `pnpm dev:check` fails on <http://localhost:3000>               | Web waits for TeamHub's `/healthz`; wait a few seconds and run it again.                                                                                    |
 | First page says `Your session has expired`                      | No session cookie yet, or a stale one from another checkout on this host: sign in with `.linger-runtime/local-owner.json`, or `POST /v0/auth/logout` first. |

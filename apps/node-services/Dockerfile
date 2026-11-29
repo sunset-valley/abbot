@@ -26,7 +26,6 @@ COPY packages/document-model/package.json ./packages/document-model/package.json
 COPY packages/knowledge-format/package.json ./packages/knowledge-format/package.json
 COPY packages/service-kit/package.json ./packages/service-kit/package.json
 COPY apps/node-services/package.json ./apps/node-services/package.json
-COPY apps/voice-runtime/package.json ./apps/voice-runtime/package.json
 # The Agent tests' development dependency; only its manifest and bin entry.
 COPY apps/teamhub-cli/package.json ./apps/teamhub-cli/package.json
 COPY apps/teamhub-cli/bin ./apps/teamhub-cli/bin
@@ -59,15 +58,12 @@ COPY packages/service-kit/tsconfig.json packages/service-kit/tsconfig.build.json
 COPY packages/service-kit/src ./packages/service-kit/src
 COPY apps/node-services/tsconfig.json apps/node-services/tsconfig.build.json ./apps/node-services/
 COPY apps/node-services/src ./apps/node-services/src
-COPY apps/voice-runtime/tsconfig.json apps/voice-runtime/tsconfig.build.json ./apps/voice-runtime/
-COPY apps/voice-runtime/src ./apps/voice-runtime/src
 COPY apps/node-services/scripts/generate-feature-catalog.ts ./apps/node-services/scripts/generate-feature-catalog.ts
 RUN pnpm --filter @linger/wire-contracts build \
     && pnpm --filter @linger/document-files build \
     && pnpm --filter @linger/document-model build \
     && pnpm --filter @linger/knowledge-format build \
     && pnpm --filter @linger/service-kit build \
-    && pnpm --filter @linger/voice-runtime build \
     && pnpm --filter @linger/node-services build
 
 # The Computer release this image serves on /install/: macOS and
@@ -142,16 +138,13 @@ RUN --mount=type=cache,id=computer-go-modules,target=/root/go/pkg/mod \
 
 FROM ${NODE_IMAGE} AS node-services
 
-RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 # Dependency archives first: this layer changes only with dependency pins.
 COPY --link --from=computer-deps /out/files/ /app/computer-release/files/
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=production-dependencies /app/apps/node-services/node_modules ./apps/node-services/node_modules
-COPY --from=production-dependencies /app/apps/voice-runtime/node_modules ./apps/voice-runtime/node_modules
-COPY --from=build /app/apps/voice-runtime/package.json ./apps/voice-runtime/package.json
-COPY --from=build /app/apps/voice-runtime/dist ./apps/voice-runtime/dist
 COPY --from=production-dependencies /app/contracts/generated/typescript/node_modules ./contracts/generated/typescript/node_modules
 COPY --from=production-dependencies /app/packages/document-files/node_modules ./packages/document-files/node_modules
 COPY --from=production-dependencies /app/packages/document-model/node_modules ./packages/document-model/node_modules

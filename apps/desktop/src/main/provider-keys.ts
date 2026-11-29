@@ -4,7 +4,7 @@ import { parseEnv } from "node:util";
 
 // The personal provider keys the setup page takes, by the names the services
 // read. The installer keeps them in the instance's user.env, which a person
-// can also edit by hand; voice keys are saved in the app instead.
+// can also edit by hand.
 export const PROVIDER_KEYS = {
   composio: "COMPOSIO_API_KEY",
 } as const;
@@ -17,9 +17,9 @@ export type ProviderKeyChanges = Partial<Record<KeyProvider, string>>;
 export const userEnvironmentFile = (home: string, instance: string): string =>
   path.join(home, "instances", instance, "user.env");
 
-// Voice keys a person may still write into user.env by hand; the page does
-// not take them, but diagnostics must redact them.
-const HAND_EDITED_KEYS = ["SONIOX_API_KEY", "XAI_API_KEY"];
+// Keys no service reads any more that an older install or a person may have
+// left in user.env; diagnostics still redact them.
+const STALE_KEYS = ["SONIOX_API_KEY", "XAI_API_KEY"];
 
 // user.env in `home`; unreadable counts as empty.
 function readUserEnvironment(
@@ -48,7 +48,7 @@ export function savedProviderKeys(
 // Every key value user.env in `home` holds, for redaction.
 export function savedSecretValues(home: string, instance: string): string[] {
   const saved = readUserEnvironment(home, instance);
-  return [...Object.values(PROVIDER_KEYS), ...HAND_EDITED_KEYS]
+  return [...Object.values(PROVIDER_KEYS), ...STALE_KEYS]
     .map((name) => saved[name]?.trim())
     .filter((value): value is string => !!value);
 }

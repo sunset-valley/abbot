@@ -31,8 +31,8 @@ for them. Read these assumptions before you expose a deployment to a network.
 - **External apps write only after confirmation.** Reads through Connected
   apps run directly; writes such as sending mail wait for the owner's
   confirmation in the Room.
-- **One secret protects every service link.** TeamHub, the Node services and
-  the Voice Runtime derive their credentials from `LINGER_SECRET_SEED`.
+- **One secret protects every service link.** TeamHub and the Node services
+  derive their credentials from `LINGER_SECRET_SEED`.
   `TEAMHUB_SECRET_ENCRYPTION_KEY` encrypts API keys saved in the product.
   Anyone who holds either value can impersonate a service or read saved keys.
 

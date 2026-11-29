@@ -91,9 +91,9 @@ func TestAddWorkerWhenSkipsWorkWhileDisabled(t *testing.T) {
 }
 
 func TestQueueConfigsPollOnTheClientInterval(t *testing.T) {
-	options := Options{Queues: map[string]river.QueueConfig{"voice": {MaxWorkers: 8}}}
+	options := Options{}
 	queues := queueConfigs(options)
-	if _, ok := queues["voice"]; !ok || len(queues) != 9 {
+	if len(queues) != 8 {
 		t.Fatalf("queues=%v", slices.Sorted(maps.Keys(queues)))
 	}
 	for name, queue := range queues {
@@ -110,7 +110,7 @@ func TestQueueConfigsPollOnTheClientInterval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := NewClient(pool, Options{Workers: river.NewWorkers(), Queues: options.Queues}); err != nil {
+	if _, err := NewClient(pool, Options{Workers: river.NewWorkers()}); err != nil {
 		t.Fatalf("River rejects the production intervals: %v", err)
 	}
 }

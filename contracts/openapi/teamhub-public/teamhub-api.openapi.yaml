@@ -35,8 +35,6 @@ tags:
     description: The browser's single realtime stream of Room Events and invalidation hints.
   - name: Artifacts
     description: Logical Room tree and immutable content Versions.
-  - name: Capture
-    description: Recoverable Human audio Capture Sessions and immutable finalization.
   - name: Personal Wiki
     description: Human-owned input tree, immutable source Versions, refresh state, and read-only Markdown output.
   - name: External Sources
@@ -2034,83 +2032,6 @@ paths:
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '500':
           $ref: '../components/common.yaml#/components/responses/InternalError'
-  /v0/rooms/{roomId}/voice-sessions:
-    parameters:
-      - $ref: '#/components/parameters/RoomId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/roomVoiceSessions'
-  /v0/tenants/{tenantId}/voice-media-policy:
-    parameters:
-      - $ref: '#/components/parameters/TenantId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/tenantVoiceMediaPolicy'
-  /v0/tenants/{tenantId}/voice-settings:
-    parameters:
-      - $ref: '#/components/parameters/TenantId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/tenantVoiceSettings'
-  /v0/voice-provider-keys/{provider}:
-    parameters:
-      - name: provider
-        in: path
-        required: true
-        schema:
-          $ref: '../components/voice-media.yaml#/components/schemas/VoiceProvider'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceProviderKey'
-  /v0/voice-sessions/{voiceSessionId}:
-    parameters:
-      - $ref: '#/components/parameters/VoiceSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceSession'
-  /v0/voice-sessions/{voiceSessionId}/connection-credentials:
-    parameters:
-      - $ref: '#/components/parameters/VoiceSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceSessionCredentials'
-  /v0/voice-sessions/{voiceSessionId}/transcript-events:
-    parameters:
-      - $ref: '#/components/parameters/VoiceSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceSessionTranscriptEvents'
-  /v0/voice-sessions/{voiceSessionId}/dictation-commit:
-    parameters:
-      - $ref: '#/components/parameters/VoiceSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceSessionDictationCommit'
-  /v0/voice-sessions/{voiceSessionId}/events:
-    parameters:
-      - $ref: '#/components/parameters/VoiceSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceSessionEvents'
-  /v0/voice-sessions/{voiceSessionId}/events/stream:
-    parameters:
-      - $ref: '#/components/parameters/VoiceSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceSessionEventsStream'
-  /v0/voice-sessions/{voiceSessionId}/captures:
-    parameters:
-      - $ref: '#/components/parameters/VoiceSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceSessionCaptures'
-  /v0/voice-captures/{captureSessionId}:
-    parameters:
-      - $ref: '#/components/parameters/CaptureSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceCapture'
-  /v0/voice-captures/{captureSessionId}/stop:
-    parameters:
-      - $ref: '#/components/parameters/CaptureSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceCaptureStop'
-  /v0/voice-captures/{captureSessionId}/transcript-recovery/retry:
-    parameters:
-      - $ref: '#/components/parameters/CaptureSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceCaptureTranscriptRetry'
-  /v0/voice-captures/{captureSessionId}/questions:
-    parameters:
-      - $ref: '#/components/parameters/CaptureSessionId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceCaptureQuestions'
-  /v0/voice-captures/{captureSessionId}/questions/{questionId}/task:
-    parameters:
-      - $ref: '#/components/parameters/CaptureSessionId'
-      - name: questionId
-        in: path
-        required: true
-        schema:
-          type: string
-    $ref: '../paths/teamhub-public-voice-media.yaml#/voiceCaptureQuestionTask'
-  /v0/rooms/{roomId}/active-voice-capture:
-    parameters:
-      - $ref: '#/components/parameters/RoomId'
-    $ref: '../paths/teamhub-public-voice-media.yaml#/roomActiveVoiceCapture'
   /v0/tenants/{tenantId}/personal-wiki:
     parameters:
       - $ref: '#/components/parameters/TenantId'
@@ -5073,10 +4994,6 @@ paths:
         '503': { $ref: '../components/common.yaml#/components/responses/ServiceUnavailable' }
 components:
   schemas:
-    VoiceLiveClientEvent:
-      $ref: '../components/voice-media.yaml#/components/schemas/VoiceLiveClientEvent'
-    VoiceLiveRuntimeEvent:
-      $ref: '../components/voice-media.yaml#/components/schemas/VoiceLiveRuntimeEvent'
     DocumentOpenResult:
       type: object
       additionalProperties: false
@@ -5188,12 +5105,6 @@ components:
         $ref: '../components/common.yaml#/components/schemas/Id'
     CaptureSessionId:
       name: captureSessionId
-      in: path
-      required: true
-      schema:
-        $ref: '../components/common.yaml#/components/schemas/Id'
-    VoiceSessionId:
-      name: voiceSessionId
       in: path
       required: true
       schema:

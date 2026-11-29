@@ -114,4 +114,3 @@ Record unavailable viewers, uncalculated spreadsheet formulas and unsupported re
 ## Meeting archive separation
 
 Run [Meetings and personal visibility](#meetings-and-personal-visibility) to confirm hiding removes the meeting from Meetings views while leaving the underlying archive Documents and published Wiki summary intact.
-A seeded archive validates browsing and hiding only; actual recording, transcription and recovery use the [Voice recipe](README.md#voice-input-and-recording).

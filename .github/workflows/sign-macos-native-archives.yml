@@ -1,6 +1,6 @@
 name: Sign macOS native archives
 
-# A new PostgreSQL or voice tools archive for darwin-arm64 holds Mach-O files
+# A new PostgreSQL archive for darwin-arm64 holds Mach-O files
 # with only the linker's ad-hoc signature, and Apple refuses to notarize an app
 # that bundles one. Run this on the branch that pins the new archive: it signs
 # those files with the release's Developer ID secrets, uploads the signed
@@ -83,7 +83,7 @@ jobs:
           node -e '
             const fs = require("fs");
             const files = (f) => { const d = JSON.parse(fs.readFileSync(f, "utf8"));
-              return [...d.nativeSources, ...(d.voiceTools ?? [])].flatMap((s) => s.file ? [s.file] : []); };
+              return d.nativeSources.flatMap((s) => s.file ? [s.file] : []); };
             const before = new Set(files(process.argv[1]));
             for (const file of files(process.argv[2])) if (!before.has(file)) console.log(require("path").basename(file));
           ' "$RUNNER_TEMP/before.json" apps/desktop/distribution/darwin-arm64.json >"$RUNNER_TEMP/new-archives"

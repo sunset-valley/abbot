@@ -170,18 +170,6 @@ describe("Runtime model call", () => {
         },
       }),
     );
-    // A recording question goes before chat.
-    await modelCall.text({
-      kind: "voice_ask",
-      key: "ask",
-      owner: { tenantId: "tenant_1", ownerActorId: "bob" },
-      input: "What did they say?",
-    });
-    expect(invokeModel.mock.lastCall![1].queue).toEqual({
-      kind: "voice_ask",
-      key: "ask",
-      priority: 5,
-    });
   });
 
   it("does not spend an interactive call's timeout while it waits for a place", async () => {
@@ -190,22 +178,22 @@ describe("Runtime model call", () => {
     const { modelCall, invokeModel } = setup({
       invoke: async () => {
         await admitted;
-        return completed("Notes");
+        return completed("Approved");
       },
     });
-    const notes = modelCall.text({
-      kind: "meeting_notes",
-      key: "recording",
+    const approval = modelCall.text({
+      kind: "approval",
+      key: "approval",
       owner: { tenantId: "tenant_1", ownerActorId: "alice" },
-      input: "Notes",
+      input: "Now?",
       timeoutMs: 25,
     });
     await new Promise((resolve) => setTimeout(resolve, 60));
     admit();
-    await expect(notes).resolves.toMatchObject({ output: "Notes" });
+    await expect(approval).resolves.toMatchObject({ output: "Approved" });
     expect(invokeModel.mock.lastCall![1]).toMatchObject({
       timeoutMs: 25,
-      queue: { priority: 5, kind: "meeting_notes" },
+      queue: { priority: 0, kind: "approval" },
     });
   });
 
@@ -1588,7 +1576,7 @@ describe("Structured model invoke outcomes and interactive-isolated background b
     expect(invokeModel).toHaveBeenCalledTimes(1);
   });
 
-  it("backs off repeated background runtime_unavailable failures while admitting interactive approval and voice_ask calls", async () => {
+  it("backs off repeated background runtime_unavailable failures while admitting interactive approval calls", async () => {
     const { modelCall, invokeModel } = setup({
       placements: [alice],
       outcomes: [
@@ -1604,7 +1592,7 @@ describe("Structured model invoke outcomes and interactive-isolated background b
         },
         {
           outcome: "completed",
-          text: "voice answer",
+          text: "first approval",
           model: "fixture",
           duration_ms: 5,
         },
@@ -1663,14 +1651,14 @@ describe("Structured model invoke outcomes and interactive-isolated background b
     ).rejects.toMatchObject({ kind: "runtime_unavailable" });
     expect(invokeModel).toHaveBeenCalledTimes(2);
 
-    // Interactive voice_ask bypasses the open background breaker and succeeds.
-    const voice = await modelCall.text({
-      kind: "voice_ask",
-      key: "voice:1",
+    // An interactive approval bypasses the open background breaker and succeeds.
+    const first = await modelCall.text({
+      kind: "approval",
+      key: "approval:0",
       placement: alice,
       input: "status",
     });
-    expect(voice.output).toBe("voice answer");
+    expect(first.output).toBe("first approval");
     expect(invokeModel).toHaveBeenCalledTimes(3);
 
     // Re-open the background breaker and verify interactive approval is also admitted.

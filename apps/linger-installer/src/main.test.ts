@@ -65,25 +65,15 @@ it("exports the published localmodels tool and sibling bundled archive path unle
   expect(preset).toEqual({ LINGER_LOCALMODELS_TOOL_JSON: "preset-json" });
 });
 
-it("exports the published voice tools beside the native sources", async () => {
-  const voice = {
-    target: "linux-x64",
-    file: "native/voice-tools-linux-x64.tar.gz",
-    sha256: "b".repeat(64),
-    bytes: 100,
-    livekitVersion: "1.13.6",
-    ffmpegVersion: "8.1.2",
-  };
+it("ignores the voice tools an older distribution lists", async () => {
   const file = distribution({
     platform: process.platform,
     arch: process.arch,
-    voiceTools: [voice],
+    voiceTools: [{ target: "linux-x64", sha256: "b".repeat(64), bytes: 100 }],
   });
   const environment: NodeJS.ProcessEnv = {};
   await loadPublishedSources(file, environment);
-  expect(JSON.parse(environment.LINGER_NATIVE_VOICE_TOOLS_JSON!)).toEqual([
-    { ...voice, file: path.join(path.dirname(file), voice.file) },
-  ]);
+  expect(environment).toEqual({});
 });
 
 it("rejects a distribution for another computer", async () => {
@@ -158,21 +148,20 @@ it("saves keys in the instance's user.env without echoing their values", async (
   expect(
     await saveUserKeys(
       options,
-      JSON.stringify({
-        COMPOSIO_API_KEY: "composio-1",
-        SONIOX_API_KEY: "soniox-1",
-        XAI_API_KEY: "xai-1",
-      }),
+      JSON.stringify({ COMPOSIO_API_KEY: "composio-1" }),
     ),
-  ).toEqual({ saved: ["COMPOSIO_API_KEY", "SONIOX_API_KEY", "XAI_API_KEY"] });
+  ).toEqual({ saved: ["COMPOSIO_API_KEY"] });
   expect(
-    await saveUserKeys(options, JSON.stringify({ XAI_API_KEY: "" })),
-  ).toEqual({ saved: ["COMPOSIO_API_KEY", "SONIOX_API_KEY"] });
+    await saveUserKeys(options, JSON.stringify({ COMPOSIO_API_KEY: "" })),
+  ).toEqual({ saved: [] });
   const failed = await saveUserKeys(
     options,
-    JSON.stringify({ XAI_API_KEY: "bad value" }),
+    JSON.stringify({ COMPOSIO_API_KEY: "bad value" }),
   );
-  expect(failed).toEqual({ error: "XAI_API_KEY is not a valid key" });
+  expect(failed).toEqual({ error: "COMPOSIO_API_KEY is not a valid key" });
+  expect(
+    await saveUserKeys(options, JSON.stringify({ SONIOX_API_KEY: "soniox-1" })),
+  ).toMatchObject({ error: expect.any(String) });
   expect(await saveUserKeys(options, "not json")).toEqual({
     error: "Invalid keys",
   });
@@ -270,7 +259,7 @@ it("reports why the keys stayed unsaved", async () => {
     expect(
       await saveUserKeys(
         { home: path.join(os.tmpdir(), "linger-refused"), instanceName: "d" },
-        JSON.stringify({ XAI_API_KEY: "xai-1" }),
+        JSON.stringify({ COMPOSIO_API_KEY: "composio-1" }),
       ),
     ).toEqual({ error: "Unsafe user.env" });
   } finally {
@@ -475,33 +464,8 @@ it("aborts --inspect gracefully on SIGTERM and removes the listener", async () =
   }
 });
 
-it("parses --prepare-voice-tools without a source checkout and requires an instance", async () => {
-  const { parseInstallerArguments } = await import("./main.js");
-  const home = path.join(os.tmpdir(), "linger-voice-home");
-  expect(
-    parseInstallerArguments([
-      "--prepare-voice-tools",
-      "--home",
-      home,
-      "--instance",
-      "native-test",
-    ]),
-  ).toMatchObject({
-    home: path.resolve(home),
-    instanceName: "native-test",
-    prepareVoiceTools: true,
-  });
-  expect(() =>
-    parseInstallerArguments(["--prepare-voice-tools", "--home", home]),
-  ).toThrow("Voice tools preparation needs an instance.");
-});
-
-it("wires explicit launchVoiceToolsBackground from import.meta.url when serving", async () => {
+it("serves the installer for the given home and checkout", async () => {
   const migrate = vi.fn().mockResolvedValue([]);
-  const voiceLauncher = vi.fn(() => ({ commit: vi.fn(), abort: vi.fn() }));
-  const createVoiceToolsBackgroundLauncher = vi
-    .fn()
-    .mockReturnValue(voiceLauncher);
   const launchInstaller = vi.fn().mockResolvedValue({
     origin: "http://127.0.0.1:41234",
     close: vi.fn(),
@@ -509,9 +473,6 @@ it("wires explicit launchVoiceToolsBackground from import.meta.url when serving"
   });
   vi.doMock("@linger/local-installation/legacy-migration", () => ({
     migrateLegacyInstallation: migrate,
-  }));
-  vi.doMock("@linger/local-installation/native-source", () => ({
-    createVoiceToolsBackgroundLauncher,
   }));
   vi.doMock("./server/launch.js", () => ({
     launchInstaller,
@@ -534,12 +495,10 @@ it("wires explicit launchVoiceToolsBackground from import.meta.url when serving"
     ];
     vi.resetModules();
     await import("./main.js");
-    expect(createVoiceToolsBackgroundLauncher).toHaveBeenCalledWith(mainPath);
     expect(launchInstaller).toHaveBeenCalledWith(
       expect.objectContaining({
         home: path.resolve("serve-home"),
         sourceRepo: path.resolve("serve-repo"),
-        launchVoiceToolsBackground: voiceLauncher,
       }),
     );
   } finally {
@@ -547,59 +506,7 @@ it("wires explicit launchVoiceToolsBackground from import.meta.url when serving"
     stdout.mockRestore();
     once.mockRestore();
     vi.doUnmock("@linger/local-installation/legacy-migration");
-    vi.doUnmock("@linger/local-installation/native-source");
     vi.doUnmock("./server/launch.js");
-    vi.resetModules();
-  }
-});
-
-it("runs --prepare-voice-tools without legacy migration and exits 0 even on error", async () => {
-  const migrate = vi.fn().mockResolvedValue([]);
-  const prepareVoiceToolsAndStartLiveKit = vi
-    .fn()
-    .mockRejectedValue(new Error("archive missing"));
-  vi.doMock("@linger/local-installation/legacy-migration", () => ({
-    migrateLegacyInstallation: migrate,
-  }));
-  vi.doMock("@linger/local-installation/native-source", () => ({
-    prepareVoiceToolsAndStartLiveKit,
-  }));
-  const argv = process.argv;
-  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-  const exit = vi
-    .spyOn(process, "exit")
-    .mockImplementation((() => undefined) as never);
-  try {
-    process.argv = [
-      process.execPath,
-      fileURLToPath(new URL("./main.ts", import.meta.url)),
-      "--prepare-voice-tools",
-      "--home",
-      "voice-home",
-      "--instance",
-      "native-test",
-    ];
-    vi.resetModules();
-    await import("./main.js");
-    expect(migrate).not.toHaveBeenCalled();
-    expect(prepareVoiceToolsAndStartLiveKit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        home: path.resolve("voice-home"),
-        instanceName: "native-test",
-        waitForGoOnStdin: true,
-        signal: expect.any(AbortSignal),
-      }),
-    );
-    expect(stderr).toHaveBeenCalledWith(
-      "Background voice tools preparation failed: archive missing\n",
-    );
-    expect(exit).toHaveBeenCalledWith(0);
-  } finally {
-    process.argv = argv;
-    stderr.mockRestore();
-    exit.mockRestore();
-    vi.doUnmock("@linger/local-installation/legacy-migration");
-    vi.doUnmock("@linger/local-installation/native-source");
     vi.resetModules();
   }
 });

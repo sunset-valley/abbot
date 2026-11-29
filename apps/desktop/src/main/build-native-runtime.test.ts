@@ -26,11 +26,10 @@ import {
 
 interface BuildNativeRuntimeExtras {
   OPTIONAL_IMPORTS: Set<string>;
-  RUNTIME_PACKAGES: string[];
   unusedPackageEntry(name: string, relativePath: string): boolean;
 }
 
-const { OPTIONAL_IMPORTS, RUNTIME_PACKAGES, unusedPackageEntry } =
+const { OPTIONAL_IMPORTS, unusedPackageEntry } =
   buildNativeRuntimeModule as unknown as BuildNativeRuntimeExtras;
 
 const roots: string[] = [];
@@ -71,7 +70,6 @@ it("leaves out the OCR engine officeparser only loads with OCR on", async () => 
     "node_modules/officeparser",
     "node_modules/pdfjs-dist",
   ]);
-  expect(result.excluded).toEqual({});
   expect(existsSync(path.join(output, "node_modules/officeparser"))).toBe(true);
   for (const name of ["tesseract.js", "tesseract.js-core", "node-fetch"])
     expect(existsSync(path.join(output, "node_modules", name))).toBe(false);
@@ -389,7 +387,6 @@ it("prunes unused browser viewer and non-legacy subtrees from pdfjs-dist", async
 });
 
 it("bundles word-extractor and ignores optional tesseract.js and canvas imports", () => {
-  expect(RUNTIME_PACKAGES).toEqual(["@livekit/local-inference"]);
   expect(OPTIONAL_IMPORTS.has("tesseract.js")).toBe(true);
   expect(OPTIONAL_IMPORTS.has("canvas")).toBe(true);
 });

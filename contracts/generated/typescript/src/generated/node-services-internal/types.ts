@@ -611,26 +611,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/voice/workers:reconcile": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Reconcile the voice workers against TeamHub's effective provider keys and wait for them
-     * @description Runs a reconcile, or joins the one in flight, then waits until every worker the effective keys require is registered and ready, up to a bounded wait. It never carries keys; workers read keys from TeamHub. `ready=false` means the wait ended first or the keys could not be read.
-     */
-    post: operations["reconcileVoiceWorkers"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v1/local-computer-tools:call": {
     parameters: {
       query?: never;
@@ -716,13 +696,11 @@ export interface components {
      */
     ModelCallEffort: "low" | "medium" | "high";
     /**
-     * @description An approval borrows its Run's place on the same endpoint or queues first. Recording questions and notes go before chat, can use the reserved place and swap out a running Run of lower priority. All three calls stop waiting when their caller leaves and never answer pending.
+     * @description An approval borrows its Run's place on the same endpoint or queues first, stops waiting when its caller leaves and never answers pending.
      * @enum {string}
      */
     ModelCallKind:
       | "approval"
-      | "voice_ask"
-      | "meeting_notes"
       | "memory"
       | "agent_memory"
       | "wiki"
@@ -1306,10 +1284,6 @@ export interface components {
         | "durability_invariant_failed";
       document_id: components["schemas"]["DocumentInternalId"];
     };
-    VoiceWorkersReconcileResult: {
-      /** @description Every worker the effective keys require is ready to take a job. */
-      ready: boolean;
-    };
     LocalComputerToolCall: {
       tenant_id: string;
       owner_actor_id: string;
@@ -1320,7 +1294,7 @@ export interface components {
        * @description feishu_mail runs TeamHub's Feishu Mail calls through the owner's own lark-cli login.
        * @enum {string}
        */
-      server: "browser" | "playground" | "feishu_mail";
+      server: "feishu_mail";
       tool_name: string;
       arguments: {
         [key: string]: unknown;
@@ -3221,27 +3195,6 @@ export interface operations {
         };
       };
       default: components["responses"]["DocumentInternalError"];
-    };
-  };
-  reconcileVoiceWorkers: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Reconcile ran; whether the required workers are ready. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["VoiceWorkersReconcileResult"];
-        };
-      };
-      401: components["responses"]["Unauthenticated"];
     };
   };
   callLocalComputerTool: {

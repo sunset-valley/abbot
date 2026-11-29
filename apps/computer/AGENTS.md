@@ -100,6 +100,9 @@
 - A wire request never supplies a local path, executable, environment, or
   credential. Resolve canonical workspace grants before invoking an
   installed Runtime provider.
+- `feishu_mail` is the only Computer tool server; a call for the retired Live
+  voice servers (`browser`, `playground`) from an older TeamHub answers
+  `unavailable`.
 - The `feishu_mail` Computer tool (`localtools.FeishuMail`) runs the owner's
   own lark-cli for TeamHub's Feishu Mail. It finds lark-cli where Runtime
   discovery looks (`provider.ExecutableCandidates`: PATH, `~/.local/bin`,

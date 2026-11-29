@@ -46,7 +46,7 @@ type Config struct {
 	// and the Document Runtime.
 	NodeServicesInternalToken string
 	// TeamHubInternalToken is the one credential TeamHub accepts from Node
-	// Services on teamhub-internal routes; Voice Runtime keeps its own.
+	// Services on teamhub-internal routes.
 	TeamHubInternalToken string
 	// DocumentConnectionTokenKey signs the connection tokens the Document
 	// Runtime verifies when a collaboration connection opens.
@@ -76,7 +76,6 @@ type Config struct {
 	// whose configuration is missing is not built.
 	ExternalApps     ExternalAppsConfig
 	PermissionReview PermissionReviewConfig
-	Voice            VoiceConfig
 	RoomDocument     RoomDocumentConfig
 	// Jobs paces background work. No environment variable sets it; tests
 	// shorten it.
@@ -119,37 +118,6 @@ type PermissionReviewConfig struct {
 	Enabled bool
 }
 
-// VoiceConfig configures voice media.
-type VoiceConfig struct {
-	// MediaEnabled is TEAMHUB_VOICE_MEDIA: whether this deployment can run
-	// voice at all (LiveKit and the voice tools). Off keeps voice entirely
-	// off whatever keys exist; without LINGER_SECRET_SEED or ffmpeg the App
-	// runs with voice off too.
-	MediaEnabled bool
-	// MediaToolsBin is TEAMHUB_VOICE_TOOLS_BIN: an optional pre-reserved
-	// absolute directory where ffmpeg and ffprobe appear asynchronously
-	// during native installation so TeamHub can enable voice media before
-	// extraction completes.
-	MediaToolsBin string
-	// XaiAPIKey is the deployment's xAI key for Live. It wins over a key saved
-	// in the product, which then cannot be saved.
-	XaiAPIKey string
-	// SonioxAPIKey is the deployment's Soniox key for transcription:
-	// Recording, Voice Mode dictation and Pocket Notes dictation, with archive
-	// recovery for recordings. It wins over a key saved in the product.
-	SonioxAPIKey string
-	// LiveKitURL is the ws(s) origin browsers dial. LiveKitAPIURL is where
-	// TeamHub calls the LiveKit API: LIVEKIT_API_URL when TeamHub reaches
-	// LiveKit at another address (the root docker-compose.yml), otherwise the
-	// http(s) twin of LiveKitURL, derived in validate. The defaults match the
-	// LiveKit service of the root docker-compose.yml.
-	LiveKitURL       string
-	LiveKitAPIURL    string
-	LiveKitAPIKey    string
-	LiveKitAPISecret string
-	RuntimeToken     string
-}
-
 // MigrationConfig contains only the inputs required by the migration runner.
 type MigrationConfig struct {
 	DatabaseURL string
@@ -160,9 +128,6 @@ func Load() (Config, error) {
 	cfg := Default()
 	applyEnvironment(&cfg)
 	if err := applyPermissionReview(&cfg); err != nil {
-		return Config{}, err
-	}
-	if err := applyVoiceMedia(&cfg); err != nil {
 		return Config{}, err
 	}
 	if err := applyDerivedCredentials(&cfg); err != nil {
@@ -226,25 +191,20 @@ func LoadMigration() (MigrationConfig, error) {
 // Fixed limits and timeouts no deployment configures. They are not part of
 // Config, so neither the environment nor a test can change them.
 const (
-	PersonalWikiDispatchConcurrency  = 4
-	PersonalWikiGenerationTimeout    = 4 * time.Hour // one Wiki generation, across many OpenWiki batches
-	ExternalSourceRequestTimeout     = 20 * time.Second
-	ExternalSourceFetchConcurrency   = 4
-	GmailImportMaxThreadBytes        = 1 << 20
-	GmailImportMaxBodyBytes          = 256 << 10
-	GmailImportMaxBatchBytes         = 10 << 20
-	AppImportMaxFieldBytes           = 256 << 10
-	AppImportMaxDocumentBytes        = 1 << 20
-	AppImportMaxBatchBytes           = 10 << 20
-	ProfileGenerationTimeout         = 2 * time.Minute
-	SkillPackageMaxFiles             = 256
-	SkillPackageMaxFileBytes         = 8 << 20
-	SkillPackageMaxTotalBytes        = 32 << 20
-	VoiceMediaCredentialTTL          = 10 * time.Minute
-	VoiceMediaSegmentDurationSeconds = 2
-	VoiceMediaStartTimeout           = 15 * time.Second
-	VoiceMediaStopTimeout            = 30 * time.Second
-	VoiceArchiveRecoveryConcurrency  = 4
+	PersonalWikiDispatchConcurrency = 4
+	PersonalWikiGenerationTimeout   = 4 * time.Hour // one Wiki generation, across many OpenWiki batches
+	ExternalSourceRequestTimeout    = 20 * time.Second
+	ExternalSourceFetchConcurrency  = 4
+	GmailImportMaxThreadBytes       = 1 << 20
+	GmailImportMaxBodyBytes         = 256 << 10
+	GmailImportMaxBatchBytes        = 10 << 20
+	AppImportMaxFieldBytes          = 256 << 10
+	AppImportMaxDocumentBytes       = 1 << 20
+	AppImportMaxBatchBytes          = 10 << 20
+	ProfileGenerationTimeout        = 2 * time.Minute
+	SkillPackageMaxFiles            = 256
+	SkillPackageMaxFileBytes        = 8 << 20
+	SkillPackageMaxTotalBytes       = 32 << 20
 )
 
 // ForTest returns a complete configuration for tests: the defaults with the
@@ -255,8 +215,6 @@ func ForTest(edits ...func(*Config)) Config {
 	cfg.ArtifactStorageRoot = filepath.Join(os.TempDir(), "teamhub-artifacts")
 	cfg.DocumentPreviewPublicOrigin = LocalPreviewOrigin(cfg.HTTPAddress)
 	cfg.Jobs.PollInterval = 25 * time.Millisecond
-	// Building voice media needs LiveKit and ffmpeg; a voice test turns it on.
-	cfg.Voice.MediaEnabled = false
 	for _, edit := range edits {
 		edit(&cfg)
 	}
@@ -286,12 +244,6 @@ func Default() Config {
 			MaxRetryAfter:               10 * time.Second,
 			AppImportProviderCallBudget: 100,
 		},
-		Voice: VoiceConfig{
-			MediaEnabled:     true,
-			LiveKitURL:       "ws://127.0.0.1:17880",
-			LiveKitAPIKey:    "devkey",
-			LiveKitAPISecret: "devsecret-livekit-voice-local-only-32-bytes",
-		},
 		RoomDocument: defaultRoomDocumentConfig(),
 		Jobs: JobsConfig{
 			// Every job that becomes due is notified, so the fetch poll
@@ -320,12 +272,6 @@ func applyEnvironment(cfg *Config) {
 	setNonemptyEnvironment(&cfg.ExternalApps.ComposioAPIKey, "COMPOSIO_API_KEY")
 	setNonemptyEnvironment(&cfg.ExternalApps.SecretEncryptionKey, "TEAMHUB_SECRET_ENCRYPTION_KEY")
 	setNonemptyEnvironment(&cfg.LocalIdentityKey, "TEAMHUB_LOCAL_IDENTITY_KEY")
-	setNonemptyEnvironment(&cfg.Voice.SonioxAPIKey, "SONIOX_API_KEY")
-	setNonemptyEnvironment(&cfg.Voice.XaiAPIKey, "XAI_API_KEY")
-	setNonemptyEnvironment(&cfg.Voice.LiveKitURL, "LIVEKIT_URL")
-	setNonemptyEnvironment(&cfg.Voice.LiveKitAPIURL, "LIVEKIT_API_URL")
-	setNonemptyEnvironment(&cfg.Voice.LiveKitAPIKey, "LIVEKIT_API_KEY")
-	setNonemptyEnvironment(&cfg.Voice.LiveKitAPISecret, "LIVEKIT_API_SECRET")
 
 	if value := os.Getenv("TEAMHUB_TRUSTED_PROXIES"); value != "" {
 		cfg.TrustedProxies = strings.Split(value, ",")
@@ -343,18 +289,6 @@ func validate(cfg *Config) error {
 		}
 	}
 
-	liveKitURL, err := url.Parse(cfg.Voice.LiveKitURL)
-	if err != nil || liveKitURL.Host == "" || liveKitURL.User != nil || (liveKitURL.Path != "" && liveKitURL.Path != "/") || liveKitURL.RawQuery != "" || liveKitURL.Fragment != "" || (liveKitURL.Scheme != "ws" && liveKitURL.Scheme != "wss") {
-		return errors.New("LIVEKIT_URL must be an absolute ws or wss origin without credentials, path, query, or fragment")
-	}
-	derivedAPIURL := strings.Replace(liveKitURL.Scheme, "ws", "http", 1) + "://" + liveKitURL.Host
-	if cfg.Voice.LiveKitAPIURL == "" {
-		cfg.Voice.LiveKitAPIURL = derivedAPIURL
-	}
-	liveKitAPIURL, err := url.Parse(cfg.Voice.LiveKitAPIURL)
-	if err != nil || liveKitAPIURL.Host == "" || liveKitAPIURL.User != nil || (liveKitAPIURL.Path != "" && liveKitAPIURL.Path != "/") || liveKitAPIURL.RawQuery != "" || liveKitAPIURL.Fragment != "" || (liveKitAPIURL.Scheme != "http" && liveKitAPIURL.Scheme != "https") {
-		return errors.New("LIVEKIT_API_URL must be an absolute http or https origin without credentials, path, query, or fragment")
-	}
 	if cfg.ShutdownTimeout <= 0 || cfg.ShutdownHTTPTimeout <= 0 || cfg.ShutdownHTTPTimeout >= cfg.ShutdownTimeout {
 		return errors.New("shutdown timeout must exceed the positive HTTP timeout")
 	}
@@ -472,27 +406,6 @@ func applyPermissionReview(cfg *Config) error {
 		return errors.New("TEAMHUB_PERMISSION_REVIEW must be true or false")
 	}
 	cfg.PermissionReview.Enabled = enabled
-	return nil
-}
-
-// applyVoiceMedia reads TEAMHUB_VOICE_MEDIA and TEAMHUB_VOICE_TOOLS_BIN;
-// unset TEAMHUB_VOICE_MEDIA keeps the default, on.
-func applyVoiceMedia(cfg *Config) error {
-	switch strings.TrimSpace(os.Getenv("TEAMHUB_VOICE_MEDIA")) {
-	case "":
-	case "on":
-		cfg.Voice.MediaEnabled = true
-	case "off":
-		cfg.Voice.MediaEnabled = false
-	default:
-		return errors.New("TEAMHUB_VOICE_MEDIA must be on or off")
-	}
-	if value := strings.TrimSpace(os.Getenv("TEAMHUB_VOICE_TOOLS_BIN")); value != "" {
-		if !filepath.IsAbs(value) {
-			return errors.New("TEAMHUB_VOICE_TOOLS_BIN must be an absolute path")
-		}
-		cfg.Voice.MediaToolsBin = value
-	}
 	return nil
 }
 

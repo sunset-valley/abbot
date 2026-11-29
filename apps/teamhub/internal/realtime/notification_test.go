@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -20,34 +21,14 @@ func TestNewListenerConsumesPoolURLParameters(t *testing.T) {
 }
 
 func TestDecodeNotification(t *testing.T) {
-	t.Run("accepts a Live task hint without a cursor", func(t *testing.T) {
-		n, err := DecodeNotification([]byte(`{"topic":"voicetasks:room_1","kind":"voice.tasks.changed","resource_id":"task_1","sequence":0,"revision":0}`))
-		if err != nil || n.ResourceID != "task_1" {
-			t.Fatalf("Live wake=%+v error=%v", n, err)
-		}
-	})
-	t.Run("accepts a voice change wake without a cursor", func(t *testing.T) {
-		n, err := DecodeNotification([]byte(`{"topic" : "voice:voice_1", "kind" : "voice.changed", "resource_id" : "voice_1", "sequence" : 0, "revision" : 0}`))
-		if err != nil || n.Kind != "voice.changed" || n.ResourceID != "voice_1" {
-			t.Fatalf("voice wake=%+v error=%v", n, err)
-		}
-	})
-	t.Run("rejects a voice change with a cursor", func(t *testing.T) {
+	t.Run("retires the voice topics", func(t *testing.T) {
 		for _, payload := range []string{
-			`{"topic":"voice:voice_1","kind":"voice.changed","resource_id":"voice_1","sequence":1,"revision":0}`,
-			`{"topic":"voice:voice_1","kind":"voice.changed","resource_id":"voice_1","sequence":0,"revision":1}`,
+			`{"topic":"voicetasks:room_1","kind":"voice.tasks.changed","resource_id":"task_1","sequence":0,"revision":0}`,
+			`{"topic":"voice:voice_1","kind":"voice.changed","resource_id":"voice_1","sequence":0,"revision":0}`,
 		} {
-			if _, err := DecodeNotification([]byte(payload)); err == nil {
-				t.Fatalf("accepted %s", payload)
+			if _, err := DecodeNotification([]byte(payload)); !errors.Is(err, ErrRetiredTopic) {
+				t.Fatalf("%s error = %v", payload, err)
 			}
-		}
-	})
-	t.Run("requires a revision on a voice partial", func(t *testing.T) {
-		if _, err := DecodeNotification([]byte(`{"topic":"voice:voice_1","kind":"voice.partial","resource_id":"voice_1","sequence":0,"revision":1}`)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := DecodeNotification([]byte(`{"topic":"voice:voice_1","kind":"voice.partial","resource_id":"voice_1","sequence":0,"revision":0}`)); err == nil {
-			t.Fatal("accepted a voice partial without a revision")
 		}
 	})
 	t.Run("accepts bounded wake metadata", func(t *testing.T) {

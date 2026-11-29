@@ -1,7 +1,6 @@
 # Service Kit: Shared TypeScript service helpers
 
-Small helpers shared by Web, Node services, Voice Runtime, and the local
-installation core.
+Small helpers shared by Web, Node services, and the local installation core.
 
 ## Common Commands
 
@@ -36,6 +35,5 @@ installation core.
 - Add a helper here only when two or more apps need identical behavior; keep
   the package free of runtime dependencies and environment variables.
 - The package is built into the Web image (`apps/abbot-web/Dockerfile`) and the
-  node-services image (`apps/node-services/Dockerfile`, which also carries the
-  voice runtime); a new consumer must add the package to that image's
-  Dockerfile.
+  node-services image (`apps/node-services/Dockerfile`); a new consumer must
+  add the package to that image's Dockerfile.

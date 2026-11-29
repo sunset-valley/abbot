@@ -15,7 +15,7 @@ openapi/
   teamhub-agent-api/
     openapi.yaml            # Agent CLI -> TeamHub business API, incl. CLI files
   teamhub-internal/
-    openapi.yaml            # Node Services / Voice Runtime -> TeamHub
+    openapi.yaml            # Node Services -> TeamHub
   node-services-internal/
     openapi.yaml            # TeamHub -> Node Services (4319 and 4321)
 runner-gateway/

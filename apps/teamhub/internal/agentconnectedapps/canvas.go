@@ -453,8 +453,8 @@ func MailMarkdownHTML(content string) (string, error) {
 
 func ptr[T any](value T) *T { return &value }
 
-// Canvas reads a Document canvas the way the Gmail draft and the live voice
-// see it: its header, blocks and Markdown with inline images.
+// Canvas reads a Document canvas the way the email draft sees it: its header,
+// blocks and Markdown with inline images.
 type Canvas struct {
 	documents *document.Service
 	artifacts artifactstore.ObjectStore

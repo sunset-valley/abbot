@@ -13,10 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { validateToolSource } from "@linger/local-installation/localmodels-tool";
-import {
-  validateNativeSource,
-  validateNativeVoiceTools,
-} from "@linger/local-installation/native-dependencies";
+import { validateNativeSource } from "@linger/local-installation/native-dependencies";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -41,7 +38,6 @@ const read = (target: string) =>
       runtimeBaselines: Record<string, string>;
     };
     nativeSources: unknown[];
-    voiceTools: unknown[];
   };
 
 // The localmodels release scripts/installs/stack.sh pins; the installer pins
@@ -59,8 +55,8 @@ const runtimes = (name: string) =>
   );
 
 describe("desktop distributions", () => {
-  // Native installs need PostgreSQL and the voice tools for their target.
-  // Every target bundles them beside the installer (build.mjs copies it), so they need no network.
+  // Native installs need PostgreSQL for their target.
+  // Every target bundles it beside the installer (build.mjs copies it), so they need no network.
   for (const [target, bundled] of [
     ["darwin-arm64", true],
     ["linux-x64", true],
@@ -75,13 +71,7 @@ describe("desktop distributions", () => {
       expect(sources.map((source) => source.file !== undefined)).toEqual([
         bundled,
       ]);
-      // Voice runs LiveKit and ffmpeg from the bundle, offline too.
-      const voice = value.voiceTools.map((source) =>
-        validateNativeVoiceTools(source, "/installer"),
-      );
-      expect(
-        voice.map((source) => [source.target, source.file !== undefined]),
-      ).toEqual([[target, true]]);
+      expect(value).not.toHaveProperty("voiceTools");
       const tool = validateToolSource(value.localmodelsTool);
       expect(tool.url.endsWith(`/${pin("STACK_VERSION")}/${target}.tgz`)).toBe(
         true,

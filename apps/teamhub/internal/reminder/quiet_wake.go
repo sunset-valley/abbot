@@ -111,9 +111,6 @@ func EnqueueTx(ctx context.Context, tx pgx.Tx, wake Wake) error {
 	}); err != nil {
 		return err
 	}
-	if err := store.New(tx).NotifyVoiceLiveRoomAlert(ctx, store.NotifyVoiceLiveRoomAlertParams{RoomID: wake.RoomID, WakeID: id}); err != nil {
-		return err
-	}
 	var opts *river.InsertOpts
 	if wake.Source == SourceEvent {
 		opts = &river.InsertOpts{ScheduledAt: time.Now().Add(EventSettle)}

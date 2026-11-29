@@ -49,7 +49,6 @@ func applyDerivedCredentials(cfg *Config) error {
 		{&cfg.DocumentConnectionTokenKey, "document-connection-token"},
 		{&cfg.AgentRunTokenSecret, "agent-run-token"},
 		{&cfg.RunnerSigningKey, "runner-signing"},
-		{&cfg.Voice.RuntimeToken, "voice-runtime"},
 		{&cfg.SigningKey, "teamhub-signing"},
 	} {
 		*link.credential = ServiceCredential(seed, link.label)

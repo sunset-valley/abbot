@@ -5,15 +5,12 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/app"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/composio"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/config"
-	teamhubinternal "github.com/simplexai-labs/linger/contracts-go/teamhubinternal"
 )
 
 // The Human sends a Gmail canvas from its chat card: editing never reaches
@@ -31,10 +28,7 @@ func TestHumanSendsAnOutlookCanvasOnlyWhenSendIsClicked(t *testing.T) {
 
 func humanSendsMailCanvasOnlyWhenSendIsClicked(t *testing.T, target string) {
 	t.Helper()
-	var computes atomic.Int32
-	replaced := make(chan string, 32)
-	var bodies *pgxpool.Pool
-	runtime := canvasRuntime(t, &computes, replaced, func() *pgxpool.Pool { return bodies })
+	runtime := canvasRuntime(t)
 	composioFake := newFakeComposio(t)
 	var mu sync.Mutex
 	var saves, sends int
@@ -102,37 +96,19 @@ func humanSendsMailCanvasOnlyWhenSendIsClicked(t *testing.T, target string) {
 		defer mu.Unlock()
 		return saves, sends
 	}
-	env, alice, _, sessionID := newVoiceLiveRoomWith(t, []appOption{starting(app.JobQueue, app.DocumentTextJobs)}, func(cfg *config.Config) {
+	env, alice, roomID := newMailCanvasRoom(t, []appOption{starting(app.JobQueue, app.DocumentTextJobs)}, func(cfg *config.Config) {
 		cfg.RoomDocument.RuntimeURL = runtime.URL
 		composioFake.configure(cfg)
 	})
-	bodies = env.pool
 	composioFake.seedAccount(t, env.pool, "ca_mail_"+target, "account_alice", target, composio.ConnectionActive)
 	if _, err := env.pool.Exec(t.Context(), strings.ReplaceAll(`
  INSERT INTO external_connections(id,account_id,provider,upstream_connection_id,status,revision,remote_principal_key,identity_label,toolkit_slug,auth_config_id,auto_reminders) VALUES('connection_mail_gmail','account_alice','gmail','ca_mail_gmail','active',1,'gmail:alice@example.test','alice@example.test','gmail','ac_gmail',false);
  INSERT INTO external_connection_agent_grants(id,connection_id,tenant_id,agent_actor_id,represented_human_actor_id,status) VALUES('grant_mail_gmail','connection_mail_gmail','tenant_acme','actor_acme_official','actor_acme_alice','active')`, "gmail", target)); err != nil {
 		t.Fatal(err)
 	}
-	voice := func(callID, name string, arguments map[string]any) map[string]string {
+	open := func(invocation, subject string) string {
 		t.Helper()
-		encoded, _ := json.Marshal(arguments)
-		var result teamhubinternal.VoiceLiveToolResult
-		decode(t, voiceRuntimeCall(t, env, http.MethodPost, "/internal/v1/voice/live-tool-calls", map[string]any{
-			"voice_session_id": sessionID, "turn_id": "lt_" + callID, "call_id": callID, "name": name, "arguments": string(encoded),
-		}, http.StatusOK), &result)
-		var output map[string]string
-		if err := json.Unmarshal([]byte(result.Output), &output); err != nil {
-			t.Fatalf("%s=%s", callID, result.Output)
-		}
-		return output
-	}
-	open := func(callID, subject string) string {
-		t.Helper()
-		output := voice(callID, "open_email_canvas", map[string]any{"to": "amy@example.com", "subject": subject, "body": "Hi Amy,\n\nSee you Wednesday."})
-		if output["document_id"] == "" {
-			t.Fatalf("open=%v", output)
-		}
-		return output["document_id"]
+		return openMailCanvas(t, env, runtime.URL, roomID, invocation, target, "amy@example.com", subject, "Hi Amy,\n\nSee you Wednesday.")
 	}
 	type mailState struct {
 		Status       string `json:"status"`
@@ -211,46 +187,6 @@ func humanSendsMailCanvasOnlyWhenSendIsClicked(t *testing.T, target string) {
 	if s, n := counts(); s != 1 || n != 1 {
 		t.Fatalf("after Send saves=%d sends=%d", s, n)
 	}
-	// The card's delivery is the record: voice cannot send it again, even
-	// though no editor wrote the sent status into the canvas header.
-	if again := voice("mail-voice", "send_email_canvas", map[string]any{"document_id": documentID, "confirmed": true}); again["error"] != "already_sent" {
-		t.Fatalf("voice resend=%v", again)
-	}
-	// A sent email's recipient is one the live voice matches a misheard
-	// address against, beside the user's own connected mailbox.
-	liveDeadline := time.Now().Add(20 * time.Second)
-	for {
-		var live teamhubinternal.VoiceLiveContext
-		decode(t, voiceRuntimeCall(t, env, http.MethodGet, "/internal/v1/voice/sessions/"+sessionID+"/live-context", nil, http.StatusOK), &live)
-		if strings.Contains(live.Instructions, "Addresses they recently sent email to from here, newest first: amy@example.com") &&
-			strings.Contains(live.Instructions, "Their own email addresses: ") && strings.Contains(live.Instructions, "alice@example.test") {
-			break
-		}
-		if time.Now().After(liveDeadline) {
-			t.Fatalf("live context lists no known addresses: %q", live.Instructions[:min(len(live.Instructions), 1500)])
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	// A delivery whose email lives in another tenant stays out of this one,
-	// whatever account it is filed under.
-	if _, err := env.pool.Exec(t.Context(), `
- INSERT INTO actors(id,tenant_id,kind,display_name,handle) VALUES('actor_other_agent','tenant_other','agent','Other','other-agent');
- INSERT INTO documents(id,tenant_id,title,format,owner_actor_id,owner_actor_kind,creator_actor_id,creator_actor_kind,status)
- VALUES('document_other_mail','tenant_other','Other mail','text','actor_other_agent','agent','actor_other_agent','agent','active');
- INSERT INTO mail_canvas_deliveries(document_id,id,account_id,connection_id,source_digest,status)
- VALUES('document_other_mail','delivery_other_mail','account_alice','connection_mail_gmail','sha256:'||repeat('0',64),'sent')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.pool.Exec(t.Context(), `INSERT INTO document_texts(document_id,tenant_id,source_kind,source_id,status,markdown,markdown_sha256,search_text)
- VALUES('document_other_mail','tenant_other','file_version','version_other','ready',$1,repeat('e',64),'Hi')`,
-		"```text\ncanvas: gmail\nto: stranger@other.example\n```\n\nHi"); err != nil {
-		t.Fatal(err)
-	}
-	var scoped teamhubinternal.VoiceLiveContext
-	decode(t, voiceRuntimeCall(t, env, http.MethodGet, "/internal/v1/voice/sessions/"+sessionID+"/live-context", nil, http.StatusOK), &scoped)
-	if strings.Contains(scoped.Instructions, "stranger@other.example") || !strings.Contains(scoped.Instructions, "amy@example.com") {
-		t.Fatalf("live context crosses tenants: %q", scoped.Instructions[:min(len(scoped.Instructions), 1500)])
-	}
 	// The same click replays its receipt; another one cannot send it again.
 	if status, body := send(documentID, "request-send-00000001", draft.SourceDigest); status != http.StatusAccepted || !strings.Contains(string(body), `"sent"`) {
 		t.Fatalf("replayed send=%d %s", status, body)
@@ -286,9 +222,6 @@ func humanSendsMailCanvasOnlyWhenSendIsClicked(t *testing.T, target string) {
 	if status := settle(unsureID); status != "unknown" {
 		t.Fatalf("unconfirmed send=%s", status)
 	}
-	if again := voice("mail-voice-3", "send_email_canvas", map[string]any{"document_id": unsureID, "confirmed": true}); again["error"] != "already_sent" {
-		t.Fatalf("voice send of an unknown delivery=%v", again)
-	}
 	// A transient upload error keeps the draft and says nothing was sent.
 	mu.Lock()
 	failNextUpload = true
@@ -315,21 +248,5 @@ func humanSendsMailCanvasOnlyWhenSendIsClicked(t *testing.T, target string) {
 	}
 	if status := settle(unsureID); status != "sent" {
 		t.Fatalf("resend after unknown=%s", status)
-	}
-	if target == "outlook" {
-		composioFake.seedAccount(t, env.pool, "ca_second_gmail", "account_alice", "gmail", composio.ConnectionActive)
-		if _, err := env.pool.Exec(t.Context(), `
- INSERT INTO external_connections(id,account_id,provider,upstream_connection_id,status,identity_label,toolkit_slug,auth_config_id,auto_reminders) VALUES('connection_second_gmail','account_alice','gmail','ca_second_gmail','active','alice@gmail.test','gmail','ac_gmail',false);
- INSERT INTO external_connection_agent_grants(id,connection_id,tenant_id,agent_actor_id,represented_human_actor_id,status) VALUES('grant_second_gmail','connection_second_gmail','tenant_acme','actor_acme_official','actor_acme_alice','active')`); err != nil {
-			t.Fatal(err)
-		}
-		args := map[string]any{"to": "bob@example.test", "subject": "Choose sender", "body": "Hello"}
-		if output := voice("mail-ambiguous", "open_email_canvas", args); output["error"] != "mail_app_required" {
-			t.Fatalf("ambiguous app=%v", output)
-		}
-		args["app"] = "outlook"
-		if output := voice("mail-explicit", "open_email_canvas", args); output["document_id"] == "" {
-			t.Fatalf("explicit Outlook=%v", output)
-		}
 	}
 }

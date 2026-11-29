@@ -8,7 +8,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/config"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicemedia"
 )
 
 // The internal contract is registered once; each caller still gets its own
@@ -17,11 +16,8 @@ func TestInternalContractRoutesKeepEachCallersCheck(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	a := &App{
 		cfg: config.ForTest(func(c *config.Config) {
-			c.Voice.RuntimeToken = "voice-token"
 			c.TeamHubInternalToken = "teamhub-internal-token"
 		}),
-		// Voice Runtime callbacks answer only with voice media on.
-		voiceMedia: voicemedia.New(nil, nil, nil),
 	}
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) { c.Set("request_id", "request-contract-test") })
@@ -34,18 +30,9 @@ func TestInternalContractRoutesKeepEachCallersCheck(t *testing.T) {
 		body               string
 	}{
 		{
-			name: "voice runtime", method: http.MethodPost, path: "/internal/v1/voice/observations",
-			header: http.Header{"Authorization": {"Bearer teamhub-internal-token"}},
-			status: http.StatusUnauthorized, body: `{"code":"UNAUTHENTICATED","message":"Voice Runtime authentication is invalid"}`,
-		},
-		{
-			name: "agent service rejects the voice credential", method: http.MethodGet, path: "/v0/agent-runtime/config?agent_id=agent_1",
-			header: http.Header{"Authorization": {"Bearer voice-token"}},
+			name: "agent service rejects a foreign credential", method: http.MethodGet, path: "/v0/agent-runtime/config?agent_id=agent_1",
+			header: http.Header{"Authorization": {"Bearer other-token"}},
 			status: http.StatusUnauthorized, body: `"code":"UNAUTHENTICATED"`,
-		},
-		{
-			name: "voice runtime parameters", method: http.MethodPut, path: "/internal/v1/voice/media-objects",
-			status: http.StatusBadRequest, body: `{"code":"INVALID_REQUEST","message":"Voice Runtime request is invalid"}`,
 		},
 		{
 			name: "mcp context", method: http.MethodPost, path: "/internal/agents/agent_1/mcp-context/actions/resolve",

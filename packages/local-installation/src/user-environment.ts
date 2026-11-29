@@ -10,12 +10,13 @@ import {
 
 // The only names a person sets for an instance. Everything else the
 // installer generates (ports, seeds, database addresses) or does not read.
-export const USER_ENVIRONMENT_KEYS = [
-  "COMPOSIO_API_KEY",
+export const USER_ENVIRONMENT_KEYS = ["COMPOSIO_API_KEY", "TZ"] as const;
+// Voice keys that earlier templates wrote into every user.env. They are
+// ignored without a warning so an untouched file does not warn on each start.
+const RETIRED_USER_ENVIRONMENT_KEYS = new Set([
   "SONIOX_API_KEY",
   "XAI_API_KEY",
-  "TZ",
-] as const;
+]);
 export type UserEnvironmentKey = (typeof USER_ENVIRONMENT_KEYS)[number];
 export type UserEnvironment = Partial<Record<UserEnvironmentKey, string>>;
 
@@ -25,12 +26,6 @@ const TEMPLATE = `# Your own keys for this Linger instance. Linger reads only th
 
 # Connected apps such as Gmail, GitHub and Slack (Composio).
 COMPOSIO_API_KEY=
-# Voice keys are normally saved in the Linger app; a key here overrides the
-# app's.
-# Recording, dictation and meeting transcripts (Soniox).
-SONIOX_API_KEY=
-# Grok Live voice mode (xAI); it does not need Soniox.
-XAI_API_KEY=
 # Time zone of the services, for example America/New_York.
 TZ=
 `;
@@ -101,6 +96,7 @@ export async function readUserEnvironment(
   const values: UserEnvironment = {};
   for (const [name, raw] of Object.entries(parseEnv(contents))) {
     if (!isUserKey(name)) {
+      if (RETIRED_USER_ENVIRONMENT_KEYS.has(name)) continue;
       onWarning(
         `user.env sets ${name}, which Linger does not take from there; it is ignored. Only ${USER_ENVIRONMENT_KEYS.join(", ")} are read.`,
       );
@@ -179,11 +175,7 @@ export async function adoptUserEnvironment(
 
 // The keys a person can type into the desktop app's setup page. TZ stays a
 // file-only setting.
-export const USER_KEY_NAMES = [
-  "COMPOSIO_API_KEY",
-  "SONIOX_API_KEY",
-  "XAI_API_KEY",
-] as const;
+export const USER_KEY_NAMES = ["COMPOSIO_API_KEY"] as const;
 export type UserKeyName = (typeof USER_KEY_NAMES)[number];
 export type UserKeys = Partial<Record<UserKeyName, string>>;
 // Provider keys are short ASCII tokens; anything else is a paste mistake,

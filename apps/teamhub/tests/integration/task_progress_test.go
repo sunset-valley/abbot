@@ -29,7 +29,7 @@ func TestTaskProgressReadsTheTasksAMetaCoordinates(t *testing.T) {
 	if status, _, body := readTaskProgress(t, env, withoutAgentRoomID); status != http.StatusNotFound || !strings.Contains(string(body), "META_CONTEXT_NOT_FOUND") {
 		t.Fatalf("without a Meta Context=%d %s", status, body)
 	}
-	if status, snapshot, body := readTaskProgress(t, env, roomID); status != http.StatusOK || snapshot.LiveForeground ||
+	if status, snapshot, body := readTaskProgress(t, env, roomID); status != http.StatusOK ||
 		len(snapshot.Tasks) != 0 || snapshot.AgentLastSpokeAt != nil {
 		t.Fatalf("nothing at work=%d %s", status, body)
 	}
@@ -93,24 +93,6 @@ func TestTaskProgressReadsTheTasksAMetaCoordinates(t *testing.T) {
 	seedAgentMessage(t, env, roomID, "actor_acme_official", "On it")
 	if _, snapshot, body := readTaskProgress(t, env, roomID); snapshot.AgentLastSpokeAt == nil {
 		t.Fatalf("Agent spoke=%s", body)
-	}
-
-	// A Live call holding the Meta's foreground is all there is to read.
-	if _, err := env.pool.Exec(t.Context(), `UPDATE agent_registrations SET agent_type='anotherme',receives_all_messages=true,represented_human_actor_id='actor_acme_alice' WHERE actor_id='actor_acme_official'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.pool.Exec(t.Context(), `INSERT INTO voice_sessions(id,tenant_id,room_id,created_by_actor_id,status,provider_room_name,participant_identity,purpose)
-		VALUES('voice-task-progress','tenant_acme',$1,'actor_acme_alice','provisioning','task-progress-live','alice-task-progress','chat_live')`, roomID); err != nil {
-		t.Fatal(err)
-	}
-	if status, snapshot, body := readTaskProgress(t, env, roomID); status != http.StatusOK || !snapshot.LiveForeground || len(snapshot.Tasks) != 0 {
-		t.Fatalf("during Live=%d %s", status, body)
-	}
-	if _, err := env.pool.Exec(t.Context(), `UPDATE voice_sessions SET live_lease_until=clock_timestamp()-interval '1 second' WHERE id='voice-task-progress'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, snapshot, body := readTaskProgress(t, env, roomID); snapshot.LiveForeground || len(snapshot.Tasks) != 1 {
-		t.Fatalf("after Live=%s", body)
 	}
 
 	// A Task that stopped is no longer at work.

@@ -57,11 +57,7 @@ func (s *Service) CancelFromRoom(ctx context.Context, accountID, roomID, taskID 
 	if err != nil {
 		return "", mapTaskExecutionError(err)
 	}
-	if running[index].Live {
-		if _, err := queries.CancelVoiceLiveTask(ctx, taskID); err != nil {
-			return "", err
-		}
-	} else if revision > 0 {
+	if revision > 0 {
 		if err := taskexecution.NotifyMetaOfHumanCancel(ctx, queries, taskID, human); err != nil {
 			return "", mapTaskExecutionError(err)
 		}

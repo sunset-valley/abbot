@@ -24,10 +24,6 @@ vi.mock("../src/http-host.js", () => ({
   }),
 }));
 
-vi.mock("../src/model-packages.js", () => ({
-  pruneModelPackages: async () => [],
-}));
-
 vi.mock("../src/memory/main.js", () => ({
   startMemoryService: async () => {
     events.push("memory:start");

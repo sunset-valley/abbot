@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -80,9 +79,6 @@ const (
 type Options struct {
 	// Workers must contain every job kind that the client should fetch.
 	Workers *river.Workers
-	// Queues adds the queues of optional features. A feature that registers no
-	// workers adds none, so its queues are not polled.
-	Queues map[string]river.QueueConfig
 	// Periodic runs on the elected leader only. Nil leaves sweeps unscheduled.
 	Periodic []*river.PeriodicJob
 	// PersonalWikiConcurrency bounds the concurrent Personal Wiki dispatches and
@@ -124,7 +120,7 @@ func NewClient(pool *pgxpool.Pool, options Options) (*river.Client[pgx.Tx], erro
 // queueConfigs returns the queues of the client options build. It is the one
 // source of the queue list, which DueNotifier also notifies.
 func queueConfigs(options Options) map[string]river.QueueConfig {
-	queues := map[string]river.QueueConfig{
+	return map[string]river.QueueConfig{
 		QueueDefault:       {MaxWorkers: 4},
 		QueueMaintenance:   {MaxWorkers: 2},
 		QueueIndexing:      {MaxWorkers: 2},
@@ -134,8 +130,6 @@ func queueConfigs(options Options) map[string]river.QueueConfig {
 		QueueExternal:      {MaxWorkers: 4},
 		QueueDocumentInput: {MaxWorkers: 2},
 	}
-	maps.Copy(queues, options.Queues)
-	return queues
 }
 
 func personalWikiConcurrency(configured int) int {

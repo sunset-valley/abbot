@@ -3,7 +3,7 @@
 ## Boundary
 
 - This app is one deployable Node process that hosts roles. The roles are `memory`, `llm-wiki`, `agent` (the Agent Service),
-  `document`, and `voice`.
+  and `document`.
 - `agent`, `memory`, and `llm-wiki` share one HTTP listener
   (`src/http-host.ts`, `NODE_SERVICES_HTTP_ADDRESS` as `host:port`,
   default `127.0.0.1:4319`; `DOCUMENT_RUNTIME_HTTP_ADDRESS`, default
@@ -21,20 +21,22 @@
   a producer may reuse its backing buffer before delivering the next chunk.
 - The `document` role keeps its own port (4321 by default) on its own worker
   thread (`src/document/main.ts`) because it installs jsdom globals and
-  replaces the global `Request`/`Response`. The `voice` role supervises separate ASR, recorder and Live child processes, each on a health port the system offers when it starts (`VOICE_WORKER_PORT`); it does not run audio jobs on the main thread. Voice workers follow TeamHub's effective provider keys (`GET /internal/v1/voice/provider-keys` with the `voice-runtime` credential): a Soniox key runs ASR and recorder, while an xAI key runs Live independently. The role reconciles at startup, on TeamHub's `POST /v1/voice/workers:reconcile` (`node-services-internal` bearer), and every 60 seconds, so workers start, drain, or restart with a new key without restarting node-services. The reconcile route answers `{ready}` only after every wanted worker's health port reports it registered with LiveKit, or after 20 seconds, so TeamHub answers a key save once a voice session can be dispatched. Keys reach a worker only through its environment; a failed key fetch leaves the running workers unchanged. Other roles run on the main thread
+  replaces the global `Request`/`Response`. Other roles run on the main thread
   and must not install process globals.
 - `NODE_SERVICES_ROLES` selects roles as a comma-separated list. An unset or
-  empty value starts every role; an unknown role fails startup. Selected roles
-  always start in the order `memory`, `llm-wiki`, `agent`, `voice`, `document`,
+  empty value starts every role; an unknown role fails startup. The retired
+  `voice` role is ignored with a `host.retired_roles_ignored` warning so an
+  older configuration still starts the other roles; a value naming no current
+  role fails startup. Selected roles
+  always start in the order `memory`, `llm-wiki`, `agent`, `document`,
   except that when `document` is selected, its worker thread launches eagerly
   alongside the earlier roles and is awaited in its normal `document` slot (and
   cleanly stopped if an earlier role fails or startup aborts), preserving the
-  exact `running` order so shutdown starts media draining immediately while
-  other roles stop in reverse (`document` first). Passing `--wait-teamhub` to
+  exact `running` order so roles stop in reverse (`document` first). Passing `--wait-teamhub` to
   `src/main.ts` (as `scripts/dev-supervisor.ts --compiled` does so `dist/main.js`
   boots immediately alongside TeamHub instead of blocking before spawn) waits
   for TeamHub's `/healthz` (`src/teamhub-health.ts`) once, just before the first
-  TeamHub-dependent role (`agent` or `voice`), while `memory`, `llm-wiki`, and
+  TeamHub-dependent role (`agent`), while `memory`, `llm-wiki`, and
   the eager `document` worker start in parallel with TeamHub.
   Background work that uses a later role's seam starts from the role's
   `started()`, which the host calls once every selected role has started, and
@@ -75,13 +77,9 @@ line breaks into its opening line.
   desktop's offline runtime bundles each entry into one file
   (`apps/desktop/scripts/bundle-node-services.mjs`), where every module shares
   the entry's URL and relative paths resolve against the directory it runs in.
-- Packages that hold model data (the Voice VAD binding)
-  resolve through `src/model-packages.ts`: from node_modules in development
-  and images, downloaded on first use where the offline runtime lists them in
-  `models.json`. The `voice` role starts its download when the role starts,
-  before any provider key exists, so the first worker start does not wait for it.
-  At process start, downloaded packages `models.json` no longer lists are
-  deleted, so a retired feature's model data leaves the machine.
+- At process start the host deletes `models/` under the Agent home, where
+  earlier releases downloaded voice model packages, so that data leaves the
+  machine.
 - Roles log through the `JsonLogger` the host passes to `start*Service`
   (`createJsonLogger` from `@linger/service-kit/node`); the `document` role
   creates its own inside its worker thread, and the `agent` role keeps its own

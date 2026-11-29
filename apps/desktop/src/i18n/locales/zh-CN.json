@@ -48,7 +48,7 @@
     "runtimeHint": "选择你要登录的订阅账号。",
     "auto": "自动",
     "appIntegrations": "应用集成（可选）",
-    "appIntegrationsHint": "Composio 用于连接应用；语音可在应用内开启。密钥只保存在这台电脑上。",
+    "appIntegrationsHint": "Composio 用于连接应用。密钥只保存在这台电脑上。",
     "composioKey": "Composio API 密钥",
     "show": "显示",
     "hide": "隐藏",

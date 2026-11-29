@@ -125,7 +125,7 @@ func (b *Broker) PublishAll() {
 }
 
 // humanEvent selects what browsers follow: committed Room Events and Tenant
-// invalidation hints. Draft and voice wakes keep their own streams.
+// invalidation hints. Draft wakes keep their own streams.
 func humanEvent(event Event) bool {
 	if strings.HasPrefix(event.Topic, "room:") {
 		return event.Kind == "room.event" && event.Sequence > 0

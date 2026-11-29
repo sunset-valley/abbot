@@ -1,3 +1,5 @@
+import { rm, rmdir } from "node:fs/promises";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -9,12 +11,12 @@ import { createJsonLogger, type JsonLogger } from "@linger/service-kit/node";
 import type { Flashback } from "./flashback.js";
 import type { ModelCall } from "./runtime-model-call.js";
 import { startHttpHost, type HttpHost } from "./http-host.js";
-import { pruneModelPackages } from "./model-packages.js";
 import {
   NODE_SERVICES_DEFAULT_ADDRESS,
   readListenAddress,
   type ListenAddress,
 } from "./listen-address.js";
+import { mirrorHome } from "./paths.js";
 import {
   SHUTDOWN_TIMEOUT_MS,
   runServiceProcess,
@@ -93,11 +95,6 @@ const roles = {
       },
     };
   },
-  voice: async (host: RoleHost) =>
-    (await import("./voice/service.js")).startVoiceService({
-      logger: host.logger,
-      http: requireHttp(host),
-    }),
   // The Document Runtime keeps its own port on its own worker thread and logs
   // from that thread; the host logger only records the thread's restarts.
   document: async (host: RoleHost) =>
@@ -113,14 +110,14 @@ const HTTP_ROLES: ReadonlySet<RoleName> = new Set([
   "memory",
   "llm-wiki",
   "agent",
-  "voice",
 ]);
 
 /** Roles that contact TeamHub during startup and wait for it when gated. */
-const TEAMHUB_DEPENDENT_ROLES: ReadonlySet<RoleName> = new Set([
-  "agent",
-  "voice",
-]);
+const TEAMHUB_DEPENDENT_ROLES: ReadonlySet<RoleName> = new Set(["agent"]);
+
+/** Roles that no longer exist; a configuration that still names one starts
+ * the remaining roles instead of failing. */
+const RETIRED_ROLES: ReadonlySet<string> = new Set(["voice"]);
 
 function defaultWaitForTeamHub(signal: AbortSignal): Promise<void> {
   return waitForTeamHubHealth(readTeamHubHealthUrl(), signal, {
@@ -142,7 +139,9 @@ export function selectRoles(value: string | undefined): RoleName[] {
     .filter(Boolean);
   const all = Object.keys(roles) as RoleName[];
   if (names.length === 0) return all;
-  const unknown = names.filter((name) => !Object.hasOwn(roles, name));
+  const unknown = names.filter(
+    (name) => !Object.hasOwn(roles, name) && !RETIRED_ROLES.has(name),
+  );
   if (unknown.length > 0) {
     throw new Error(
       `NODE_SERVICES_ROLES contains unknown roles: ${unknown.join(", ")}; ` +
@@ -150,7 +149,13 @@ export function selectRoles(value: string | undefined): RoleName[] {
     );
   }
   // Selected roles keep the host's start order.
-  return all.filter((name) => names.includes(name));
+  const selected = all.filter((name) => names.includes(name));
+  if (selected.length === 0) {
+    throw new Error(
+      `NODE_SERVICES_ROLES selects no current role; expected ${all.join(", ")}`,
+    );
+  }
+  return selected;
 }
 
 /** The shared listener's address from NODE_SERVICES_HTTP_ADDRESS. */
@@ -182,18 +187,25 @@ export async function main(overrides: MainOverrides = {}): Promise<void> {
   await runServiceProcess(async (control) => {
     const startupStartedAt = performance.now();
     const selected = selectRoles(process.env.NODE_SERVICES_ROLES);
+    const retired = (process.env.NODE_SERVICES_ROLES ?? "")
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => RETIRED_ROLES.has(name));
+    if (retired.length > 0)
+      logger.log("warn", "host.retired_roles_ignored", { roles: retired });
     const http = selected.some((name) => HTTP_ROLES.has(name))
       ? await startHttpHost(readHttpAddress(process.env))
       : undefined;
     const normalizer = new WorkerDocumentNormalizer();
-    void pruneModelPackages().then(
-      (removed) => {
-        if (removed.length)
-          logger.log("info", "model_packages.pruned", { packages: removed });
-      },
-      (error: unknown) =>
-        logger.log("warn", "model_packages.prune_failed", { error }),
-    );
+    // Model packages were downloaded only for voice workers, into
+    // models/node_modules; delete what an earlier version left so the data
+    // does not stay on the machine. The models folder goes only when empty.
+    const models = path.join(mirrorHome(), "models");
+    void rm(path.join(models, "node_modules"), { recursive: true, force: true })
+      .then(() => rmdir(models).catch(() => undefined))
+      .catch((error: unknown) =>
+        logger.log("warn", "model_packages.remove_failed", { error }),
+      );
     const seams: RoleHost["seams"] = {};
     const running: { name: RoleName; role: RunningRole }[] = [];
     const roleTimingsMs: Partial<Record<RoleName, number>> = {};
@@ -205,13 +217,7 @@ export async function main(overrides: MainOverrides = {}): Promise<void> {
       const failures: unknown[] = [];
       const stopping = running.splice(0).reverse();
       for (const { role } of stopping) role.stopping?.();
-      const voice = stopping.find(({ name }) => name === "voice");
-      const voiceStopped = voice?.role.stop().catch((error) => {
-        failures.push(error);
-      });
-      for (const { name, role } of stopping.filter(
-        ({ name }) => name !== "voice",
-      )) {
+      for (const { name, role } of stopping) {
         control.progress(`role:${name}`, "started");
         try {
           await role.stop();
@@ -222,7 +228,6 @@ export async function main(overrides: MainOverrides = {}): Promise<void> {
           failures.push(error);
         }
       }
-      await voiceStopped;
       control.progress("http", "started");
       await http?.close();
       control.progress("http", "completed");

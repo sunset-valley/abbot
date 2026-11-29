@@ -9,12 +9,6 @@ import {
   withInstanceLock,
   type Instance,
 } from "./instance.js";
-import {
-  liveKitEnvironment,
-  prepareLiveKitSettings,
-  readLiveKitSettings,
-  type LiveKitSettings,
-} from "./native-livekit.js";
 import { readUserEnvironment } from "./user-environment.js";
 import { localAccountProvisioned } from "./account.js";
 import { latestLegacyBackup } from "./legacy-database.js";
@@ -23,7 +17,7 @@ import {
   reclaimNativeOrphans,
   type NativeService,
 } from "./native-process.js";
-import { PortAllocationError, freePort, portFree } from "./ports.js";
+import { freePort, portFree } from "./ports.js";
 import type { SetupChoice } from "./setup-plan.js";
 import type { ByokConfiguration } from "./byok-source.js";
 import type { RuntimeDescriptor } from "./managed-runtimes.js";
@@ -35,15 +29,6 @@ export function localRunnerGatewayUrl(port: number): string {
   return `ws://127.0.0.1:${port}/v1/runner-gateway`;
 }
 
-export interface BackgroundVoiceToolsHandle {
-  commit(): void;
-  abort(): void;
-}
-export interface BackgroundVoiceToolsLaunchOptions {
-  home: string;
-  instanceName: string;
-  env: NodeJS.ProcessEnv;
-}
 // A Native installation of one Linger source checkout: the desktop client's
 // unpacked source package, or a developer's clone.
 export interface SourceInstallOptions {
@@ -69,13 +54,6 @@ export interface SourceInstallOptions {
   // Passes runtime descriptors inspected during startup so callers avoid a
   // second runtime status probe.
   onRuntimeDescriptors?: (descriptors: RuntimeDescriptor[]) => void;
-  // Launches the detached background voice-tools worker on cold first installs;
-  // omit or set to false to keep voice-tools preparation synchronous.
-  launchVoiceToolsBackground?:
-    | ((
-        options: BackgroundVoiceToolsLaunchOptions,
-      ) => BackgroundVoiceToolsHandle | undefined)
-    | false;
 }
 export interface EnvironmentReport {
   platform: string;
@@ -230,7 +208,6 @@ export async function prepareSourceConfiguration(
   instance: Instance;
   env: NodeJS.ProcessEnv;
   warnings: string[];
-  liveKit?: LiveKitSettings;
 }> {
   const repo = await validateSourceRepository(repository);
   const instance = await initializeInstance({ ...options, releaseDir: repo });
@@ -251,7 +228,7 @@ export async function prepareSourceConfiguration(
       throw new Error(
         "Instance is already bound to another release or checkout; select a new instance.",
       );
-    // The ports every other instance of this home keeps, Native LiveKit's too.
+    // The ports every other instance of this home keeps.
     const reservedPorts = async () => {
       const reserved = new Set<number>([
         instance.port,
@@ -268,14 +245,8 @@ export async function prepareSourceConfiguration(
           reserved.add(other.port);
           for (const port of Object.values(other.source?.ports ?? {}))
             reserved.add(port);
-          const livekit = await readLiveKitSettings(other.root).catch(
-            () => undefined,
-          );
-          if (livekit) reserved.add(livekit.httpPort).add(livekit.rtcPort);
         }
       }
-      const livekit = await readLiveKitSettings(instance.root);
-      if (livekit) reserved.add(livekit.httpPort).add(livekit.rtcPort);
       return reserved;
     };
     if (!instance.source) {
@@ -385,19 +356,6 @@ export async function prepareSourceConfiguration(
       (await readPrivate(path.join(instance.root, "services.env")))!,
     );
     const ports = instance.source.ports;
-    let liveKit: LiveKitSettings | undefined;
-    try {
-      liveKit = await prepareLiveKitSettings(
-        instance.root,
-        await reservedPorts(),
-        (message) => warnings.push(message),
-      );
-    } catch (error) {
-      if (!(error instanceof PortAllocationError)) throw error;
-      warnings.push(
-        `Voice stays off: LiveKit could not reserve a local port (${error.message}).\n`,
-      );
-    }
     const generated = {
       ...supplied,
       ...user,
@@ -428,9 +386,6 @@ export async function prepareSourceConfiguration(
       PORT: String(ports.web),
       // Both loopback addresses, so no other program answers for the origin.
       HOST: "127.0.0.1,::1",
-      // Native runs its own LiveKit on loopback with this instance's ports
-      // and keys when port reservation succeeds.
-      ...(liveKit ? liveKitEnvironment(liveKit) : {}),
     };
     const quote = (value: string) => {
       if (!/[\r\n\0]/.test(value)) {
@@ -461,6 +416,6 @@ export async function prepareSourceConfiguration(
     if (entries.some(([key, value]) => parsed[key] !== value))
       throw new Error("Source environment contains unsupported characters.");
     await atomicPrivate(envFile, text);
-    return { instance, env: generated, warnings, liveKit };
+    return { instance, env: generated, warnings };
   });
 }

@@ -179,12 +179,8 @@ export async function buildInstallerBundle({
     throw new Error(
       `${distribution} is for ${value.platform}-${value.arch}, not ${daemonTargets.join(", ")}`,
     );
-  const voiceTools = value.voiceTools ?? [];
-  if (!Array.isArray(voiceTools))
-    throw new Error(`${distribution}: voiceTools must be a list`);
-
   const missingNative = [];
-  for (const source of [...value.nativeSources, ...voiceTools]) {
+  for (const source of value.nativeSources) {
     if (source.file === undefined) continue;
     if (
       typeof source.file !== "string" ||
@@ -234,7 +230,6 @@ export async function buildInstallerBundle({
     arch: value.arch,
     localmodelsTool: value.localmodelsTool,
     nativeSources: value.nativeSources,
-    voiceTools,
   };
   await writeFile(
     path.join(targetDir, "distribution.json"),

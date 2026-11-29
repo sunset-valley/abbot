@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import {
+  appendFile,
   chmod,
   copyFile,
   mkdir,
@@ -320,7 +321,7 @@ describe("root install.sh", () => {
     expect(status.stdout).not.toContain("localmodels");
   });
 
-  it("reassigns colliding Compose ports and preserves LiveKit RTC ports on rerun", async () => {
+  it("reassigns colliding Compose ports and drops a LiveKit port override", async () => {
     const root = await createTempRoot();
     const fakeRepo = path.join(root, "fake-repo");
     const fakeBin = path.join(root, "fake-bin");
@@ -350,11 +351,24 @@ describe("root install.sh", () => {
       [
         "WEB_PUBLIC_ORIGIN=http://localhost:3000",
         "AGENT_RUNNER_PUBLIC_GATEWAY_URL=ws://127.0.0.1:4319/v1/runner-gateway",
-        "LIVEKIT_URL=ws://127.0.0.1:17880",
         "# POSTGRES_PORT=5432",
         "# TEAMHUB_HTTP_PORT=8080",
         "# WEB_HTTP_PORT=3000",
       ].join("\n") + "\n",
+    );
+    await copyFile(
+      path.join(fakeRepo, ".env.example"),
+      path.join(fakeRepo, ".env"),
+    );
+    await appendFile(
+      path.join(fakeRepo, ".env"),
+      "COMPOSE_FILE=docker-compose.yml:.local/compose.ports.yml\n",
+    );
+    const overridePath = path.join(fakeRepo, ".local/compose.ports.yml");
+    await mkdir(path.dirname(overridePath), { recursive: true });
+    await writeFile(
+      overridePath,
+      "services:\n  livekit:\n    entrypoint: /livekit-server --rtc.tcp_port 7883 --udp-port 7884\n",
     );
 
     await writeFile(
@@ -398,43 +412,22 @@ exit 0
         HOME: homeDir,
         XDG_CACHE_HOME: xdgCache,
         PATH: `${fakeBin}:/usr/local/bin:/usr/bin:/bin`,
-        LINGER_INSTALL_BUSY_PORTS: "3000,17880,7881,7882",
+        LINGER_INSTALL_BUSY_PORTS: "3000",
       },
       input: ["1", "y", "n"].join("\n") + "\n",
     });
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain(
-      "Port(s) already in use: 3000, 17880, 7881, 7882",
-    );
+    expect(result.stdout).toContain("Port(s) already in use: 3000");
     expect(result.stdout).toContain("[2/2] Connecting this computer to Linger");
     expect(result.stdout).toContain("Done.");
 
     const updatedEnv = await readFile(path.join(fakeRepo, ".env"), "utf8");
     expect(updatedEnv).toContain("WEB_HTTP_PORT=3001");
     expect(updatedEnv).toContain("WEB_PUBLIC_ORIGIN=http://localhost:3001");
-    expect(updatedEnv).toContain("LIVEKIT_URL=ws://127.0.0.1:17881");
-    expect(updatedEnv).not.toMatch(
-      /^LIVEKIT_(HTTP_PORT|RTC_TCP_PORT|RTC_UDP_PORT)=/m,
-    );
-    expect(updatedEnv).toContain(
-      "COMPOSE_FILE=docker-compose.yml:.local/compose.ports.yml",
-    );
+    expect(updatedEnv).toContain("COMPOSE_FILE=docker-compose.yml\n");
     expect(updatedEnv).not.toContain("POSTGRES_PORT=5433");
-    const overridePath = path.join(fakeRepo, ".local/compose.ports.yml");
-    const override = await readFile(overridePath, "utf8");
-    expect(override).toContain(
-      "entrypoint: /livekit-server --rtc.tcp_port 7883 --udp-port 7884",
-    );
-    expect(override).not.toContain("command:");
-    expect(override).toContain("ports: !override");
-    expect(override).toContain('"127.0.0.1:17881:7880"');
-    expect(override).toContain(
-      '"${LIVEKIT_RTC_BIND_ADDRESS:-127.0.0.1}:7883:7883"',
-    );
-    expect(override).toContain(
-      '"${LIVEKIT_RTC_BIND_ADDRESS:-127.0.0.1}:7884:7884/udp"',
-    );
+    await expect(readFile(overridePath, "utf8")).rejects.toThrow();
 
     const dockerCalls = await readFile(dockerLogPath, "utf8");
     expect(dockerCalls).toContain("compose up --build --detach --wait");
@@ -447,7 +440,7 @@ exit 0
         HOME: homeDir,
         XDG_CACHE_HOME: xdgCache,
         PATH: `${fakeBin}:/usr/local/bin:/usr/bin:/bin`,
-        LINGER_INSTALL_BUSY_PORTS: "3000,17880,7881,7882",
+        LINGER_INSTALL_BUSY_PORTS: "3000",
       },
       input: ["1", "n"].join("\n") + "\n",
     });
@@ -457,33 +450,6 @@ exit 0
     expect(await readFile(path.join(fakeRepo, ".env"), "utf8")).toBe(
       updatedEnv,
     );
-    expect(await readFile(overridePath, "utf8")).toBe(override);
-
-    const dockerPath = path.join(fakeBin, "docker");
-    await writeFile(
-      dockerPath,
-      (await readFile(dockerPath, "utf8")).replace("2.24.4", "2.24.3"),
-    );
-    await rm(serverStartedPath);
-    const unsupported = await runInstallScript([], {
-      scriptPath: copiedInstallPath,
-      cwd: fakeRepo,
-      env: {
-        HOME: homeDir,
-        XDG_CACHE_HOME: xdgCache,
-        PATH: `${fakeBin}:/usr/local/bin:/usr/bin:/bin`,
-        LINGER_INSTALL_BUSY_PORTS: "3001,17881,7883",
-      },
-      input: ["1", "y"].join("\n") + "\n",
-    });
-    expect(unsupported.code).toBe(1);
-    expect(unsupported.stderr).toContain(
-      "requires Docker Compose 2.24.4 or later",
-    );
-    expect(await readFile(path.join(fakeRepo, ".env"), "utf8")).toBe(
-      updatedEnv,
-    );
-    expect(await readFile(overridePath, "utf8")).toBe(override);
   });
 
   it("validates CLI flags, conflicting modes, and standalone menu outside repo", async () => {

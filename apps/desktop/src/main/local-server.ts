@@ -4496,7 +4496,7 @@ interface BundledRuntime {
 const MIN_GLIBC = "2.35";
 
 // The oldest macOS every binary Linger runs on a Mac starts on: the bundled
-// PostgreSQL and LiveKit's ffmpeg are built for 14.0 (Node.js 26 for 13.5,
+// PostgreSQL is built for 14.0 (Node.js 26 for 13.5,
 // Electron for 13.0). packaging/mac/package.py writes the same value as
 // LSMinimumSystemVersion.
 export const MIN_MACOS = "14.0";

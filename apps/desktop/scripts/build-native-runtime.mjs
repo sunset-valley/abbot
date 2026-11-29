@@ -8,7 +8,6 @@
 //   runtime/files.json                   schema, target, source, every file's sha256
 //   runtime/node-services/dist/…         the bundles; dist/supervisor.js starts them
 //   runtime/node-services/prompts/
-//   runtime/node-services/models.json    model packages installed on first use
 //   runtime/node-services/node_modules/
 //   runtime/web/{dist/,static-host.mjs}
 //
@@ -77,24 +76,6 @@ const PLATFORMS = {
   "darwin-arm64": { os: "darwin", cpu: "arm64" },
 };
 
-// Packages the services load at runtime by a name esbuild cannot see:
-// createRequire, require.resolve of data files, or a native binding.
-export const RUNTIME_PACKAGES = ["@livekit/local-inference"];
-// Packages that are model data rather than code: the installer leaves them
-// out and Node Services downloads them when a feature first needs them
-// (apps/node-services/src/model-packages.ts).
-export const MODEL_PACKAGE_GROUPS = [
-  // Silero VAD and the turn detector, embedded in the binding.
-  [/^@livekit\/local-inference-/, "voice"],
-];
-export const modelPackageGroup = (name) =>
-  MODEL_PACKAGE_GROUPS.find(([pattern]) => pattern.test(name))?.[1];
-// Registries holding the same tarballs; the lockfile integrity checks both.
-// Node Services tries the one in its download region (SIMPLEX_REGION) first.
-const MODEL_REGISTRIES = [
-  "https://registry.npmjs.org/",
-  "https://registry.npmmirror.com/",
-];
 // Imports inside try/catch for features Native does not use; development
 // does not install them either.
 export const OPTIONAL_IMPORTS = new Set([
@@ -160,16 +141,9 @@ const unused = (file) => {
 
 // Copies the packages in `roots` and every package they depend on from the
 // hoisted `deployed` node_modules into `output`, at the same paths, so Node
-// resolves each the way it did there. Packages `exclude` accepts are listed
-// in `excluded` with their version instead.
-export async function copyExternals(
-  deployed,
-  output,
-  roots,
-  exclude = () => false,
-) {
+// resolves each the way it did there.
+export async function copyExternals(deployed, output, roots) {
   const copied = new Map();
-  const excluded = new Map();
   const missing = [];
   const find = (name, from) => {
     for (let directory = from; ; directory = path.dirname(directory)) {
@@ -188,14 +162,10 @@ export async function copyExternals(
         missing.push(`${name} (from ${path.relative(deployed, from) || "."})`);
       return;
     }
-    if (copied.has(directory) || excluded.has(name)) return;
+    if (copied.has(directory)) return;
     const manifest = JSON.parse(
       await readFile(path.join(directory, "package.json"), "utf8"),
     );
-    if (exclude(name)) {
-      excluded.set(name, manifest.version);
-      return;
-    }
     copied.set(directory, { name, version: manifest.version });
     for (const dependency of Object.keys(manifest.dependencies ?? {}))
       await visit(dependency, directory, true);
@@ -228,32 +198,7 @@ export async function copyExternals(
       package: path.relative(deployed, directory).split(path.sep).join("/"),
       version,
     })),
-    excluded: Object.fromEntries([...excluded].sort()),
   };
-}
-
-// models.json for the model packages `versions` lists, with each tarball's
-// integrity from the source's lockfile.
-export function modelPackages(lockfile, versions) {
-  const packages = {};
-  for (const [name, version] of Object.entries(versions)) {
-    const quoted = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-    const integrity = new RegExp(
-      `\\n  '?${quoted}@${version.replaceAll(".", "\\.")}'?:\\n    resolution: \\{integrity: (sha512-[A-Za-z0-9+/=]+)\\}`,
-    ).exec(lockfile)?.[1];
-    if (!integrity)
-      throw new Error(`pnpm-lock.yaml has no sha512 for ${name}@${version}`);
-    const file = `${name.split("/").at(-1)}-${version}.tgz`;
-    packages[name] = {
-      group: modelPackageGroup(name),
-      version,
-      integrity,
-      tarballs: MODEL_REGISTRIES.map(
-        (registry) => `${registry}${name}/-/${file}`,
-      ),
-    };
-  }
-  return { packages };
 }
 
 // Every file under `root` with its size and sha256, by relative path.
@@ -478,30 +423,13 @@ export async function buildRuntime(
             { cwd: source },
           );
           const builtins = new Set(builtinModules);
-          const roots = new Set(RUNTIME_PACKAGES);
+          const roots = new Set();
           for (const specifier of bundledResult.imports) {
             const name = packageName(specifier);
             if (!builtins.has(name) && !OPTIONAL_IMPORTS.has(name))
               roots.add(name);
           }
-          const copied = await copyExternals(
-            deployed,
-            services,
-            [...roots].sort(),
-            modelPackageGroup,
-          );
-          await writeFile(
-            path.join(services, "models.json"),
-            JSON.stringify(
-              modelPackages(
-                await readFile(path.join(source, "pnpm-lock.yaml"), "utf8"),
-                copied.excluded,
-              ),
-              null,
-              2,
-            ),
-          );
-          return copied;
+          return copyExternals(deployed, services, [...roots].sort());
         });
         return { bundled: bundledResult, packages: packagesResult };
       })(),
@@ -565,7 +493,6 @@ export async function buildRuntime(
         bytes: Object.values(files).reduce((sum, file) => sum + file.bytes, 0),
         bundles: bundled.files,
         packages: packages.packages,
-        models: packages.excluded,
       };
       await writeFile(
         path.join(output, "report.json"),

@@ -5,7 +5,6 @@ import {
   nativeImage,
   net,
   protocol,
-  screen,
   session,
   shell,
   type BaseWindowConstructorOptions,
@@ -47,13 +46,7 @@ import {
   sameOrigin,
   serverSwitch,
   windowLoadDecision,
-  voiceWindowRequest,
 } from "./navigation.js";
-import {
-  voiceWindowOptions,
-  acceptVoiceWindow,
-  voiceWindowPosition,
-} from "./voice-window.js";
 
 // Must run before app "ready".
 export const registerAppScheme = (): void => {
@@ -154,8 +147,6 @@ export class WindowManagerModule implements Module {
   #lastLoadReason: WindowLoadReason | undefined;
   #pendingShow = false;
   #revealTimer: NodeJS.Timeout | undefined;
-  // Closes the floating voice window, when there is one.
-  #closeVoiceWindow: (() => void) | undefined;
   readonly #previews = new PreviewViews({
     window: () => this.#window,
     content: () => this.#content,
@@ -374,7 +365,6 @@ export class WindowManagerModule implements Module {
       window.hide();
     });
     window.on("closed", () => {
-      this.#closeVoiceWindow?.();
       this.#previews.closeAll();
       titlebar?.webContents.close();
       content.webContents.close();
@@ -645,49 +635,11 @@ export class WindowManagerModule implements Module {
     contents.on("will-redirect", (event) => {
       if (event.isMainFrame) this.#guard(event, event.url, contents.getURL());
     });
-    // The one window the page may open: the floating voice window, which it
-    // fills itself so the call stays in this page.
+    // The page never opens its own windows; links leave for the browser.
     contents.setWindowOpenHandler((details) => {
-      if (voiceWindowRequest(details, this.#serverUrl(), contents.getURL()))
-        return {
-          action: "allow",
-          overrideBrowserWindowOptions: {
-            ...voiceWindowOptions(),
-            backgroundColor: CANVAS,
-          },
-        };
       if (navigationDecision(details.url, this.#serverUrl()) !== "deny")
         this.#openExternal(details.url);
       return { action: "deny" };
-    });
-    contents.on("did-create-window", (child) => {
-      const main = this.#window;
-      const close = acceptVoiceWindow(
-        child,
-        contents,
-        this.#closeVoiceWindow,
-        process.platform,
-        [
-          ...(main && !main.isDestroyed()
-            ? [[main, ["show", "restore", "focus"]] as const]
-            : []),
-          [
-            screen,
-            ["display-added", "display-removed", "display-metrics-changed"],
-          ],
-        ],
-      );
-      if (!close) return;
-      this.#closeVoiceWindow = close;
-      if (main && !main.isDestroyed()) {
-        const { workArea } = screen.getDisplayMatching(main.getBounds());
-        const { x, y } = voiceWindowPosition(child.getBounds(), workArea);
-        child.setPosition(x, y);
-      }
-      child.on("closed", () => {
-        if (this.#closeVoiceWindow === close)
-          this.#closeVoiceWindow = undefined;
-      });
     });
     contents.on("will-attach-webview", (event) => event.preventDefault());
     contents.on("did-fail-load", (_event, code, description, url, isMain) => {
@@ -799,23 +751,15 @@ export class WindowManagerModule implements Module {
       done(
         permissionAllowed(
           permission,
-          {
-            requestingUrl: details.requestingUrl,
-            ...("mediaTypes" in details
-              ? { mediaTypes: details.mediaTypes ?? [] }
-              : {}),
-          },
+          { requestingUrl: details.requestingUrl },
           this.#serverUrl(),
         ),
       ),
     );
-    target.setPermissionCheckHandler((_contents, permission, origin, details) =>
+    target.setPermissionCheckHandler((_contents, permission, origin) =>
       permissionAllowed(
         permission,
-        {
-          requestingUrl: origin,
-          ...(details.mediaType ? { mediaTypes: [details.mediaType] } : {}),
-        },
+        { requestingUrl: origin },
         this.#serverUrl(),
       ),
     );

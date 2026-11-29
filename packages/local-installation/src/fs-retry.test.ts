@@ -42,7 +42,7 @@ it("does not move a file when already aborted", async () => {
 it("renames a real folder under a non-ASCII path", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "linger-rename-"));
   roots.push(root);
-  const parent = path.join(root, "新建文件夹");
+  const parent = path.join(root, "\u65b0\u5efa\u6587\u4ef6\u5939");
   await mkdir(path.join(parent, "v1.partial"), { recursive: true });
   await writeFile(path.join(parent, "v1.partial", "node"), "");
   await renameUnlessCancelled(

@@ -3,7 +3,8 @@ Linger - Third-Party and Asset Notices
 This file lists third-party material and non-code assets shipped with this
 repository and the terms that apply to them. It does not change the license of
 the repository's source code. Full license texts referenced below are in
-third_party/licenses/.
+third_party/licenses/. The TeamHub image includes this file at /app/NOTICE and
+the license texts at /app/third_party/licenses/.
 
 1. (Removed) The original Linger web frontend (apps/web), including its integration
    logos, agent avatars, avatar animations, scene images and brand files, is
@@ -48,63 +49,12 @@ third_party/licenses/.
    - libvips via sharp, dynamically linked and not modified (LGPL):
      https://github.com/libvips/libvips and
      https://github.com/lovell/sharp-libvips.
-   - FFmpeg executables bundled with @livekit/av (LGPL-2.1-or-later): see
-     the LiveKit notices below. The separately installed Debian and Alpine
-     FFmpeg packages retain their distribution-specific licensing, which may
-     include GPL components; they are not covered by LiveKit's Apache license:
-     https://ffmpeg.org,
-     https://sources.debian.org/src/ffmpeg/,
-     https://gitlab.alpinelinux.org/alpine/aports.
 
 6. Skill names
    The built-in "superpowers" and "impeccable" Skill names are inspired by
    obra/superpowers (MIT, https://github.com/obra/superpowers) and
    pbakaus/impeccable (Apache-2.0, https://github.com/pbakaus/impeccable).
    Their content in this repository is independently written.
-
-7. LiveKit software and models
-   These components retain their own licenses, independently of this
-   repository's license. The upstream packages are used without modification.
-   Shared Apache License 2.0 text: third_party/licenses/Apache-2.0.txt
-   - LiveKit Server v1.13.6: https://github.com/livekit/livekit/tree/v1.13.6
-     Upstream NOTICE: third_party/licenses/livekit-server-NOTICE.txt
-   - livekit-client 2.22.2:
-     https://github.com/livekit/client-sdk-js/tree/v2.22.2
-     Upstream NOTICE: third_party/licenses/livekit-client-NOTICE.txt
-     Web distributions include this NOTICE and third-party-licenses.md.
-   - Go SDK v2.18.1 and protocol v1.49.0:
-     https://github.com/livekit/server-sdk-go/tree/v2.18.1
-     https://github.com/livekit/protocol/tree/v1.49.0
-     Their upstream NOTICE is identical to livekit-server-NOTICE.txt above.
-   - @livekit/agents 1.7.1: https://github.com/livekit/agents-js
-     Upstream NOTICE: third_party/licenses/livekit-agents-NOTICE.txt
-   - @livekit/rtc-node 0.13.34 and livekit-server-sdk 2.19.0:
-     https://github.com/livekit/node-sdks
-     Upstream NOTICE: third_party/licenses/livekit-node-NOTICE.txt
-     The SDK also depends on Apache-licensed @livekit/rtc-ffi-bindings 0.12.73
-     (https://github.com/livekit/rust-sdks), @livekit/protocol, @livekit/mutex,
-     and @livekit/throws-transformer. The Rust SDK's upstream NOTICE is
-     identical to livekit-server-NOTICE.txt above.
-   - @livekit/typed-emitter 3.0.0 (MIT):
-     https://github.com/livekit/typed-emitter
-     License text: third_party/licenses/livekit-typed-emitter-MIT.txt
-   - @livekit/local-inference 0.2.7:
-     https://www.npmjs.com/package/@livekit/local-inference/v/0.2.7
-     Package license: Apache-2.0 AND LicenseRef-LiveKit-Model.
-     Model terms: third_party/licenses/livekit-MODEL_LICENSE.txt
-     The model terms are proprietary, not Apache-2.0. They permit use only
-     with LiveKit Agents and prohibit using the models or their outputs to
-     develop other models. Redistribution remains subject to those terms.
-     Voice Runtime uses the package within its LiveKit Agents worker.
-   - @livekit/av 10.0.0 and its platform FFmpeg executables:
-     https://www.npmjs.com/package/@livekit/av/v/10.0.0
-     The wrapper is Apache-2.0; its FFmpeg executables are LGPL-2.1-or-later
-     and include libopus under the BSD 3-clause license.
-     Upstream NOTICE: third_party/licenses/livekit-av-NOTICE.txt
-     License texts: third_party/licenses/LGPL-2.1.txt and
-     third_party/licenses/libopus-BSD-3-Clause.txt
-   TeamHub and Voice Runtime images include this file at /app/NOTICE and
-   the license texts at /app/third_party/licenses/.
 
 README demo materials
    Files: assets/linger-story.webp, assets/linger-story.mp4

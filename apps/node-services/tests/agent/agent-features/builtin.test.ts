@@ -80,7 +80,7 @@ const fullServices = () => ({
   },
   taskProgress: {
     client: {
-      read: vi.fn(async () => ({ live_foreground: false, tasks: [] })),
+      read: vi.fn(async () => ({ tasks: [] })),
     },
   },
   roomReplyGuard: {

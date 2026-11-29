@@ -39,31 +39,3 @@ DELETE FROM agent_memories WHERE agent_id IN (
   SELECT memory.agent_id FROM agent_memories memory
   JOIN agent_registrations registration ON registration.agent_management_id=memory.agent_id
   WHERE registration.status='revoked' LIMIT sqlc.arg(row_limit)::int);
-
--- name: DeleteExpiredVoiceTranscriptSegments :execrows
--- Seven days after a voice session closes, the words spoken outside a
--- recording go.
-DELETE FROM voice_transcript_segments WHERE id IN (
-  SELECT segment.id FROM voice_sessions voice
-  JOIN voice_transcript_segments segment ON segment.voice_session_id=voice.id
-  WHERE voice.closed_at<now()-interval '7 days' AND segment.capture_session_id IS NULL
-  LIMIT sqlc.arg(row_limit)::int);
-
--- name: DeleteExpiredVoiceSessions :execrows
--- A session without a recording goes after the segment rule emptied it. A
--- recording and everything it owns stay.
-DELETE FROM voice_sessions WHERE id IN (
-  SELECT voice.id FROM voice_sessions voice
-  WHERE voice.closed_at<now()-interval '7 days'
-    AND NOT EXISTS (SELECT 1 FROM capture_sessions capture WHERE capture.voice_session_id=voice.id)
-  LIMIT sqlc.arg(row_limit)::int);
-
--- name: DeleteSettledVoiceTranscriptUncertainties :execrows
--- A recording reads its transcript uncertainties only while it records or
--- recovers; recovering ones keep them for a retry.
-DELETE FROM voice_transcript_uncertainties
-WHERE (capture_session_id, event_id) IN (
-  SELECT uncertainty.capture_session_id, uncertainty.event_id FROM capture_sessions capture
-  JOIN voice_transcript_uncertainties uncertainty ON uncertainty.capture_session_id=capture.id
-  WHERE capture.status IN ('finalized','failed') AND capture.updated_at<now()-interval '7 days'
-  LIMIT sqlc.arg(row_limit)::int);

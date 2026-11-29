@@ -146,7 +146,7 @@ test("rejects changed service configuration instead of leaking a duplicate", asy
   ).rejects.toThrow(/configuration/i);
   // Generated settings, such as a changed user.env, count as configuration.
   await expect(
-    startNativeProcess({ ...options, settings: '{"XAI_API_KEY":"new"}' }),
+    startNativeProcess({ ...options, settings: '{"COMPOSIO_API_KEY":"new"}' }),
   ).rejects.toThrow(/configuration/i);
 });
 
@@ -164,10 +164,13 @@ test("restarts a service whose settings changed, keeps one whose did not", async
   };
   const first = await startNativeProcess(options);
   expect((await startNativeProcess(options)).pid).toBe(first.pid);
-  const second = await startNativeProcess({ ...options, settings: "voice-1" });
+  const second = await startNativeProcess({
+    ...options,
+    settings: "settings-1",
+  });
   expect(second.pid).not.toBe(first.pid);
   expect(
-    (await startNativeProcess({ ...options, settings: "voice-1" })).pid,
+    (await startNativeProcess({ ...options, settings: "settings-1" })).pid,
   ).toBe(second.pid);
   expect((await startNativeProcess(options)).pid).not.toBe(second.pid);
 });

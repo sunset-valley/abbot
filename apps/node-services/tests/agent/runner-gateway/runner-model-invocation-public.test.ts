@@ -425,7 +425,7 @@ describe("RunnerGateway model invocation", () => {
       probeB.catch(() => undefined);
       const ask = gateway.invokeModel(
         "runner-local",
-        request({ input: "urgent ask", queue: queued("voice_ask") }),
+        request({ input: "urgent ask", queue: queued("approval") }),
       );
       await vi.waitFor(() => expect(sentCancels(peer)).toHaveLength(2));
       expect(sentCancels(peer).map((cancel) => cancel.invoke_id)).toEqual(
@@ -477,7 +477,7 @@ describe("RunnerGateway model invocation", () => {
     }
   });
 
-  it("swaps out a background call holding the only place so recording work starts", async () => {
+  it("swaps out a background call holding the only place so interactive calls start", async () => {
     const { gateway, peer, connection } = await connect();
     try {
       const memory = gateway.invokeModel(
@@ -489,11 +489,14 @@ describe("RunnerGateway model invocation", () => {
       const background = sentInvocations(peer)[0]!;
       const notes = gateway.invokeModel(
         "runner-local",
-        request({ input: "notes", queue: queued("meeting_notes") }),
+        request({
+          input: "notes",
+          queue: { ...queued("approval"), key: "approval:notes" },
+        }),
       );
       const ask = gateway.invokeModel(
         "runner-local",
-        request({ input: "voice", queue: queued("voice_ask") }),
+        request({ input: "ask", queue: queued("approval") }),
       );
       await vi.waitFor(() =>
         expect(sentCancels(peer)).toEqual([
@@ -514,10 +517,10 @@ describe("RunnerGateway model invocation", () => {
       expect(sentInvocations(peer)[1]!.input).toBe("notes");
       await invoked(connection, sentInvocations(peer)[1]!);
       await vi.waitFor(() => expect(sentInvocations(peer)).toHaveLength(3));
-      expect(sentInvocations(peer)[2]!.input).toBe("voice");
+      expect(sentInvocations(peer)[2]!.input).toBe("ask");
       await invoked(connection, sentInvocations(peer)[2]!);
       await Promise.all([notes, ask]);
-      // Recording work never swaps out other recording work.
+      // An interactive call never swaps out another.
       expect(sentCancels(peer)).toHaveLength(1);
     } finally {
       connection.disconnect();
@@ -664,7 +667,10 @@ describe("RunnerGateway model invocation", () => {
       await vi.waitFor(() => expect(sentInvocations(peer)).toHaveLength(1));
       const notes = gateway.invokeModel(
         "runner-local",
-        request({ input: "notes", queue: queued("meeting_notes") }),
+        request({
+          input: "notes",
+          queue: { ...queued("approval"), key: "approval:notes" },
+        }),
       );
       await vi.waitFor(() => expect(sentCancels(peer)).toHaveLength(1));
       await invoked(connection, sentInvocations(peer)[0]!);
@@ -677,7 +683,7 @@ describe("RunnerGateway model invocation", () => {
     }
   });
 
-  it("keeps recording work queued behind a background call a Computer before 0.53.0 cannot stop", async () => {
+  it("keeps interactive calls queued behind a background call a Computer before 0.53.0 cannot stop", async () => {
     const { gateway, peer, connection } = await connect({
       ...invokingHello(),
       daemon_version: "0.52.0",
@@ -690,11 +696,14 @@ describe("RunnerGateway model invocation", () => {
       await vi.waitFor(() => expect(sentInvocations(peer)).toHaveLength(1));
       const notes = gateway.invokeModel(
         "runner-local",
-        request({ input: "notes", queue: queued("meeting_notes") }),
+        request({
+          input: "notes",
+          queue: { ...queued("approval"), key: "approval:notes" },
+        }),
       );
       const ask = gateway.invokeModel(
         "runner-local",
-        request({ input: "voice", queue: queued("voice_ask") }),
+        request({ input: "ask", queue: queued("approval") }),
       );
       expect(sentInvocations(peer)).toHaveLength(1);
       await invoked(connection, sentInvocations(peer)[0]!);
@@ -702,7 +711,7 @@ describe("RunnerGateway model invocation", () => {
       expect(sentInvocations(peer)[1]!.input).toBe("notes");
       await invoked(connection, sentInvocations(peer)[1]!);
       await vi.waitFor(() => expect(sentInvocations(peer)).toHaveLength(3));
-      expect(sentInvocations(peer)[2]!.input).toBe("voice");
+      expect(sentInvocations(peer)[2]!.input).toBe("ask");
       await invoked(connection, sentInvocations(peer)[2]!);
       await Promise.all([memory, notes, ask]);
       expect(sentCancels(peer)).toEqual([]);
@@ -711,7 +720,7 @@ describe("RunnerGateway model invocation", () => {
     }
   });
 
-  it("swaps out a chat Run holding the only place so recording notes complete", async () => {
+  it("swaps out a chat Run holding the only place so an approval completes", async () => {
     const { gateway, peer, connection } = await connect();
     try {
       const chat = await gateway.startOperation({
@@ -755,7 +764,7 @@ describe("RunnerGateway model invocation", () => {
         request({
           input: "notes",
           timeoutMs: 20_000,
-          queue: queued("meeting_notes"),
+          queue: { ...queued("approval"), key: "approval:notes" },
         }),
       );
       await vi.waitFor(() =>
@@ -921,7 +930,7 @@ describe("RunnerGateway model invocation", () => {
         expect(step.input).toBe("page");
         const ask = gateway.invokeModel(
           "runner-local",
-          request({ input: `ask ${swap}`, queue: queued("voice_ask") }),
+          request({ input: `ask ${swap}`, queue: queued("approval") }),
         );
         await vi.waitFor(() =>
           expect(sentCancels(peer)).toHaveLength(swap + 1),
@@ -968,7 +977,7 @@ describe("RunnerGateway model invocation", () => {
       chain.release({ outcome: "aborted" });
       const ask = gateway.invokeModel(
         "runner-local",
-        request({ queue: queued("voice_ask") }),
+        request({ queue: queued("approval") }),
       );
       expect(await settlesWithin(ask, 10)).toBe(false);
       expect(sentInvocations(peer)).toHaveLength(1);

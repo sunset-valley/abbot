@@ -243,21 +243,6 @@ collect_docker_host_ports() {
   tr ', ' '\n' | sed -nE 's/.*:([0-9]+)->[0-9]+\/(tcp|udp).*/\1\/\2/p' | sort -u
 }
 
-read_livekit_override_port() {
-  local file="$1"
-  local key="$2"
-  local fallback="$3"
-  local port=""
-  if [[ -f "$file" ]]; then
-    if [[ "$key" == "http" ]]; then
-      port="$(sed -nE 's/.*:([0-9]+):7880"[[:space:]]*$/\1/p' "$file")"
-    else
-      port="$(sed -nE "s/.*--${key}[[:space:]]+([0-9]+).*/\1/p" "$file")"
-    fi
-  fi
-  printf '%s\n' "${port:-$fallback}"
-}
-
 is_port_busy() {
   local port="$1"
   local proto="$2"
@@ -319,9 +304,27 @@ pick_free_port() {
   return 1
 }
 
+# Compose rejects a project whose override file names a service without an
+# image, and docker-compose.yml defines no livekit service, so a LiveKit port
+# override found in .local is dropped along with its COMPOSE_FILE entry.
+remove_livekit_port_override() {
+  local env_file="$1"
+  local override_file="$REPO_ROOT/.local/compose.ports.yml"
+  [[ -f "$override_file" ]] && grep -Eq '^[[:space:]]+livekit:' "$override_file" || return 0
+  rm -f "$override_file"
+  local compose_files=""
+  compose_files="$(read_env_value "$env_file" "COMPOSE_FILE" || true)"
+  if [[ ":$compose_files:" == *":.local/compose.ports.yml:"* ]]; then
+    compose_files=":$compose_files:"
+    compose_files="${compose_files//:.local\/compose.ports.yml:/:}"
+    compose_files="${compose_files#:}"
+    set_env_value "$env_file" "COMPOSE_FILE" "${compose_files%:}"
+  fi
+}
+
 ensure_compose_ports() {
   local env_file="$REPO_ROOT/.env"
-  local override_file="$REPO_ROOT/.local/compose.ports.yml"
+  remove_livekit_port_override "$env_file"
 
   local own_raw=""
   own_raw="$(cd "$REPO_ROOT" && docker compose ps --format '{{.Ports}}' 2>/dev/null || true)"
@@ -339,26 +342,19 @@ ensure_compose_ports() {
     fi
   fi
 
-  local cur_pg cur_th cur_web cur_node cur_doc cur_lk_url cur_lk_http cur_lk_tcp cur_lk_udp
+  local cur_pg cur_th cur_web cur_node cur_doc
   cur_pg="$(read_env_value "$env_file" "POSTGRES_PORT" || printf '5432')"
   cur_th="$(read_env_value "$env_file" "TEAMHUB_HTTP_PORT" || printf '8080')"
   cur_web="$(read_env_value "$env_file" "WEB_HTTP_PORT" || printf '3000')"
   cur_node="$(read_env_value "$env_file" "NODE_SERVICES_HTTP_PORT" || printf '4319')"
   cur_doc="$(read_env_value "$env_file" "DOCUMENT_RUNTIME_HTTP_PORT" || printf '4321')"
-  cur_lk_url="$(read_env_value "$env_file" "LIVEKIT_URL" || printf 'ws://127.0.0.1:17880')"
-  cur_lk_http="$(read_livekit_override_port "$override_file" "http" "17880")"
-  cur_lk_tcp="$(read_livekit_override_port "$override_file" "rtc[.]tcp_port" "7881")"
-  cur_lk_udp="$(read_livekit_override_port "$override_file" "udp-port" "7882")"
 
-  local reserved=" $cur_pg $cur_th $cur_web $cur_node $cur_doc $cur_lk_http $cur_lk_tcp $cur_lk_udp "
+  local reserved=" $cur_pg $cur_th $cur_web $cur_node $cur_doc "
   local new_pg="$cur_pg"
   local new_th="$cur_th"
   local new_web="$cur_web"
   local new_node="$cur_node"
   local new_doc="$cur_doc"
-  local new_lk_http="$cur_lk_http"
-  local new_lk_tcp="$cur_lk_tcp"
-  local new_lk_udp="$cur_lk_udp"
 
   local conflicts=()
   local changes=()
@@ -398,27 +394,6 @@ ensure_compose_ports() {
     reserved="$reserved$new_doc "
     changes+=("Document Runtime $cur_doc -> $new_doc")
   fi
-  if is_port_busy "$cur_lk_http" "tcp" "$own_ports" "$docker_ports"; then
-    conflicts+=("$cur_lk_http")
-    new_lk_http="$(pick_free_port "$cur_lk_http" "tcp" "$own_ports" "$reserved" "$docker_ports")" ||
-      die "Could not find a free port for LiveKit HTTP."
-    reserved="$reserved$new_lk_http "
-    changes+=("LiveKit HTTP $cur_lk_http -> $new_lk_http")
-  fi
-  if is_port_busy "$cur_lk_tcp" "tcp" "$own_ports" "$docker_ports"; then
-    conflicts+=("$cur_lk_tcp")
-    new_lk_tcp="$(pick_free_port "$cur_lk_tcp" "tcp" "$own_ports" "$reserved" "$docker_ports")" ||
-      die "Could not find a free port for LiveKit RTC TCP."
-    reserved="$reserved$new_lk_tcp "
-    changes+=("LiveKit RTC TCP $cur_lk_tcp -> $new_lk_tcp")
-  fi
-  if is_port_busy "$cur_lk_udp" "udp" "$own_ports" "$docker_ports"; then
-    conflicts+=("$cur_lk_udp")
-    new_lk_udp="$(pick_free_port "$cur_lk_udp" "udp" "$own_ports" "$reserved" "$docker_ports")" ||
-      die "Could not find a free port for LiveKit RTC UDP."
-    reserved="$reserved$new_lk_udp "
-    changes+=("LiveKit RTC UDP $cur_lk_udp -> $new_lk_udp")
-  fi
 
   if (( ${#conflicts[@]} == 0 )); then
     return 0
@@ -445,17 +420,6 @@ ensure_compose_ports() {
   port_ans="$(lowercase "$PROMPT_VALUE")"
   if [[ -n "$port_ans" && "$port_ans" != "y" && "$port_ans" != "yes" ]]; then
     die "Free those ports or update $env_file, then rerun $SELF_CMD."
-  fi
-
-  if [[ "$new_lk_http" != "$cur_lk_http" || "$new_lk_tcp" != "$cur_lk_tcp" || "$new_lk_udp" != "$cur_lk_udp" ]]; then
-    local compose_version=""
-    compose_version="$(docker compose version --short 2>/dev/null || true)"
-    if [[ ! "$compose_version" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+) ]] ||
-       ! (( BASH_REMATCH[1] > 2 ||
-            (BASH_REMATCH[1] == 2 && (BASH_REMATCH[2] > 24 ||
-             (BASH_REMATCH[2] == 24 && BASH_REMATCH[3] >= 4))) )); then
-      die "Automatic LiveKit port reassignment requires Docker Compose 2.24.4 or later. Update Docker Compose and rerun $SELF_CMD."
-    fi
   fi
 
   if [[ "$new_pg" != "$cur_pg" ]]; then
@@ -485,29 +449,6 @@ ensure_compose_ports() {
   fi
   if [[ "$new_doc" != "$cur_doc" ]]; then
     set_env_value "$env_file" "DOCUMENT_RUNTIME_HTTP_PORT" "$new_doc"
-  fi
-
-  if [[ "$new_lk_http" != "$cur_lk_http" ]]; then
-    if [[ -z "$cur_lk_url" || "$cur_lk_url" =~ ^ws://(127\.0\.0\.1|localhost): ]]; then
-      set_env_value "$env_file" "LIVEKIT_URL" "ws://127.0.0.1:$new_lk_http"
-    fi
-  fi
-  if [[ "$new_lk_http" != "$cur_lk_http" || "$new_lk_tcp" != "$cur_lk_tcp" || "$new_lk_udp" != "$cur_lk_udp" ]]; then
-    mkdir -p "$(dirname "$override_file")"
-    cat > "$override_file" <<EOF
-services:
-  livekit:
-    entrypoint: /livekit-server --rtc.tcp_port $new_lk_tcp --udp-port $new_lk_udp
-    ports: !override
-      - "127.0.0.1:$new_lk_http:7880"
-      - "\${LIVEKIT_RTC_BIND_ADDRESS:-127.0.0.1}:$new_lk_tcp:$new_lk_tcp"
-      - "\${LIVEKIT_RTC_BIND_ADDRESS:-127.0.0.1}:$new_lk_udp:$new_lk_udp/udp"
-EOF
-    local compose_files=""
-    compose_files="$(read_env_value "$env_file" "COMPOSE_FILE" || printf 'docker-compose.yml')"
-    if [[ ":$compose_files:" != *":.local/compose.ports.yml:"* ]]; then
-      set_env_value "$env_file" "COMPOSE_FILE" "$compose_files:.local/compose.ports.yml"
-    fi
   fi
 }
 

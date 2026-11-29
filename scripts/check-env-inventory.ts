@@ -67,10 +67,10 @@ const TS_PATTERNS = [
     `\\b(?:process\\.env|environment|env)\\[\\s*["'\`](${NAME})["'\`]\\s*\\]`,
     "g",
   ),
-  // Named lookup helpers: requiredEnvironment(env, "X"), Voice Runtime's
-  // required("X") and Node Services' readListenAddress(env, "X", ...).
+  // Named lookup helpers: requiredEnvironment(env, "X") and Node Services'
+  // readListenAddress(env, "X", ...).
   new RegExp(
-    `\\b(?:required|requiredEnvironment(?:Variable)?|readListenAddress)\\(\\s*(?:[A-Za-z_.]+\\s*,\\s*)?["'\`](${NAME})["'\`]`,
+    `\\b(?:requiredEnvironment(?:Variable)?|readListenAddress)\\(\\s*(?:[A-Za-z_.]+\\s*,\\s*)?["'\`](${NAME})["'\`]`,
     "g",
   ),
   // Names kept as data and read later: { environmentKey: "LINGER_CODEX_PATH" }.

@@ -16,8 +16,6 @@ tags:
     description: Stateless Wiki candidate generation.
   - name: Document Normalization
     description: Stateless conversion of one immutable source into compiler-ready Markdown.
-  - name: Voice
-    description: Voice worker supervision.
 paths:
   /v1/agent-debug/history:read:
     post:
@@ -1249,27 +1247,6 @@ paths:
           $ref: ../components/document-errors.yaml#/components/responses/DocumentInternalError
       security:
         - teamHubToRuntimeBearer: []
-  /v1/voice/workers:reconcile:
-    post:
-      tags: [Voice]
-      summary: Reconcile the voice workers against TeamHub's effective provider keys and wait for them
-      description:
-        Runs a reconcile, or joins the one in flight, then waits until every
-        worker the effective keys require is registered and ready, up to a
-        bounded wait. It never carries keys; workers read keys from TeamHub.
-        `ready=false` means the wait ended first or the keys could not be read.
-      operationId: reconcileVoiceWorkers
-      responses:
-        "200":
-          description: Reconcile ran; whether the required workers are ready.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VoiceWorkersReconcileResult"
-        "401":
-          $ref: ../components/common.yaml#/components/responses/Unauthenticated
-      security:
-        - agentManagementBearer: []
   /v1/local-computer-tools:call:
     post:
       operationId: callLocalComputerTool
@@ -1499,8 +1476,6 @@ components:
       type: string
       enum:
         - approval
-        - voice_ask
-        - meeting_notes
         - memory
         - agent_memory
         - wiki
@@ -1508,18 +1483,14 @@ components:
         - insight
       x-enum-varnames:
         - ModelCallKindApproval
-        - ModelCallKindVoiceAsk
-        - ModelCallKindMeetingNotes
         - ModelCallKindMemory
         - ModelCallKindAgentMemory
         - ModelCallKindWiki
         - ModelCallKindProfile
         - ModelCallKindInsight
       description: >-
-        An approval borrows its Run's place on the same endpoint or queues first.
-        Recording questions and notes go before chat, can use the reserved
-        place and swap out a running Run of lower priority. All three calls
-        stop waiting when their caller leaves and never answer pending.
+        An approval borrows its Run's place on the same endpoint or queues first,
+        stops waiting when its caller leaves and never answers pending.
     ModelCallErrorCode:
       type: string
       description: Stable error codes of POST /v1/model-calls.
@@ -3007,14 +2978,6 @@ components:
       $ref: ../components/document-internal.yaml#/components/schemas/DurableAckEnvelope
     DurabilityFailureEnvelope:
       $ref: ../components/document-internal.yaml#/components/schemas/DurabilityFailureEnvelope
-    VoiceWorkersReconcileResult:
-      type: object
-      additionalProperties: false
-      required: [ready]
-      properties:
-        ready:
-          type: boolean
-          description: Every worker the effective keys require is ready to take a job.
     LocalComputerToolCall:
       type: object
       additionalProperties: false
@@ -3042,8 +3005,6 @@ components:
           type: string
           description: feishu_mail runs TeamHub's Feishu Mail calls through the owner's own lark-cli login.
           enum:
-            - browser
-            - playground
             - feishu_mail
         tool_name:
           type: string

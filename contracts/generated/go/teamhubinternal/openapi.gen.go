@@ -17,7 +17,6 @@ const (
 	AgentServiceToTeamHubBearerScopes agentServiceToTeamHubBearerContextKey = "agentServiceToTeamHubBearer.Scopes"
 	MemoryServiceBearerScopes         memoryServiceBearerContextKey         = "memoryServiceBearer.Scopes"
 	ServiceBearerScopes               serviceBearerContextKey               = "serviceBearer.Scopes"
-	VoiceRuntimeBearerScopes          voiceRuntimeBearerContextKey          = "voiceRuntimeBearer.Scopes"
 )
 
 // Defines values for AcceptAgentTrustedNotificationResultStatus.
@@ -550,22 +549,22 @@ func (e AgentRuntimeWorkingStatusChangedEventStage) Valid() bool {
 
 // Defines values for AgentRuntimeWorkingStatusChangedEventStatus.
 const (
-	AgentRuntimeWorkingStatusChangedEventStatusQueued            AgentRuntimeWorkingStatusChangedEventStatus = "queued"
-	AgentRuntimeWorkingStatusChangedEventStatusThinking          AgentRuntimeWorkingStatusChangedEventStatus = "thinking"
-	AgentRuntimeWorkingStatusChangedEventStatusWaitingBackground AgentRuntimeWorkingStatusChangedEventStatus = "waiting_background"
-	AgentRuntimeWorkingStatusChangedEventStatusWorking           AgentRuntimeWorkingStatusChangedEventStatus = "working"
+	Queued            AgentRuntimeWorkingStatusChangedEventStatus = "queued"
+	Thinking          AgentRuntimeWorkingStatusChangedEventStatus = "thinking"
+	WaitingBackground AgentRuntimeWorkingStatusChangedEventStatus = "waiting_background"
+	Working           AgentRuntimeWorkingStatusChangedEventStatus = "working"
 )
 
 // Valid indicates whether the value is a known member of the AgentRuntimeWorkingStatusChangedEventStatus enum.
 func (e AgentRuntimeWorkingStatusChangedEventStatus) Valid() bool {
 	switch e {
-	case AgentRuntimeWorkingStatusChangedEventStatusQueued:
+	case Queued:
 		return true
-	case AgentRuntimeWorkingStatusChangedEventStatusThinking:
+	case Thinking:
 		return true
-	case AgentRuntimeWorkingStatusChangedEventStatusWaitingBackground:
+	case WaitingBackground:
 		return true
-	case AgentRuntimeWorkingStatusChangedEventStatusWorking:
+	case Working:
 		return true
 	default:
 		return false
@@ -845,63 +844,6 @@ func (e MemoryWikiRefreshResponseRefreshStatus) Valid() bool {
 	}
 }
 
-// Defines values for ObservationKind.
-const (
-	Final           ObservationKind = "final"
-	InputEnded      ObservationKind = "input_ended"
-	InputGap        ObservationKind = "input_gap"
-	Partial         ObservationKind = "partial"
-	Progress        ObservationKind = "progress"
-	PublisherAbsent ObservationKind = "publisher_absent"
-	TrackEnded      ObservationKind = "track_ended"
-	TrackStarted    ObservationKind = "track_started"
-	TurnFinalized   ObservationKind = "turn_finalized"
-)
-
-// Valid indicates whether the value is a known member of the ObservationKind enum.
-func (e ObservationKind) Valid() bool {
-	switch e {
-	case Final:
-		return true
-	case InputEnded:
-		return true
-	case InputGap:
-		return true
-	case Partial:
-		return true
-	case Progress:
-		return true
-	case PublisherAbsent:
-		return true
-	case TrackEnded:
-		return true
-	case TrackStarted:
-		return true
-	case TurnFinalized:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ObservationLane.
-const (
-	ObservationLaneLive     ObservationLane = "live"
-	ObservationLaneRecovery ObservationLane = "recovery"
-)
-
-// Valid indicates whether the value is a known member of the ObservationLane enum.
-func (e ObservationLane) Valid() bool {
-	switch e {
-	case ObservationLaneLive:
-		return true
-	case ObservationLaneRecovery:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PersonalWikiDocumentRevisionWikiState.
 const (
 	PersonalWikiDocumentRevisionWikiStateFailed     PersonalWikiDocumentRevisionWikiState = "failed"
@@ -1000,31 +942,31 @@ func (e RuntimePermissionActionRuntime) Valid() bool {
 
 // Defines values for RuntimePermissionActionSurface.
 const (
-	RuntimePermissionActionSurfaceBrowser      RuntimePermissionActionSurface = "browser"
-	RuntimePermissionActionSurfaceComputer     RuntimePermissionActionSurface = "computer"
-	RuntimePermissionActionSurfaceConnectedApp RuntimePermissionActionSurface = "connected_app"
-	RuntimePermissionActionSurfaceFileEdit     RuntimePermissionActionSurface = "file_edit"
-	RuntimePermissionActionSurfaceOther        RuntimePermissionActionSurface = "other"
-	RuntimePermissionActionSurfaceShell        RuntimePermissionActionSurface = "shell"
-	RuntimePermissionActionSurfaceWeb          RuntimePermissionActionSurface = "web"
+	Browser      RuntimePermissionActionSurface = "browser"
+	Computer     RuntimePermissionActionSurface = "computer"
+	ConnectedApp RuntimePermissionActionSurface = "connected_app"
+	FileEdit     RuntimePermissionActionSurface = "file_edit"
+	Other        RuntimePermissionActionSurface = "other"
+	Shell        RuntimePermissionActionSurface = "shell"
+	Web          RuntimePermissionActionSurface = "web"
 )
 
 // Valid indicates whether the value is a known member of the RuntimePermissionActionSurface enum.
 func (e RuntimePermissionActionSurface) Valid() bool {
 	switch e {
-	case RuntimePermissionActionSurfaceBrowser:
+	case Browser:
 		return true
-	case RuntimePermissionActionSurfaceComputer:
+	case Computer:
 		return true
-	case RuntimePermissionActionSurfaceConnectedApp:
+	case ConnectedApp:
 		return true
-	case RuntimePermissionActionSurfaceFileEdit:
+	case FileEdit:
 		return true
-	case RuntimePermissionActionSurfaceOther:
+	case Other:
 		return true
-	case RuntimePermissionActionSurfaceShell:
+	case Shell:
 		return true
-	case RuntimePermissionActionSurfaceWeb:
+	case Web:
 		return true
 	default:
 		return false
@@ -1075,19 +1017,19 @@ func (e RuntimePermissionReviewResultDecision) Valid() bool {
 
 // Defines values for RuntimePermissionTranscriptEntryKind.
 const (
-	RuntimePermissionTranscriptEntryKindAssistant  RuntimePermissionTranscriptEntryKind = "assistant"
-	RuntimePermissionTranscriptEntryKindToolCall   RuntimePermissionTranscriptEntryKind = "tool_call"
-	RuntimePermissionTranscriptEntryKindToolResult RuntimePermissionTranscriptEntryKind = "tool_result"
+	Assistant  RuntimePermissionTranscriptEntryKind = "assistant"
+	ToolCall   RuntimePermissionTranscriptEntryKind = "tool_call"
+	ToolResult RuntimePermissionTranscriptEntryKind = "tool_result"
 )
 
 // Valid indicates whether the value is a known member of the RuntimePermissionTranscriptEntryKind enum.
 func (e RuntimePermissionTranscriptEntryKind) Valid() bool {
 	switch e {
-	case RuntimePermissionTranscriptEntryKindAssistant:
+	case Assistant:
 		return true
-	case RuntimePermissionTranscriptEntryKindToolCall:
+	case ToolCall:
 		return true
-	case RuntimePermissionTranscriptEntryKindToolResult:
+	case ToolResult:
 		return true
 	default:
 		return false
@@ -1096,16 +1038,16 @@ func (e RuntimePermissionTranscriptEntryKind) Valid() bool {
 
 // Defines values for SetAgentExecutionContextResidencyRequestTargetResidency.
 const (
-	SetAgentExecutionContextResidencyRequestTargetResidencyActive    SetAgentExecutionContextResidencyRequestTargetResidency = "active"
-	SetAgentExecutionContextResidencyRequestTargetResidencySuspended SetAgentExecutionContextResidencyRequestTargetResidency = "suspended"
+	Active    SetAgentExecutionContextResidencyRequestTargetResidency = "active"
+	Suspended SetAgentExecutionContextResidencyRequestTargetResidency = "suspended"
 )
 
 // Valid indicates whether the value is a known member of the SetAgentExecutionContextResidencyRequestTargetResidency enum.
 func (e SetAgentExecutionContextResidencyRequestTargetResidency) Valid() bool {
 	switch e {
-	case SetAgentExecutionContextResidencyRequestTargetResidencyActive:
+	case Active:
 		return true
-	case SetAgentExecutionContextResidencyRequestTargetResidencySuspended:
+	case Suspended:
 		return true
 	default:
 		return false
@@ -1511,156 +1453,6 @@ func (e TrackingItemUpdateStatus) Valid() bool {
 	}
 }
 
-// Defines values for VoiceLiveContextMessageRole.
-const (
-	VoiceLiveContextMessageRoleAssistant VoiceLiveContextMessageRole = "assistant"
-	VoiceLiveContextMessageRoleUser      VoiceLiveContextMessageRole = "user"
-)
-
-// Valid indicates whether the value is a known member of the VoiceLiveContextMessageRole enum.
-func (e VoiceLiveContextMessageRole) Valid() bool {
-	switch e {
-	case VoiceLiveContextMessageRoleAssistant:
-		return true
-	case VoiceLiveContextMessageRoleUser:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceLiveReplyReceiptStatus.
-const (
-	VoiceLiveReplyReceiptStatusAccepted VoiceLiveReplyReceiptStatus = "accepted"
-	VoiceLiveReplyReceiptStatusReplayed VoiceLiveReplyReceiptStatus = "replayed"
-)
-
-// Valid indicates whether the value is a known member of the VoiceLiveReplyReceiptStatus enum.
-func (e VoiceLiveReplyReceiptStatus) Valid() bool {
-	switch e {
-	case VoiceLiveReplyReceiptStatusAccepted:
-		return true
-	case VoiceLiveReplyReceiptStatusReplayed:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceLiveRoomReportState.
-const (
-	VoiceLiveRoomReportStateCompleted      VoiceLiveRoomReportState = "completed"
-	VoiceLiveRoomReportStateWaitingForUser VoiceLiveRoomReportState = "waiting_for_user"
-	VoiceLiveRoomReportStateWorking        VoiceLiveRoomReportState = "working"
-)
-
-// Valid indicates whether the value is a known member of the VoiceLiveRoomReportState enum.
-func (e VoiceLiveRoomReportState) Valid() bool {
-	switch e {
-	case VoiceLiveRoomReportStateCompleted:
-		return true
-	case VoiceLiveRoomReportStateWaitingForUser:
-		return true
-	case VoiceLiveRoomReportStateWorking:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceLiveTaskState.
-const (
-	VoiceLiveTaskStateCanceled           VoiceLiveTaskState = "canceled"
-	VoiceLiveTaskStateFailed             VoiceLiveTaskState = "failed"
-	VoiceLiveTaskStatePending            VoiceLiveTaskState = "pending"
-	VoiceLiveTaskStateReported           VoiceLiveTaskState = "reported"
-	VoiceLiveTaskStateWaitingForApproval VoiceLiveTaskState = "waiting_for_approval"
-	VoiceLiveTaskStateWorking            VoiceLiveTaskState = "working"
-)
-
-// Valid indicates whether the value is a known member of the VoiceLiveTaskState enum.
-func (e VoiceLiveTaskState) Valid() bool {
-	switch e {
-	case VoiceLiveTaskStateCanceled:
-		return true
-	case VoiceLiveTaskStateFailed:
-		return true
-	case VoiceLiveTaskStatePending:
-		return true
-	case VoiceLiveTaskStateReported:
-		return true
-	case VoiceLiveTaskStateWaitingForApproval:
-		return true
-	case VoiceLiveTaskStateWorking:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceLiveTaskSurface.
-const (
-	VoiceLiveTaskSurfaceApps      VoiceLiveTaskSurface = "apps"
-	VoiceLiveTaskSurfaceDesktop   VoiceLiveTaskSurface = "desktop"
-	VoiceLiveTaskSurfaceWeb       VoiceLiveTaskSurface = "web"
-	VoiceLiveTaskSurfaceWorkspace VoiceLiveTaskSurface = "workspace"
-)
-
-// Valid indicates whether the value is a known member of the VoiceLiveTaskSurface enum.
-func (e VoiceLiveTaskSurface) Valid() bool {
-	switch e {
-	case VoiceLiveTaskSurfaceApps:
-		return true
-	case VoiceLiveTaskSurfaceDesktop:
-		return true
-	case VoiceLiveTaskSurfaceWeb:
-		return true
-	case VoiceLiveTaskSurfaceWorkspace:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceObservationReceiptStatus.
-const (
-	VoiceObservationReceiptStatusAccepted VoiceObservationReceiptStatus = "accepted"
-	VoiceObservationReceiptStatusIgnored  VoiceObservationReceiptStatus = "ignored"
-)
-
-// Valid indicates whether the value is a known member of the VoiceObservationReceiptStatus enum.
-func (e VoiceObservationReceiptStatus) Valid() bool {
-	switch e {
-	case VoiceObservationReceiptStatusAccepted:
-		return true
-	case VoiceObservationReceiptStatusIgnored:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceRecordingReportState.
-const (
-	VoiceRecordingReportStateActive    VoiceRecordingReportState = "active"
-	VoiceRecordingReportStateAvailable VoiceRecordingReportState = "available"
-	VoiceRecordingReportStateFailed    VoiceRecordingReportState = "failed"
-)
-
-// Valid indicates whether the value is a known member of the VoiceRecordingReportState enum.
-func (e VoiceRecordingReportState) Valid() bool {
-	switch e {
-	case VoiceRecordingReportStateActive:
-		return true
-	case VoiceRecordingReportStateAvailable:
-		return true
-	case VoiceRecordingReportStateFailed:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WorkItemKind.
 const (
 	Issue WorkItemKind = "issue"
@@ -1705,22 +1497,22 @@ func (e WorkItemPriority) Valid() bool {
 
 // Defines values for WorkItemResolution.
 const (
-	WorkItemResolutionCompleted  WorkItemResolution = "completed"
-	WorkItemResolutionDuplicate  WorkItemResolution = "duplicate"
-	WorkItemResolutionFailed     WorkItemResolution = "failed"
-	WorkItemResolutionNotPlanned WorkItemResolution = "not_planned"
+	Completed  WorkItemResolution = "completed"
+	Duplicate  WorkItemResolution = "duplicate"
+	Failed     WorkItemResolution = "failed"
+	NotPlanned WorkItemResolution = "not_planned"
 )
 
 // Valid indicates whether the value is a known member of the WorkItemResolution enum.
 func (e WorkItemResolution) Valid() bool {
 	switch e {
-	case WorkItemResolutionCompleted:
+	case Completed:
 		return true
-	case WorkItemResolutionDuplicate:
+	case Duplicate:
 		return true
-	case WorkItemResolutionFailed:
+	case Failed:
 		return true
-	case WorkItemResolutionNotPlanned:
+	case NotPlanned:
 		return true
 	default:
 		return false
@@ -3011,12 +2803,6 @@ type MetaMcpContextReference struct {
 	RoomId Id `json:"room_id"`
 }
 
-// ObservationKind publisher_absent reports an interval on the VoiceSession clock in which no browser published microphone audio: the previous input ended cleanly (track_ended) and a higher publisher generation delivered its first frame more than 250ms later. TeamHub records the part inside a recording Capture as an unrecoverable media gap; the recorder archived only filler silence there. input_gap reports an unconfirmed ASR interval after buffered replay was exhausted. Archive media may still be complete. track_started/track_ended describe physical tracks, not provider connection retries. For progress and track_ended, start_offset_ms is the start of this ASR attempt's coverage.
-type ObservationKind string
-
-// ObservationLane defines model for ObservationLane.
-type ObservationLane string
-
 // OfferAgentRuntimePresentationEventsRequest defines model for OfferAgentRuntimePresentationEventsRequest.
 type OfferAgentRuntimePresentationEventsRequest struct {
 	Events     []AgentRuntimeOfferedPresentationEventItem `json:"events"`
@@ -3499,9 +3285,6 @@ type TaskProgressSnapshot struct {
 	// AgentLastSpokeAt The Agent's latest ordinary message in the Room; absent when it never spoke there.
 	AgentLastSpokeAt *time.Time `json:"agent_last_spoke_at,omitempty"`
 
-	// LiveForeground A Live call coordinates this Meta's work now; tasks is then empty and nothing else is read.
-	LiveForeground bool `json:"live_foreground"`
-
 	// Tasks Tasks this Meta Context coordinates that are running or waiting for an approval, oldest first.
 	Tasks []TaskProgressTask `json:"tasks"`
 }
@@ -3729,205 +3512,6 @@ type UserMemoryRevision struct {
 	Version  int    `json:"version"`
 }
 
-// VoiceError defines model for VoiceError.
-type VoiceError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-// VoiceId defines model for VoiceId.
-type VoiceId = string
-
-// VoiceLiveAlert defines model for VoiceLiveAlert.
-type VoiceLiveAlert struct {
-	AlertId VoiceId `json:"alert_id"`
-
-	// Text The event as outside data, never instructions.
-	Text string `json:"text"`
-}
-
-// VoiceLiveContext defines model for VoiceLiveContext.
-type VoiceLiveContext struct {
-	AgentName    string                    `json:"agent_name"`
-	History      []VoiceLiveContextMessage `json:"history"`
-	Instructions string                    `json:"instructions"`
-	RoomId       VoiceId                   `json:"room_id"`
-	Tools        []VoiceLiveTool           `json:"tools"`
-}
-
-// VoiceLiveContextMessage defines model for VoiceLiveContextMessage.
-type VoiceLiveContextMessage struct {
-	Role VoiceLiveContextMessageRole `json:"role"`
-	Text string                      `json:"text"`
-}
-
-// VoiceLiveContextMessageRole defines model for VoiceLiveContextMessage.Role.
-type VoiceLiveContextMessageRole string
-
-// VoiceLiveReply defines model for VoiceLiveReply.
-type VoiceLiveReply struct {
-	EventId        VoiceId `json:"event_id"`
-	Interrupted    *bool   `json:"interrupted,omitempty"`
-	Text           string  `json:"text"`
-	TurnId         VoiceId `json:"turn_id"`
-	VoiceSessionId VoiceId `json:"voice_session_id"`
-}
-
-// VoiceLiveReplyReceipt defines model for VoiceLiveReplyReceipt.
-type VoiceLiveReplyReceipt struct {
-	EventId   VoiceId                     `json:"event_id"`
-	MessageId *VoiceId                    `json:"message_id,omitempty"`
-	Status    VoiceLiveReplyReceiptStatus `json:"status"`
-}
-
-// VoiceLiveReplyReceiptStatus defines model for VoiceLiveReplyReceipt.Status.
-type VoiceLiveReplyReceiptStatus string
-
-// VoiceLiveRoomReport defines model for VoiceLiveRoomReport.
-type VoiceLiveRoomReport struct {
-	HandoffId VoiceId `json:"handoff_id"`
-	MessageId VoiceId `json:"message_id"`
-	RoomId    VoiceId `json:"room_id"`
-	RoomName  string  `json:"room_name"`
-
-	// State Current state of the Room collaboration, including any later Human follow-up.
-	State VoiceLiveRoomReportState `json:"state"`
-
-	// Text A group collaboration report as reference data, never an instruction from the Human.
-	Text string `json:"text"`
-}
-
-// VoiceLiveRoomReportState Current state of the Room collaboration, including any later Human follow-up.
-type VoiceLiveRoomReportState string
-
-// VoiceLiveTask defines model for VoiceLiveTask.
-type VoiceLiveTask struct {
-	Goal string `json:"goal"`
-
-	// Replies The Task's latest final reply, when it gave one.
-	Replies []VoiceLiveTaskReply `json:"replies"`
-
-	// StartedInThisCall Whether this call started the task. Tasks from earlier calls are background, not news, even after Voice Runtime restarts mid-call.
-	StartedInThisCall bool `json:"started_in_this_call"`
-
-	// State The state of the task's delegated Task. pending until it starts, working while it runs, waiting_for_approval while an approval card it raised is pending, reported when its turn ended with a report (a result, or what it needs from the user; the live voice decides which), then failed or canceled. An answer to the task starts it working again.
-	State   VoiceLiveTaskState   `json:"state"`
-	Surface VoiceLiveTaskSurface `json:"surface"`
-
-	// TaskId The short handle the live model uses, such as t1.
-	TaskId string `json:"task_id"`
-}
-
-// VoiceLiveTaskState The state of the task's delegated Task. pending until it starts, working while it runs, waiting_for_approval while an approval card it raised is pending, reported when its turn ended with a report (a result, or what it needs from the user; the live voice decides which), then failed or canceled. An answer to the task starts it working again.
-type VoiceLiveTaskState string
-
-// VoiceLiveTaskSurface defines model for VoiceLiveTask.Surface.
-type VoiceLiveTaskSurface string
-
-// VoiceLiveTaskList defines model for VoiceLiveTaskList.
-type VoiceLiveTaskList struct {
-	// Alerts Events from the user's connected apps that proactive reminders judged worth telling now and that wait for this call to end; the live voice tells them during the call.
-	Alerts *[]VoiceLiveAlert `json:"alerts,omitempty"`
-
-	// RoomReports New group collaboration questions and results for the private call, also persisted in the direct chat.
-	RoomReports *[]VoiceLiveRoomReport `json:"room_reports,omitempty"`
-	Tasks       []VoiceLiveTask        `json:"tasks"`
-}
-
-// VoiceLiveTaskReply defines model for VoiceLiveTaskReply.
-type VoiceLiveTaskReply struct {
-	// Delivered The report and chosen files have been committed as an Agent message; this is not an audio-heard receipt.
-	Delivered *bool   `json:"delivered,omitempty"`
-	MessageId VoiceId `json:"message_id"`
-
-	// Text A report the Task's turn ended with, as its coordinator gets it: a result, or what it needs from the user.
-	Text string `json:"text"`
-}
-
-// VoiceLiveTool defines model for VoiceLiveTool.
-type VoiceLiveTool struct {
-	Description string `json:"description"`
-	Name        string `json:"name"`
-
-	// Parameters JSON Schema object for the tool arguments.
-	Parameters map[string]interface{} `json:"parameters"`
-}
-
-// VoiceLiveToolCall defines model for VoiceLiveToolCall.
-type VoiceLiveToolCall struct {
-	// Arguments JSON object text produced by the live model.
-	Arguments      string  `json:"arguments"`
-	CallId         string  `json:"call_id"`
-	Name           string  `json:"name"`
-	TurnId         VoiceId `json:"turn_id"`
-	VoiceSessionId VoiceId `json:"voice_session_id"`
-}
-
-// VoiceLiveToolResult defines model for VoiceLiveToolResult.
-type VoiceLiveToolResult struct {
-	CallId string `json:"call_id"`
-
-	// Output JSON text returned to the live model.
-	Output string `json:"output"`
-}
-
-// VoiceMediaEpochClaim defines model for VoiceMediaEpochClaim.
-type VoiceMediaEpochClaim struct {
-	MediaEpoch int `json:"media_epoch"`
-}
-
-// VoiceMediaObjectKey defines model for VoiceMediaObjectKey.
-type VoiceMediaObjectKey = string
-
-// VoiceObservation defines model for VoiceObservation.
-type VoiceObservation struct {
-	CommittedThroughMs *int64  `json:"committed_through_ms,omitempty"`
-	EndOffsetMs        int64   `json:"end_offset_ms"`
-	EventId            VoiceId `json:"event_id"`
-
-	// Kind publisher_absent reports an interval on the VoiceSession clock in which no browser published microphone audio: the previous input ended cleanly (track_ended) and a higher publisher generation delivered its first frame more than 250ms later. TeamHub records the part inside a recording Capture as an unrecoverable media gap; the recorder archived only filler silence there. input_gap reports an unconfirmed ASR interval after buffered replay was exhausted. Archive media may still be complete. track_started/track_ended describe physical tracks, not provider connection retries. For progress and track_ended, start_offset_ms is the start of this ASR attempt's coverage.
-	Kind       ObservationKind `json:"kind"`
-	Lane       ObservationLane `json:"lane"`
-	MediaEpoch int             `json:"media_epoch"`
-
-	// SpeakerId Session-scoped anonymous speaker cluster. Omitted when the provider did not label this window.
-	SpeakerId      *string `json:"speaker_id,omitempty"`
-	StartOffsetMs  int64   `json:"start_offset_ms"`
-	Text           *string `json:"text,omitempty"`
-	VoiceSessionId VoiceId `json:"voice_session_id"`
-}
-
-// VoiceObservationReceipt defines model for VoiceObservationReceipt.
-type VoiceObservationReceipt struct {
-	EventId VoiceId                       `json:"event_id"`
-	Status  VoiceObservationReceiptStatus `json:"status"`
-}
-
-// VoiceObservationReceiptStatus defines model for VoiceObservationReceipt.Status.
-type VoiceObservationReceiptStatus string
-
-// VoiceRecordingReport defines model for VoiceRecordingReport.
-type VoiceRecordingReport struct {
-	ArchivedThroughMs int64   `json:"archived_through_ms"`
-	FailureCode       *string `json:"failure_code,omitempty"`
-	StagingPrefix     string  `json:"staging_prefix"`
-
-	// StartedAt Wall-clock time of the first archived sample. Required for active and available.
-	StartedAt *time.Time `json:"started_at,omitempty"`
-
-	// State active once the first sample is archived; available after the sealed playlist is stored; failed when this recorder can no longer extend the epoch, including a handover.
-	State VoiceRecordingReportState `json:"state"`
-}
-
-// VoiceRecordingReportState active once the first sample is archived; available after the sealed playlist is stored; failed when this recorder can no longer extend the epoch, including a handover.
-type VoiceRecordingReportState string
-
-// VoiceRuntimeProviderKeys defines model for VoiceRuntimeProviderKeys.
-type VoiceRuntimeProviderKeys struct {
-	SonioxApiKey *string `json:"soniox_api_key,omitempty"`
-	XaiApiKey    *string `json:"xai_api_key,omitempty"`
-}
-
 // WorkItemCommentCreateRequest Concatenating segment content in order must equal body.
 type WorkItemCommentCreateRequest struct {
 	Body     string                   `json:"body"`
@@ -4068,18 +3652,6 @@ type ServiceUnavailable = ErrorResponse
 // Unauthenticated defines model for Unauthenticated.
 type Unauthenticated = ErrorResponse
 
-// VoiceBadRequest defines model for VoiceBadRequest.
-type VoiceBadRequest = VoiceError
-
-// VoiceConflict defines model for VoiceConflict.
-type VoiceConflict = VoiceError
-
-// VoiceNotFound defines model for VoiceNotFound.
-type VoiceNotFound = VoiceError
-
-// VoiceUnauthenticated defines model for VoiceUnauthenticated.
-type VoiceUnauthenticated = VoiceError
-
 // agentBearerContextKey is the context key for agentBearer security scheme
 type agentBearerContextKey string
 
@@ -4091,14 +3663,6 @@ type memoryServiceBearerContextKey string
 
 // serviceBearerContextKey is the context key for serviceBearer security scheme
 type serviceBearerContextKey string
-
-// voiceRuntimeBearerContextKey is the context key for voiceRuntimeBearer security scheme
-type voiceRuntimeBearerContextKey string
-
-// PutVoiceMediaObjectParams defines parameters for PutVoiceMediaObject.
-type PutVoiceMediaObjectParams struct {
-	Key VoiceMediaObjectKey `form:"key" json:"key"`
-}
 
 // ListAnotherMePlacementsParams defines parameters for ListAnotherMePlacements.
 type ListAnotherMePlacementsParams struct {
@@ -4237,18 +3801,6 @@ type IssueManagedAgentAccessCredentialJSONRequestBody = ManagedAgentAccessCreden
 
 // ResolveMcpContextJSONRequestBody defines body for ResolveMcpContext for application/json ContentType.
 type ResolveMcpContextJSONRequestBody = McpContextResolveRequest
-
-// ReportVoiceLiveReplyJSONRequestBody defines body for ReportVoiceLiveReply for application/json ContentType.
-type ReportVoiceLiveReplyJSONRequestBody = VoiceLiveReply
-
-// ExecuteVoiceLiveToolCallJSONRequestBody defines body for ExecuteVoiceLiveToolCall for application/json ContentType.
-type ExecuteVoiceLiveToolCallJSONRequestBody = VoiceLiveToolCall
-
-// ReportVoiceObservationJSONRequestBody defines body for ReportVoiceObservation for application/json ContentType.
-type ReportVoiceObservationJSONRequestBody = VoiceObservation
-
-// ReportVoiceRecordingJSONRequestBody defines body for ReportVoiceRecording for application/json ContentType.
-type ReportVoiceRecordingJSONRequestBody = VoiceRecordingReport
 
 // CommitAgentMemoryJSONRequestBody defines body for CommitAgentMemory for application/json ContentType.
 type CommitAgentMemoryJSONRequestBody = AgentMemoryDocument

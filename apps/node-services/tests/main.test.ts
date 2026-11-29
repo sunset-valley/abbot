@@ -7,7 +7,6 @@ const lifecycleState = vi.hoisted(() => ({
   startMemory: vi.fn(),
   startLlmWiki: vi.fn(),
   startAgent: vi.fn(),
-  startVoice: vi.fn(),
   startDocument: vi.fn(),
 }));
 
@@ -39,10 +38,6 @@ vi.mock("../src/http-host.js", () => ({
   }),
 }));
 
-vi.mock("../src/model-packages.js", () => ({
-  pruneModelPackages: async () => [],
-}));
-
 vi.mock("../src/memory/main.js", () => ({
   startMemoryService: (...args: unknown[]) =>
     lifecycleState.startMemory(...args),
@@ -55,10 +50,6 @@ vi.mock("../src/llm-wiki/service.js", () => ({
 
 vi.mock("../src/agent/main.js", () => ({
   startAgentService: (...args: unknown[]) => lifecycleState.startAgent(...args),
-}));
-
-vi.mock("../src/voice/service.js", () => ({
-  startVoiceService: (...args: unknown[]) => lifecycleState.startVoice(...args),
 }));
 
 vi.mock("../src/document/main.js", () => ({
@@ -100,14 +91,6 @@ function resetRoleMocks(): void {
       },
     };
   });
-  lifecycleState.startVoice.mockReset().mockImplementation(async () => {
-    lifecycleState.events.push("voice:start");
-    return {
-      stop: async () => {
-        lifecycleState.events.push("voice:stop");
-      },
-    };
-  });
   lifecycleState.startDocument.mockReset().mockImplementation(async () => {
     lifecycleState.events.push("document:start");
     return {
@@ -125,7 +108,7 @@ afterEach(() => {
 
 describe("selectRoles", () => {
   it("starts every role when NODE_SERVICES_ROLES is unset or empty", () => {
-    const all = ["memory", "llm-wiki", "agent", "voice", "document"];
+    const all = ["memory", "llm-wiki", "agent", "document"];
     expect(selectRoles(undefined)).toEqual(all);
     expect(selectRoles(" , ")).toEqual(all);
   });
@@ -141,6 +124,13 @@ describe("selectRoles", () => {
   it("rejects unknown roles", () => {
     expect(() => selectRoles("memory,skill-indexer")).toThrow(
       "NODE_SERVICES_ROLES contains unknown roles: skill-indexer",
+    );
+  });
+
+  it("ignores the retired voice role but rejects a selection of only retired roles", () => {
+    expect(selectRoles("memory,voice,agent")).toEqual(["memory", "agent"]);
+    expect(() => selectRoles("voice")).toThrow(
+      "NODE_SERVICES_ROLES selects no current role",
     );
   });
 });
@@ -182,7 +172,7 @@ describe("readHttpAddress", () => {
 describe("main startup orchestration", () => {
   it("starts document eagerly, gates TeamHub-dependent roles once when waitForTeamHub is enabled, and stops in reverse order", async () => {
     resetRoleMocks();
-    vi.stubEnv("NODE_SERVICES_ROLES", "memory,llm-wiki,agent,voice,document");
+    vi.stubEnv("NODE_SERVICES_ROLES", "memory,llm-wiki,agent,document");
     vi.stubEnv("NODE_ENV", "test");
 
     let releaseTeamHub!: () => void;
@@ -225,7 +215,6 @@ describe("main startup orchestration", () => {
       "teamhub:wait:start",
     ]);
     expect(lifecycleState.startAgent).not.toHaveBeenCalled();
-    expect(lifecycleState.startVoice).not.toHaveBeenCalled();
 
     releaseDocument();
     releaseTeamHub();
@@ -235,19 +224,13 @@ describe("main startup orchestration", () => {
     expect(lifecycleState.events.indexOf("agent:start")).toBeGreaterThan(
       lifecycleState.events.indexOf("teamhub:wait:done"),
     );
-    expect(lifecycleState.events.indexOf("voice:start")).toBeGreaterThan(
-      lifecycleState.events.indexOf("agent:start"),
-    );
     expect(lifecycleState.events.at(-2)).toBe("memory:started");
     expect(lifecycleState.events.at(-1)).toBe("http:finishStartup");
 
     // Reverse shutdown order: document stops before agent, llm-wiki, memory.
     lifecycleState.events.length = 0;
     await lifecycleState.close?.();
-    const nonVoiceStops = lifecycleState.events.filter(
-      (entry) => entry !== "voice:stop",
-    );
-    expect(nonVoiceStops).toEqual([
+    expect(lifecycleState.events).toEqual([
       "memory:stopping",
       "document:stop",
       "agent:stop",
@@ -255,37 +238,22 @@ describe("main startup orchestration", () => {
       "memory:stop",
       "http:close",
     ]);
-    expect(lifecycleState.events).toContain("voice:stop");
   });
 
-  it("gates voice when agent is unselected and skips waiting when disabled or no TeamHub role is selected", async () => {
+  it("skips waiting when disabled or no TeamHub role is selected", async () => {
     resetRoleMocks();
     vi.stubEnv("NODE_ENV", "test");
 
-    // Voice-only with waitForTeamHub: true waits once before voice.
-    vi.stubEnv("NODE_SERVICES_ROLES", "voice");
-    const waitVoice = vi.fn(async () => {
-      lifecycleState.events.push("teamhub:wait");
-    });
-    await main({ waitForTeamHub: true, waitForTeamHubReady: waitVoice });
-    expect(waitVoice).toHaveBeenCalledOnce();
-    expect(lifecycleState.events.slice(0, 2)).toEqual([
-      "teamhub:wait",
-      "voice:start",
-    ]);
-    await lifecycleState.close?.();
-
     // Non-TeamHub roles only with waitForTeamHub: true never wait.
-    resetRoleMocks();
     vi.stubEnv("NODE_SERVICES_ROLES", "memory,llm-wiki,document");
     const waitNonTeamHub = vi.fn(async () => undefined);
     await main({ waitForTeamHub: true, waitForTeamHubReady: waitNonTeamHub });
     expect(waitNonTeamHub).not.toHaveBeenCalled();
     await lifecycleState.close?.();
 
-    // Direct call without waitForTeamHub does not wait even for agent and voice.
+    // Direct call without waitForTeamHub does not wait even for agent.
     resetRoleMocks();
-    vi.stubEnv("NODE_SERVICES_ROLES", "agent,voice");
+    vi.stubEnv("NODE_SERVICES_ROLES", "agent");
     const waitDisabled = vi.fn(async () => undefined);
     await main({ waitForTeamHubReady: waitDisabled });
     expect(waitDisabled).not.toHaveBeenCalled();
@@ -333,7 +301,7 @@ describe("main startup orchestration", () => {
 
   it("stops an eager document worker and earlier roles when aborted during TeamHub health wait", async () => {
     resetRoleMocks();
-    vi.stubEnv("NODE_SERVICES_ROLES", "memory,llm-wiki,agent,voice,document");
+    vi.stubEnv("NODE_SERVICES_ROLES", "memory,llm-wiki,agent,document");
     vi.stubEnv("NODE_ENV", "test");
 
     let releaseDocument!: () => void;
@@ -370,7 +338,6 @@ describe("main startup orchestration", () => {
 
     await expect(startup).rejects.toBe(abortReason);
     expect(lifecycleState.startAgent).not.toHaveBeenCalled();
-    expect(lifecycleState.startVoice).not.toHaveBeenCalled();
     expect(documentStop).toHaveBeenCalledOnce();
     expect(lifecycleState.events).toContain("llm-wiki:stop");
     expect(lifecycleState.events).toContain("memory:stop");

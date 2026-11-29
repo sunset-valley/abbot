@@ -17,6 +17,8 @@ import {
   posixLivePids,
 } from "./native-process-identity.js";
 
+// "livekit" is only read and stopped (retiredNativeServices): earlier releases
+// ran it for voice.
 export type NativeService =
   | "postgres"
   | "livekit"

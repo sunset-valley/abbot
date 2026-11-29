@@ -99,7 +99,7 @@ func (s *Service) IssueManaged(ctx context.Context, agentID, label string) (Issu
 }
 
 // IssueManagedFor issues a credential for an in-process caller that acts as
-// the Agent for a short while, such as a live voice call writing a canvas.
+// the Agent for a short while.
 func (s *Service) IssueManagedFor(ctx context.Context, agentID, label string, ttl time.Duration) (Issued, error) {
 	if ttl <= 0 || ttl > maxInProcessTTL {
 		return Issued{}, ErrInvalid

@@ -145,7 +145,6 @@ describe("local plan", () => {
       "check-repository",
       "check-docs",
       "check-packages",
-      "check-voice-runtime",
       "check-teamhub-cli",
       "check-installer",
       "check-desktop",

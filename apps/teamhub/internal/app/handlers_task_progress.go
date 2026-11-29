@@ -31,8 +31,8 @@ func (a *App) getTaskProgress(c *gin.Context) {
 		return
 	}
 	response := teamhubinternal.TaskProgressSnapshot{
-		LiveForeground: progress.LiveForeground, AgentLastSpokeAt: progress.AgentLastSpokeAt,
-		Tasks: make([]teamhubinternal.TaskProgressTask, 0, len(progress.Tasks)),
+		AgentLastSpokeAt: progress.AgentLastSpokeAt,
+		Tasks:            make([]teamhubinternal.TaskProgressTask, 0, len(progress.Tasks)),
 	}
 	for _, task := range progress.Tasks {
 		item := teamhubinternal.TaskProgressTask{

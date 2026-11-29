@@ -56,7 +56,7 @@ func (f profileSetupFixture) statuses(t *testing.T) int {
 }
 
 // A Human who connected an app without finishing setup, for example in
-// Settings and then by voice, is reminded once the Room is quiet: AnotherMe
+// Settings, is reminded once the Room is quiet: AnotherMe
 // is woken once to offer the Profile, and the Human's reply carries no second
 // status. The setup card itself is left as it is.
 func TestAnotherMeProfileSetupReminderWakesAnotherMeOnceWhenQuiet(t *testing.T) {

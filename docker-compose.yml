@@ -44,42 +44,6 @@ services:
       timeout: 5s
       retries: 10
 
-  # Media server for voice. Browsers dial it on the published ports; TeamHub
-  # and the voice workers in node-services dial it on the Compose network.
-  # It always runs; a voice key saved in the app or set in .env starts the
-  # matching workers.
-  livekit:
-    mem_limit: 256m
-    image: "livekit/livekit-server:v1.13.6"
-    restart: unless-stopped
-    command:
-      - --config-body
-      - |
-        port: 7880
-        rtc:
-          tcp_port: 7881
-          udp_port: 7882
-          use_external_ip: false
-        logging:
-          level: info
-    environment:
-      # The server's only key pair; TeamHub and the voice workers sign with
-      # the same LIVEKIT_API_KEY / LIVEKIT_API_SECRET and the same defaults.
-      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-devsecret-livekit-voice-local-only-32-bytes}"
-      # The address LiveKit gives browsers for media. A host that serves other
-      # computers sets the address they reach it on, and publishes the media
-      # ports with LIVEKIT_RTC_BIND_ADDRESS.
-      NODE_IP: "${LIVEKIT_NODE_IP:-127.0.0.1}"
-    ports:
-      - "127.0.0.1:17880:7880"
-      - "${LIVEKIT_RTC_BIND_ADDRESS:-127.0.0.1}:7881:7881"
-      - "${LIVEKIT_RTC_BIND_ADDRESS:-127.0.0.1}:7882:7882/udp"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:7880/"]
-      interval: 3s
-      timeout: 2s
-      retries: 30
-
   teamhub-migrate:
     mem_limit: 256m
     build:
@@ -96,10 +60,7 @@ services:
         condition: service_healthy
 
   node-services:
-    # Unified service; Voice ASR, recorder and Live retain independent processes.
-    # The recorder needs up to 72 seconds to persist its accepted final audio.
     mem_limit: 3g
-    stop_grace_period: 100s
     build:
       context: .
       dockerfile: apps/node-services/Dockerfile
@@ -120,9 +81,6 @@ services:
       LINGER_SECRET_SEED: ${LINGER_SECRET_SEED:-local-development-secret-seed-not-for-production}
       TEAMHUB_BASE_URL: http://teamhub:8080
       TEAMHUB_DATABASE_URL: postgres://simplexai:simplexai@postgres:5432/simplexai_dev
-      # 127.0.0.1 inside a container is the container itself, so the voice
-      # workers dial LiveKit on the Compose network.
-      LIVEKIT_URL: ws://livekit:7880
       # The origin the Computer installer binds; Web forwards /install/ here.
       WEB_PUBLIC_ORIGIN: "${WEB_PUBLIC_ORIGIN:-http://localhost:3000}"
     ports:
@@ -132,8 +90,6 @@ services:
       - simplexai-agent-data:/data/agent
     depends_on:
       postgres:
-        condition: service_healthy
-      livekit:
         condition: service_healthy
       # The Agent Service loads its Runtime State from TeamHub while starting.
       teamhub:
@@ -156,9 +112,6 @@ services:
       TEAMHUB_ARTIFACT_STORAGE_ROOT: /data/artifacts
       TEAMHUB_DOCUMENT_RUNTIME_URL: http://node-services:4321
       TEAMHUB_DOCUMENT_PREVIEW_PUBLIC_ORIGIN: "${TEAMHUB_DOCUMENT_PREVIEW_PUBLIC_ORIGIN:-${WEB_PUBLIC_ORIGIN:-http://localhost:3000}}"
-      # Browsers keep dialing LIVEKIT_URL on the published port; TeamHub calls
-      # the LiveKit API on the Compose network.
-      LIVEKIT_API_URL: http://livekit:7880
     ports:
       - "127.0.0.1:${TEAMHUB_HTTP_PORT:-8080}:8080"
     healthcheck:

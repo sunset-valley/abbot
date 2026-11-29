@@ -1,16 +1,13 @@
-// Bundles Node Services (and the Voice workers it starts) with esbuild into
-// the files `tsc` would write, inside `output` laid out like the package:
+// Bundles Node Services with esbuild into the files `tsc` would write, inside
+// `output` laid out like the package:
 //
 //   dist/{main,document/worker,…}.js
-//   node_modules/@linger/voice-runtime/dist/{main,agent,…}.js
 //
 // Node Services finds its workers and prompts from its package directory
-// (src/paths.ts), which each entry gets as LINGER_PACKAGE_ROOT; the Voice
-// workers sit beside each other as in dist/. Packages with native code or
+// (src/paths.ts), which each entry gets as LINGER_PACKAGE_ROOT. Packages with native code or
 // files they load at runtime stay external and come from the production
 // node_modules (see build-native-runtime.mjs).
-import { existsSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,12 +15,9 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 // Native addons, wasm or data files these packages load beside themselves at
-// runtime. Pure-JS packages (@livekit/agents, @livekit/rtc-node, jsdom,
-// officeparser, word-extractor) are bundled below.
+// runtime. Pure-JS packages (jsdom, officeparser, word-extractor) are
+// bundled below.
 export const NODE_SERVICES_EXTERNALS = [
-  "@livekit/rtc-ffi-bindings",
-  "@livekit/local-inference",
-  "@livekit/local-inference-*",
   "@napi-rs/canvas",
   "@napi-rs/canvas-*",
   "better-sqlite3",
@@ -42,15 +36,6 @@ const NODE_SERVICES_ENTRIES = [
   "document/computation-worker",
   "document-normalizer/document-normalizer-worker",
 ];
-const VOICE_ENTRIES = ["main", "agent", "recorder-agent", "live-agent"];
-// Sibling entrypoints @livekit/agents forks or dynamically imports via
-// `new URL("./...", import.meta.url)` at runtime.
-const LIVEKIT_AGENT_SUBENTRIES = {
-  job_proc_lazy_main: "dist/ipc/job_proc_lazy_main.js",
-  inference_proc_lazy_main: "dist/ipc/inference_proc_lazy_main.js",
-  "inference/eot/runner": "dist/inference/eot/runner.js",
-};
-
 const JSDOM_DEFAULT_STYLESHEET_RE =
   /fs\.readFileSync\(\s*path\.resolve\(\s*__dirname\s*,\s*["']\.\.\/\.\.\/\.\.\/browser\/default-stylesheet\.css["']\s*\)\s*,\s*\{\s*encoding:\s*["']utf-8["']\s*\}\s*\)/;
 const JSDOM_SYNC_XHR_RESOLVE_RE =
@@ -62,22 +47,6 @@ const OFFICEPARSER_REQUIRE_AVAILABLE_RE =
 // The package directory as a URL relative to the bundled file `outputFile`.
 export const packageRootFrom = (outputFile) =>
   `${path.posix.relative(path.posix.dirname(outputFile), ".") || "."}/`;
-
-function resolvePackageDir(fromFile, name) {
-  const req = createRequire(fromFile);
-  let directory = path.dirname(req.resolve(name));
-  while (true) {
-    const manifestPath = path.join(directory, "package.json");
-    if (existsSync(manifestPath)) {
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-      if (manifest.name === name) return directory;
-    }
-    const parent = path.dirname(directory);
-    if (parent === directory)
-      throw new Error(`Cannot locate package ${name} from ${fromFile}`);
-    directory = parent;
-  }
-}
 
 function createBundlePlugins(matched) {
   const jsdomPlugin = {
@@ -226,34 +195,6 @@ async function bundle(repo, output, entry, outputFile, plugins, define = {}) {
   return result.metafile;
 }
 
-async function bundleVoiceRuntime(repo, output, plugins) {
-  const agentsDir = resolvePackageDir(
-    path.join(repo, "apps/voice-runtime/package.json"),
-    "@livekit/agents",
-  );
-  const entryPoints = {};
-  for (const entry of VOICE_ENTRIES)
-    entryPoints[entry] = path.join(repo, `apps/voice-runtime/src/${entry}.ts`);
-  for (const [name, relative] of Object.entries(LIVEKIT_AGENT_SUBENTRIES)) {
-    const resolved = path.join(agentsDir, relative);
-    if (!existsSync(resolved))
-      throw new Error(`Missing @livekit/agents subentry: ${resolved}`);
-    entryPoints[name] = resolved;
-  }
-  const result = await build({
-    ...baseBuildOptions(repo, plugins),
-    entryPoints,
-    outdir: path.join(output, "node_modules/@linger/voice-runtime/dist"),
-    splitting: true,
-    // Keep shared chunks directly in dist/ so relative URLs such as
-    // `new URL("./job_proc_lazy_main.js", import.meta.url)` and
-    // `new URL("./inference/eot/runner.js", import.meta.url)` resolve cleanly
-    // from any shared chunk.
-    chunkNames: "[name]-[hash]",
-  });
-  return result.metafile;
-}
-
 export async function bundleNodeServices(repo, output) {
   const files = [];
   const inputs = new Set();
@@ -278,7 +219,6 @@ export async function bundleNodeServices(repo, output) {
     ...NODE_SERVICES_ENTRIES.map((entry) =>
       nodeServices(`apps/node-services/src/${entry}.ts`, `dist/${entry}.js`),
     ),
-    bundleVoiceRuntime(repo, output, plugins),
     // Waits for TeamHub and restarts the service after a crash, as in
     // development (scripts/dev-supervisor.ts --compiled).
     nodeServices(
@@ -305,20 +245,6 @@ export async function bundleNodeServices(repo, output) {
   await copyFile(
     path.join(repo, "apps/node-services", worker),
     path.join(output, "dist/agent/observability/agent-log-file-worker.mjs"),
-  );
-  // The worker's package exports and module type.
-  await writeFile(
-    path.join(output, "node_modules/@linger/voice-runtime/package.json"),
-    JSON.stringify(
-      {
-        name: "@linger/voice-runtime",
-        private: true,
-        type: "module",
-        exports: { "./worker": { default: "./dist/main.js" } },
-      },
-      null,
-      2,
-    ),
   );
   return { files, inputs: [...inputs], imports };
 }

@@ -598,19 +598,19 @@ func (e ByokProtocol) Valid() bool {
 
 // Defines values for CaptureSessionChangedPayloadStatus.
 const (
-	CaptureSessionChangedPayloadStatusFinalized  CaptureSessionChangedPayloadStatus = "finalized"
-	CaptureSessionChangedPayloadStatusFinalizing CaptureSessionChangedPayloadStatus = "finalizing"
-	CaptureSessionChangedPayloadStatusRecording  CaptureSessionChangedPayloadStatus = "recording"
+	Finalized  CaptureSessionChangedPayloadStatus = "finalized"
+	Finalizing CaptureSessionChangedPayloadStatus = "finalizing"
+	Recording  CaptureSessionChangedPayloadStatus = "recording"
 )
 
 // Valid indicates whether the value is a known member of the CaptureSessionChangedPayloadStatus enum.
 func (e CaptureSessionChangedPayloadStatus) Valid() bool {
 	switch e {
-	case CaptureSessionChangedPayloadStatusFinalized:
+	case Finalized:
 		return true
-	case CaptureSessionChangedPayloadStatusFinalizing:
+	case Finalizing:
 		return true
-	case CaptureSessionChangedPayloadStatusRecording:
+	case Recording:
 		return true
 	default:
 		return false
@@ -2443,16 +2443,16 @@ func (e NotionResourceKind) Valid() bool {
 
 // Defines values for PersonalProfileGenerationDecision.
 const (
-	PersonalProfileGenerationDecisionConfirmed PersonalProfileGenerationDecision = "confirmed"
-	PersonalProfileGenerationDecisionPending   PersonalProfileGenerationDecision = "pending"
+	Confirmed PersonalProfileGenerationDecision = "confirmed"
+	Pending   PersonalProfileGenerationDecision = "pending"
 )
 
 // Valid indicates whether the value is a known member of the PersonalProfileGenerationDecision enum.
 func (e PersonalProfileGenerationDecision) Valid() bool {
 	switch e {
-	case PersonalProfileGenerationDecisionConfirmed:
+	case Confirmed:
 		return true
-	case PersonalProfileGenerationDecisionPending:
+	case Pending:
 		return true
 	default:
 		return false
@@ -3377,333 +3377,6 @@ func (e UrlPreviewFramingFraming) Valid() bool {
 	}
 }
 
-// Defines values for VoiceCaptureTranscriptRecoveryStatus.
-const (
-	VoiceCaptureTranscriptRecoveryStatusFailed    VoiceCaptureTranscriptRecoveryStatus = "failed"
-	VoiceCaptureTranscriptRecoveryStatusPending   VoiceCaptureTranscriptRecoveryStatus = "pending"
-	VoiceCaptureTranscriptRecoveryStatusRunning   VoiceCaptureTranscriptRecoveryStatus = "running"
-	VoiceCaptureTranscriptRecoveryStatusSucceeded VoiceCaptureTranscriptRecoveryStatus = "succeeded"
-)
-
-// Valid indicates whether the value is a known member of the VoiceCaptureTranscriptRecoveryStatus enum.
-func (e VoiceCaptureTranscriptRecoveryStatus) Valid() bool {
-	switch e {
-	case VoiceCaptureTranscriptRecoveryStatusFailed:
-		return true
-	case VoiceCaptureTranscriptRecoveryStatusPending:
-		return true
-	case VoiceCaptureTranscriptRecoveryStatusRunning:
-		return true
-	case VoiceCaptureTranscriptRecoveryStatusSucceeded:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceCaptureQuestionKind.
-const (
-	VoiceCaptureQuestionKindAnswer VoiceCaptureQuestionKind = "answer"
-	VoiceCaptureQuestionKindTask   VoiceCaptureQuestionKind = "task"
-)
-
-// Valid indicates whether the value is a known member of the VoiceCaptureQuestionKind enum.
-func (e VoiceCaptureQuestionKind) Valid() bool {
-	switch e {
-	case VoiceCaptureQuestionKindAnswer:
-		return true
-	case VoiceCaptureQuestionKindTask:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceCaptureQuickNotesState.
-const (
-	VoiceCaptureQuickNotesStateFailed  VoiceCaptureQuickNotesState = "failed"
-	VoiceCaptureQuickNotesStatePending VoiceCaptureQuickNotesState = "pending"
-	VoiceCaptureQuickNotesStateReady   VoiceCaptureQuickNotesState = "ready"
-)
-
-// Valid indicates whether the value is a known member of the VoiceCaptureQuickNotesState enum.
-func (e VoiceCaptureQuickNotesState) Valid() bool {
-	switch e {
-	case VoiceCaptureQuickNotesStateFailed:
-		return true
-	case VoiceCaptureQuickNotesStatePending:
-		return true
-	case VoiceCaptureQuickNotesStateReady:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceCaptureStatus.
-const (
-	VoiceCaptureStatusFailed     VoiceCaptureStatus = "failed"
-	VoiceCaptureStatusFinalized  VoiceCaptureStatus = "finalized"
-	VoiceCaptureStatusFinalizing VoiceCaptureStatus = "finalizing"
-	VoiceCaptureStatusRecording  VoiceCaptureStatus = "recording"
-	VoiceCaptureStatusRecovering VoiceCaptureStatus = "recovering"
-	VoiceCaptureStatusStarting   VoiceCaptureStatus = "starting"
-)
-
-// Valid indicates whether the value is a known member of the VoiceCaptureStatus enum.
-func (e VoiceCaptureStatus) Valid() bool {
-	switch e {
-	case VoiceCaptureStatusFailed:
-		return true
-	case VoiceCaptureStatusFinalized:
-		return true
-	case VoiceCaptureStatusFinalizing:
-		return true
-	case VoiceCaptureStatusRecording:
-		return true
-	case VoiceCaptureStatusRecovering:
-		return true
-	case VoiceCaptureStatusStarting:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceDictationCommitReceiptStatus.
-const (
-	Accepted VoiceDictationCommitReceiptStatus = "accepted"
-)
-
-// Valid indicates whether the value is a known member of the VoiceDictationCommitReceiptStatus enum.
-func (e VoiceDictationCommitReceiptStatus) Valid() bool {
-	switch e {
-	case Accepted:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceEventKind.
-const (
-	VoiceEventKindCapture    VoiceEventKind = "capture"
-	VoiceEventKindSession    VoiceEventKind = "session"
-	VoiceEventKindTranscript VoiceEventKind = "transcript"
-)
-
-// Valid indicates whether the value is a known member of the VoiceEventKind enum.
-func (e VoiceEventKind) Valid() bool {
-	switch e {
-	case VoiceEventKindCapture:
-		return true
-	case VoiceEventKindSession:
-		return true
-	case VoiceEventKindTranscript:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceMediaPolicyActiveSpeechProvider.
-const (
-	VoiceMediaActiveSpeechProviderCloud VoiceMediaPolicyActiveSpeechProvider = "cloud"
-	VoiceMediaActiveSpeechProviderNone  VoiceMediaPolicyActiveSpeechProvider = "none"
-)
-
-// Valid indicates whether the value is a known member of the VoiceMediaPolicyActiveSpeechProvider enum.
-func (e VoiceMediaPolicyActiveSpeechProvider) Valid() bool {
-	switch e {
-	case VoiceMediaActiveSpeechProviderCloud:
-		return true
-	case VoiceMediaActiveSpeechProviderNone:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceProvider.
-const (
-	Soniox VoiceProvider = "soniox"
-	Xai    VoiceProvider = "xai"
-)
-
-// Valid indicates whether the value is a known member of the VoiceProvider enum.
-func (e VoiceProvider) Valid() bool {
-	switch e {
-	case Soniox:
-		return true
-	case Xai:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceProviderKeyErrorCode.
-const (
-	VoiceProviderKeyErrorCodeInvalidRequest               VoiceProviderKeyErrorCode = "INVALID_REQUEST"
-	VoiceProviderKeyErrorCodeVoiceKeyFromEnvironment      VoiceProviderKeyErrorCode = "VOICE_KEY_FROM_ENVIRONMENT"
-	VoiceProviderKeyErrorCodeVoiceKeyNoBalance            VoiceProviderKeyErrorCode = "VOICE_KEY_NO_BALANCE"
-	VoiceProviderKeyErrorCodeVoiceKeyNoRealtimePermission VoiceProviderKeyErrorCode = "VOICE_KEY_NO_REALTIME_PERMISSION"
-	VoiceProviderKeyErrorCodeVoiceKeyRejected             VoiceProviderKeyErrorCode = "VOICE_KEY_REJECTED"
-	VoiceProviderKeyErrorCodeVoiceKeyStorageUnavailable   VoiceProviderKeyErrorCode = "VOICE_KEY_STORAGE_UNAVAILABLE"
-	VoiceProviderKeyErrorCodeVoiceMediaOff                VoiceProviderKeyErrorCode = "VOICE_MEDIA_OFF"
-	VoiceProviderKeyErrorCodeVoiceProviderUnavailable     VoiceProviderKeyErrorCode = "VOICE_PROVIDER_UNAVAILABLE"
-)
-
-// Valid indicates whether the value is a known member of the VoiceProviderKeyErrorCode enum.
-func (e VoiceProviderKeyErrorCode) Valid() bool {
-	switch e {
-	case VoiceProviderKeyErrorCodeInvalidRequest:
-		return true
-	case VoiceProviderKeyErrorCodeVoiceKeyFromEnvironment:
-		return true
-	case VoiceProviderKeyErrorCodeVoiceKeyNoBalance:
-		return true
-	case VoiceProviderKeyErrorCodeVoiceKeyNoRealtimePermission:
-		return true
-	case VoiceProviderKeyErrorCodeVoiceKeyRejected:
-		return true
-	case VoiceProviderKeyErrorCodeVoiceKeyStorageUnavailable:
-		return true
-	case VoiceProviderKeyErrorCodeVoiceMediaOff:
-		return true
-	case VoiceProviderKeyErrorCodeVoiceProviderUnavailable:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceProviderKeyStatusSource.
-const (
-	Environment VoiceProviderKeyStatusSource = "environment"
-	None        VoiceProviderKeyStatusSource = "none"
-	Stored      VoiceProviderKeyStatusSource = "stored"
-)
-
-// Valid indicates whether the value is a known member of the VoiceProviderKeyStatusSource enum.
-func (e VoiceProviderKeyStatusSource) Valid() bool {
-	switch e {
-	case Environment:
-		return true
-	case None:
-		return true
-	case Stored:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceSessionPurpose.
-const (
-	ChatDictation   VoiceSessionPurpose = "chat_dictation"
-	ChatLive        VoiceSessionPurpose = "chat_live"
-	HardwareControl VoiceSessionPurpose = "hardware_control"
-)
-
-// Valid indicates whether the value is a known member of the VoiceSessionPurpose enum.
-func (e VoiceSessionPurpose) Valid() bool {
-	switch e {
-	case ChatDictation:
-		return true
-	case ChatLive:
-		return true
-	case HardwareControl:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceSessionStatus.
-const (
-	Closed       VoiceSessionStatus = "closed"
-	Closing      VoiceSessionStatus = "closing"
-	Connected    VoiceSessionStatus = "connected"
-	Provisioning VoiceSessionStatus = "provisioning"
-	Reconnecting VoiceSessionStatus = "reconnecting"
-)
-
-// Valid indicates whether the value is a known member of the VoiceSessionStatus enum.
-func (e VoiceSessionStatus) Valid() bool {
-	switch e {
-	case Closed:
-		return true
-	case Closing:
-		return true
-	case Connected:
-		return true
-	case Provisioning:
-		return true
-	case Reconnecting:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceSpeechProvider.
-const (
-	VoiceSpeechProviderAuto  VoiceSpeechProvider = "auto"
-	VoiceSpeechProviderCloud VoiceSpeechProvider = "cloud"
-	VoiceSpeechProviderLocal VoiceSpeechProvider = "local"
-)
-
-// Valid indicates whether the value is a known member of the VoiceSpeechProvider enum.
-func (e VoiceSpeechProvider) Valid() bool {
-	switch e {
-	case VoiceSpeechProviderAuto:
-		return true
-	case VoiceSpeechProviderCloud:
-		return true
-	case VoiceSpeechProviderLocal:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceTranscriptEventLane.
-const (
-	Live     VoiceTranscriptEventLane = "live"
-	Recovery VoiceTranscriptEventLane = "recovery"
-)
-
-// Valid indicates whether the value is a known member of the VoiceTranscriptEventLane enum.
-func (e VoiceTranscriptEventLane) Valid() bool {
-	switch e {
-	case Live:
-		return true
-	case Recovery:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for VoiceTranscriptEventKind.
-const (
-	DictationTurn VoiceTranscriptEventKind = "dictation_turn"
-	Speech        VoiceTranscriptEventKind = "speech"
-)
-
-// Valid indicates whether the value is a known member of the VoiceTranscriptEventKind enum.
-func (e VoiceTranscriptEventKind) Valid() bool {
-	switch e {
-	case DictationTurn:
-		return true
-	case Speech:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WebSearchBackendKeyState.
 const (
 	WebSearchBackendKeyStateNone       WebSearchBackendKeyState = "none"
@@ -4021,16 +3694,16 @@ func (e WorkItemActivityKind) Valid() bool {
 
 // Defines values for WorkItemKind.
 const (
-	WorkItemKindIssue WorkItemKind = "issue"
-	WorkItemKindTask  WorkItemKind = "task"
+	Issue WorkItemKind = "issue"
+	Task  WorkItemKind = "task"
 )
 
 // Valid indicates whether the value is a known member of the WorkItemKind enum.
 func (e WorkItemKind) Valid() bool {
 	switch e {
-	case WorkItemKindIssue:
+	case Issue:
 		return true
-	case WorkItemKindTask:
+	case Task:
 		return true
 	default:
 		return false
@@ -4063,22 +3736,22 @@ func (e WorkItemPriority) Valid() bool {
 
 // Defines values for WorkItemResolution.
 const (
-	Completed  WorkItemResolution = "completed"
-	Duplicate  WorkItemResolution = "duplicate"
-	Failed     WorkItemResolution = "failed"
-	NotPlanned WorkItemResolution = "not_planned"
+	WorkItemResolutionCompleted  WorkItemResolution = "completed"
+	WorkItemResolutionDuplicate  WorkItemResolution = "duplicate"
+	WorkItemResolutionFailed     WorkItemResolution = "failed"
+	WorkItemResolutionNotPlanned WorkItemResolution = "not_planned"
 )
 
 // Valid indicates whether the value is a known member of the WorkItemResolution enum.
 func (e WorkItemResolution) Valid() bool {
 	switch e {
-	case Completed:
+	case WorkItemResolutionCompleted:
 		return true
-	case Duplicate:
+	case WorkItemResolutionDuplicate:
 		return true
-	case Failed:
+	case WorkItemResolutionFailed:
 		return true
-	case NotPlanned:
+	case WorkItemResolutionNotPlanned:
 		return true
 	default:
 		return false
@@ -6578,7 +6251,7 @@ type MeetingFiles struct {
 	TranscriptVersionId  string  `json:"transcript_version_id"`
 }
 
-// MeetingNotesSegment A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it.
+// MeetingNotesSegment A finished recording's quick notes. Messages recorded with it stay readable; no flow creates it, and a Human Message carrying it is refused.
 type MeetingNotesSegment struct {
 	// CaptureId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	CaptureId Id `json:"capture_id"`
@@ -6825,9 +6498,6 @@ type MessageCreateRequest struct {
 	MessageKind *MessageKind     `json:"message_kind,omitempty"`
 	RawMessage  string           `json:"raw_message"`
 	Segments    []MessageSegment `json:"segments"`
-
-	// VoiceLiveTurn Marks a Human Message as a turn the caller's own active chat_live VoiceSession answers. TeamHub records it once for that turn. A turn the live model handed to a live task (start_task or reply_to_task) is routed to Room Agents as usual; any other turn does not wake them. The marker never grants authority.
-	VoiceLiveTurn *VoiceLiveTurnMarker `json:"voice_live_turn,omitempty"`
 }
 
 // MessageForwardRequest defines model for MessageForwardRequest.
@@ -8048,11 +7718,6 @@ type SaveExternalProviderKeyRequest struct {
 	ApiKey string `json:"api_key"`
 }
 
-// SaveVoiceProviderKeyRequest defines model for SaveVoiceProviderKeyRequest.
-type SaveVoiceProviderKeyRequest struct {
-	ApiKey string `json:"api_key"`
-}
-
 // SaveWebSearchKeyRequest defines model for SaveWebSearchKeyRequest.
 type SaveWebSearchKeyRequest struct {
 	ApiKey string `json:"api_key"`
@@ -8629,18 +8294,6 @@ type UnifiedDocumentVersionRef struct {
 	VersionNumber int    `json:"version_number"`
 }
 
-// UpdateVoiceSettingsRequest defines model for UpdateVoiceSettingsRequest.
-type UpdateVoiceSettingsRequest struct {
-	// Language Speech recognition language: auto (default) or an ISO-639-1 / BCP-47 language tag such as en, ja, or ko.
-	Language *VoiceLanguage `json:"language,omitempty"`
-
-	// SilenceTimeoutSeconds Seconds of silence before dictation auto-stops (0 disables auto-stop). Enforced client-side by the Web dictation client.
-	SilenceTimeoutSeconds *int `json:"silence_timeout_seconds,omitempty"`
-
-	// SpeechProvider local is accepted for compatibility with older clients and saved as auto; responses never carry it.
-	SpeechProvider *VoiceSpeechProvider `json:"speech_provider,omitempty"`
-}
-
 // UrlPreviewFraming defines model for UrlPreviewFraming.
 type UrlPreviewFraming struct {
 	// Framing refused: the final response forbids framing by another site (X-Frame-Options DENY or SAMEORIGIN, or a CSP frame-ancestors that allows no page of the Linger page's scheme), so the panel offers a new tab instead of a frame. allowed: it does not. unknown: TeamHub did not read the page, because it was unreachable, slow or redirected too often, TeamHub was busy with other probes, or it is on a non-public address or a port other than 80 and 443, which TeamHub never requests; the panel frames it and lets the browser decide.
@@ -8649,365 +8302,6 @@ type UrlPreviewFraming struct {
 
 // UrlPreviewFramingFraming refused: the final response forbids framing by another site (X-Frame-Options DENY or SAMEORIGIN, or a CSP frame-ancestors that allows no page of the Linger page's scheme), so the panel offers a new tab instead of a frame. allowed: it does not. unknown: TeamHub did not read the page, because it was unreachable, slow or redirected too often, TeamHub was busy with other probes, or it is on a non-public address or a port other than 80 and 443, which TeamHub never requests; the panel frames it and lets the browser decide.
 type UrlPreviewFramingFraming string
-
-// VoiceCapture defines model for VoiceCapture.
-type VoiceCapture struct {
-	ArchivedThroughMs *int64 `json:"archived_through_ms,omitempty"`
-
-	// AudioDocumentVersionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	AudioDocumentVersionId *Id `json:"audio_document_version_id,omitempty"`
-
-	// CreatedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	CreatedAt Timestamp `json:"created_at"`
-
-	// GapCount Number of authoritative unrecoverable media gaps observed during this Capture.
-	GapCount int64 `json:"gap_count"`
-
-	// GapDurationMs Total duration of authoritative unrecoverable media gaps during this Capture.
-	GapDurationMs int64 `json:"gap_duration_ms"`
-
-	// Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	Id              Id      `json:"id"`
-	LastFailureCode *string `json:"last_failure_code,omitempty"`
-
-	// QuickNotes Quick notes written from the transcript seconds after the completion Message, which promised them. title and sections are present once state is ready; failed means the Message keeps only the recording and transcript.
-	QuickNotes *VoiceCaptureQuickNotes `json:"quick_notes,omitempty"`
-
-	// RequestedStartOffsetMs Original Capture start request on the VoiceSession audio timeline. Stable across media startup alignment; scopes transient ASR previews, not archived audio trimming.
-	RequestedStartOffsetMs int64 `json:"requested_start_offset_ms"`
-
-	// RoomId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	RoomId Id `json:"room_id"`
-
-	// SourceAudioDocumentVersionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	SourceAudioDocumentVersionId *Id                `json:"source_audio_document_version_id,omitempty"`
-	Status                       VoiceCaptureStatus `json:"status"`
-
-	// TranscriptDocumentVersionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	TranscriptDocumentVersionId *Id `json:"transcript_document_version_id,omitempty"`
-
-	// TranscriptRecoveryAttempt The recovery attempt that is running or due next; once recovery failed, the attempts already made. Present with transcript_recovery_status.
-	TranscriptRecoveryAttempt *int64 `json:"transcript_recovery_attempt,omitempty"`
-
-	// TranscriptRecoveryMaxAttempts Attempts a recovery makes before it fails and waits for the account's retry.
-	TranscriptRecoveryMaxAttempts *int64                                `json:"transcript_recovery_max_attempts,omitempty"`
-	TranscriptRecoveryProgressMs  *int64                                `json:"transcript_recovery_progress_ms,omitempty"`
-	TranscriptRecoveryStatus      *VoiceCaptureTranscriptRecoveryStatus `json:"transcript_recovery_status,omitempty"`
-	TranscriptRecoveryTotalMs     *int64                                `json:"transcript_recovery_total_ms,omitempty"`
-
-	// UpdatedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	UpdatedAt Timestamp `json:"updated_at"`
-
-	// VoiceSessionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	VoiceSessionId Id `json:"voice_session_id"`
-}
-
-// VoiceCaptureTranscriptRecoveryStatus defines model for VoiceCapture.TranscriptRecoveryStatus.
-type VoiceCaptureTranscriptRecoveryStatus string
-
-// VoiceCaptureQuestion defines model for VoiceCaptureQuestion.
-type VoiceCaptureQuestion struct {
-	// Answer The answer; empty for a task request.
-	Answer string `json:"answer"`
-
-	// Answered False when the recording so far does not settle the question.
-	Answered  bool      `json:"answered"`
-	CreatedAt time.Time `json:"created_at"`
-
-	// CutoffOffsetMs End of the last confirmed transcript the answer could read.
-	CutoffOffsetMs int64  `json:"cutoff_offset_ms"`
-	Id             string `json:"id"`
-
-	// Kind answer when the recording's Agent answered the question; task when it recognized a request for the caller's Another Me to act, which is handed to Another Me as a background Task request.
-	Kind     VoiceCaptureQuestionKind `json:"kind"`
-	Question string                   `json:"question"`
-
-	// SentMessageId The hidden Message that handed this task request to the caller's Another Me; absent until it is sent.
-	SentMessageId *string                      `json:"sent_message_id,omitempty"`
-	Sources       []VoiceCaptureQuestionSource `json:"sources"`
-
-	// TaskTitle Short title the recording's Agent gave a task request.
-	TaskTitle *string `json:"task_title,omitempty"`
-}
-
-// VoiceCaptureQuestionKind answer when the recording's Agent answered the question; task when it recognized a request for the caller's Another Me to act, which is handed to Another Me as a background Task request.
-type VoiceCaptureQuestionKind string
-
-// VoiceCaptureQuestionList defines model for VoiceCaptureQuestionList.
-type VoiceCaptureQuestionList struct {
-	Items []VoiceCaptureQuestion `json:"items"`
-}
-
-// VoiceCaptureQuestionRequest defines model for VoiceCaptureQuestionRequest.
-type VoiceCaptureQuestionRequest struct {
-	Question string `json:"question"`
-}
-
-// VoiceCaptureQuestionSource defines model for VoiceCaptureQuestionSource.
-type VoiceCaptureQuestionSource struct {
-	EndOffsetMs   int64  `json:"end_offset_ms"`
-	StartOffsetMs int64  `json:"start_offset_ms"`
-	Text          string `json:"text"`
-}
-
-// VoiceCaptureQuickNotes Quick notes written from the transcript seconds after the completion Message, which promised them. title and sections are present once state is ready; failed means the Message keeps only the recording and transcript.
-type VoiceCaptureQuickNotes struct {
-	Sections *[]struct {
-		Bullets []string `json:"bullets"`
-		Heading string   `json:"heading"`
-	} `json:"sections,omitempty"`
-	State VoiceCaptureQuickNotesState `json:"state"`
-	Title *string                     `json:"title,omitempty"`
-}
-
-// VoiceCaptureQuickNotesState defines model for VoiceCaptureQuickNotes.State.
-type VoiceCaptureQuickNotesState string
-
-// VoiceCaptureStartRequest defines model for VoiceCaptureStartRequest.
-type VoiceCaptureStartRequest struct {
-	// RoomId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	RoomId        Id    `json:"room_id"`
-	StartOffsetMs int64 `json:"start_offset_ms"`
-}
-
-// VoiceCaptureStatus defines model for VoiceCaptureStatus.
-type VoiceCaptureStatus string
-
-// VoiceConnectionCredential defines model for VoiceConnectionCredential.
-type VoiceConnectionCredential struct {
-	// Credential Short-lived opaque LiveKit participant grant.
-	Credential string `json:"credential"`
-	Endpoint   string `json:"endpoint"`
-
-	// ExpiresAt UTC timestamp in RFC 3339 format with an explicit offset.
-	ExpiresAt  Timestamp `json:"expires_at"`
-	Generation int64     `json:"generation"`
-}
-
-// VoiceDictationCommitReceipt defines model for VoiceDictationCommitReceipt.
-type VoiceDictationCommitReceipt struct {
-	// RequestId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	RequestId Id                                `json:"request_id"`
-	Status    VoiceDictationCommitReceiptStatus `json:"status"`
-}
-
-// VoiceDictationCommitReceiptStatus defines model for VoiceDictationCommitReceipt.Status.
-type VoiceDictationCommitReceiptStatus string
-
-// VoiceDictationCommitRequest Transient request to finalize the current dictation turn. Retry with the same request ID; ordinary chat message idempotence uses the resulting dictation_turn event ID.
-type VoiceDictationCommitRequest struct {
-	// RequestId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	RequestId Id `json:"request_id"`
-}
-
-// VoiceEvent defines model for VoiceEvent.
-type VoiceEvent struct {
-	Capture    *VoiceCapture         `json:"capture,omitempty"`
-	Kind       VoiceEventKind        `json:"kind"`
-	Session    *VoiceSession         `json:"session,omitempty"`
-	Transcript *VoiceTranscriptEvent `json:"transcript,omitempty"`
-}
-
-// VoiceEventKind defines model for VoiceEvent.Kind.
-type VoiceEventKind string
-
-// VoiceEventPage Transcript events committed after the cursor, in commit order, followed on the last page by the current VoiceSession and its unfinished and newest Captures. Session and Capture items are current snapshots, not changes, and may repeat; clients upsert every item by resource ID. Cursors are opaque and scoped to one VoiceSession. Partial snapshots have no cursor.
-type VoiceEventPage struct {
-	HasMore    bool         `json:"has_more"`
-	Items      []VoiceEvent `json:"items"`
-	NextCursor string       `json:"next_cursor"`
-}
-
-// VoiceLanguage Speech recognition language: auto (default) or an ISO-639-1 / BCP-47 language tag such as en, ja, or ko.
-type VoiceLanguage = string
-
-// VoiceLiveTurnMarker Marks a Human Message as a turn the caller's own active chat_live VoiceSession answers. TeamHub records it once for that turn. A turn the live model handed to a live task (start_task or reply_to_task) is routed to Room Agents as usual; any other turn does not wake them. The marker never grants authority.
-type VoiceLiveTurnMarker struct {
-	// TurnId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	TurnId Id `json:"turn_id"`
-
-	// VoiceSessionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	VoiceSessionId Id `json:"voice_session_id"`
-}
-
-// VoiceMediaPolicy defines model for VoiceMediaPolicy.
-type VoiceMediaPolicy struct {
-	// ActiveRoomId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	ActiveRoomId *Id `json:"active_room_id,omitempty"`
-
-	// ActiveSpeechProvider Effective speech transcription backend resolved from voice settings and cloud Soniox configuration.
-	ActiveSpeechProvider *VoiceMediaPolicyActiveSpeechProvider `json:"active_speech_provider,omitempty"`
-
-	// LiveEnabled Whether this tenant may enter live voice mode.
-	LiveEnabled *bool `json:"live_enabled,omitempty"`
-
-	// LiveSupported Whether the xAI live voice provider is configured; Live does not need Soniox.
-	LiveSupported *bool                   `json:"live_supported,omitempty"`
-	SonioxKey     *VoiceProviderKeyStatus `json:"soniox_key,omitempty"`
-
-	// VoiceAvailable The deployment can run voice (TEAMHUB_VOICE_MEDIA=on); clients show voice entries only when true.
-	VoiceAvailable *bool `json:"voice_available,omitempty"`
-
-	// VoiceMediaSupported Speech transcription is ready (cloud Soniox), so Recording, Pocket notes dictation and Voice Mode dictation are available.
-	VoiceMediaSupported bool                    `json:"voice_media_supported"`
-	XaiKey              *VoiceProviderKeyStatus `json:"xai_key,omitempty"`
-}
-
-// VoiceMediaPolicyActiveSpeechProvider Effective speech transcription backend resolved from voice settings and cloud Soniox configuration.
-type VoiceMediaPolicyActiveSpeechProvider string
-
-// VoiceProvider defines model for VoiceProvider.
-type VoiceProvider string
-
-// VoiceProviderKeyError The common error body with error.code narrowed to VoiceProviderKeyErrorCode.
-type VoiceProviderKeyError struct {
-	// Code error.code of a refused voice provider key save. 400: INVALID_REQUEST (malformed request or key); VOICE_KEY_REJECTED (the provider refused the key); VOICE_KEY_NO_BALANCE (the provider account's balance or monthly budget is used up); VOICE_KEY_NO_REALTIME_PERMISSION (the Soniox key may not use realtime transcription). 409: VOICE_KEY_FROM_ENVIRONMENT. 503: VOICE_KEY_STORAGE_UNAVAILABLE, VOICE_MEDIA_OFF, or VOICE_PROVIDER_UNAVAILABLE (the provider could not be reached or did not answer in time).
-	Code    VoiceProviderKeyErrorCode `json:"code"`
-	Details *[]ErrorDetail            `json:"details,omitempty"`
-
-	// Message Human-readable summary safe to display; clients branch on code, not message.
-	Message   string `json:"message"`
-	RequestId string `json:"request_id"`
-	Retryable *bool  `json:"retryable,omitempty"`
-}
-
-// VoiceProviderKeyErrorCode error.code of a refused voice provider key save. 400: INVALID_REQUEST (malformed request or key); VOICE_KEY_REJECTED (the provider refused the key); VOICE_KEY_NO_BALANCE (the provider account's balance or monthly budget is used up); VOICE_KEY_NO_REALTIME_PERMISSION (the Soniox key may not use realtime transcription). 409: VOICE_KEY_FROM_ENVIRONMENT. 503: VOICE_KEY_STORAGE_UNAVAILABLE, VOICE_MEDIA_OFF, or VOICE_PROVIDER_UNAVAILABLE (the provider could not be reached or did not answer in time).
-type VoiceProviderKeyErrorCode string
-
-// VoiceProviderKeyErrorResponse defines model for VoiceProviderKeyErrorResponse.
-type VoiceProviderKeyErrorResponse struct {
-	// Error The common error body with error.code narrowed to VoiceProviderKeyErrorCode.
-	Error VoiceProviderKeyError `json:"error"`
-}
-
-// VoiceProviderKeyStatus defines model for VoiceProviderKeyStatus.
-type VoiceProviderKeyStatus struct {
-	// CanSave False when the provider's environment variable is set, no secret encryption key is configured, or voice media is off.
-	CanSave bool `json:"can_save"`
-
-	// Source Where the effective key comes from; the environment wins over a stored key.
-	Source VoiceProviderKeyStatusSource `json:"source"`
-}
-
-// VoiceProviderKeyStatusSource Where the effective key comes from; the environment wins over a stored key.
-type VoiceProviderKeyStatusSource string
-
-// VoiceSession defines model for VoiceSession.
-type VoiceSession struct {
-	// ClosedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	ClosedAt *Timestamp `json:"closed_at,omitempty"`
-
-	// CreatedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	CreatedAt Timestamp `json:"created_at"`
-
-	// CreatedByActorId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	CreatedByActorId     Id    `json:"created_by_actor_id"`
-	CredentialGeneration int64 `json:"credential_generation"`
-
-	// Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	Id Id `json:"id"`
-
-	// InputEndedOffsetMs Latest persisted track_ended offset, reported only after preceding transcript callbacks are accepted. A value older than input_started_offset_ms does not confirm the current input has drained. Absent until an input drains.
-	InputEndedOffsetMs *int64 `json:"input_ended_offset_ms,omitempty"`
-
-	// InputReadyGeneration Publisher generation whose Runtime has opened its ASR consumer. Zero means not ready.
-	InputReadyGeneration *int64 `json:"input_ready_generation,omitempty"`
-
-	// InputStartedOffsetMs Latest persisted track_started offset on the session audio clock. Absent until Runtime reports an input boundary.
-	InputStartedOffsetMs *int64  `json:"input_started_offset_ms,omitempty"`
-	LastFailureCode      *string `json:"last_failure_code,omitempty"`
-	PartialEndOffsetMs   *int64  `json:"partial_end_offset_ms,omitempty"`
-	PartialStartOffsetMs *int64  `json:"partial_start_offset_ms,omitempty"`
-
-	// PartialTranscript Latest uncommitted ASR hypothesis. It is cleared when a final event arrives and is never used for the formal transcript.
-	PartialTranscript *string             `json:"partial_transcript,omitempty"`
-	Purpose           VoiceSessionPurpose `json:"purpose"`
-
-	// RoomId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	RoomId Id                 `json:"room_id"`
-	Status VoiceSessionStatus `json:"status"`
-
-	// TenantId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	TenantId Id `json:"tenant_id"`
-
-	// UpdatedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	UpdatedAt Timestamp `json:"updated_at"`
-}
-
-// VoiceSessionCreateRequest defines model for VoiceSessionCreateRequest.
-type VoiceSessionCreateRequest struct {
-	Purpose VoiceSessionPurpose `json:"purpose"`
-}
-
-// VoiceSessionPurpose defines model for VoiceSessionPurpose.
-type VoiceSessionPurpose string
-
-// VoiceSessionStatus defines model for VoiceSessionStatus.
-type VoiceSessionStatus string
-
-// VoiceSettings defines model for VoiceSettings.
-type VoiceSettings struct {
-	// Language Speech recognition language: auto (default) or an ISO-639-1 / BCP-47 language tag such as en, ja, or ko.
-	Language VoiceLanguage `json:"language"`
-
-	// SilenceTimeoutSeconds Seconds of silence before dictation auto-stops (0 disables auto-stop). Enforced client-side by the Web dictation client.
-	SilenceTimeoutSeconds int `json:"silence_timeout_seconds"`
-
-	// SpeechProvider local is accepted for compatibility with older clients and saved as auto; responses never carry it.
-	SpeechProvider VoiceSpeechProvider `json:"speech_provider"`
-
-	// UpdatedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
-}
-
-// VoiceSpeechProvider local is accepted for compatibility with older clients and saved as auto; responses never carry it.
-type VoiceSpeechProvider string
-
-// VoiceTranscriptEvent defines model for VoiceTranscriptEvent.
-type VoiceTranscriptEvent struct {
-	// AcceptedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	AcceptedAt Timestamp `json:"accepted_at"`
-
-	// CaptureSessionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	CaptureSessionId *Id   `json:"capture_session_id,omitempty"`
-	EndOffsetMs      int64 `json:"end_offset_ms"`
-
-	// EventId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	EventId Id `json:"event_id"`
-
-	// Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	Id         Id                       `json:"id"`
-	Kind       VoiceTranscriptEventKind `json:"kind"`
-	Lane       VoiceTranscriptEventLane `json:"lane"`
-	MediaEpoch int32                    `json:"media_epoch"`
-
-	// SpeakerId Session-scoped anonymous speaker cluster. Omitted when the provider did not label this window.
-	SpeakerId     *string `json:"speaker_id,omitempty"`
-	StartOffsetMs int64   `json:"start_offset_ms"`
-	Text          string  `json:"text"`
-
-	// UpdatedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	UpdatedAt Timestamp `json:"updated_at"`
-
-	// VoiceSessionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	VoiceSessionId Id `json:"voice_session_id"`
-}
-
-// VoiceTranscriptEventLane defines model for VoiceTranscriptEvent.Lane.
-type VoiceTranscriptEventLane string
-
-// VoiceTranscriptEventKind defines model for VoiceTranscriptEventKind.
-type VoiceTranscriptEventKind string
-
-// VoiceTranscriptEventPage defines model for VoiceTranscriptEventPage.
-type VoiceTranscriptEventPage struct {
-	// EventCursor Voice event cursor read in the same snapshot as this HTTP page; every transcript event committed later is delivered after it by the event feed. Absent from SSE partial frames.
-	EventCursor          *string                `json:"event_cursor,omitempty"`
-	Items                []VoiceTranscriptEvent `json:"items"`
-	PartialEndOffsetMs   *int64                 `json:"partial_end_offset_ms,omitempty"`
-	PartialStartOffsetMs *int64                 `json:"partial_start_offset_ms,omitempty"`
-	PartialTranscript    *string                `json:"partial_transcript,omitempty"`
-}
 
 // WebSearchBackend One backend with the static text a client shows for it and its live state. status is ready when a call would run now: DuckDuckGo and direct always, You.com also without a key, the others with a key that is not rejected.
 type WebSearchBackend struct {
@@ -9452,9 +8746,6 @@ type RoutineId = Id
 // TenantId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 type TenantId = Id
 
-// VoiceSessionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-type VoiceSessionId = Id
-
 // WorkItemCommentId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 type WorkItemCommentId = Id
 
@@ -9510,9 +8801,6 @@ type TooManyRequests = ErrorResponse
 
 // Unauthenticated defines model for Unauthenticated.
 type Unauthenticated = ErrorResponse
-
-// VoiceProviderKeyRefused defines model for VoiceProviderKeyRefused.
-type VoiceProviderKeyRefused = VoiceProviderKeyErrorResponse
 
 // sessionCookieContextKey is the context key for sessionCookie security scheme
 type sessionCookieContextKey string
@@ -9836,23 +9124,6 @@ type GetUrlPreviewFramingParams struct {
 // GetUrlPreviewFramingParamsPageScheme defines parameters for GetUrlPreviewFraming.
 type GetUrlPreviewFramingParamsPageScheme string
 
-// ListVoiceEventsParams defines parameters for ListVoiceEvents.
-type ListVoiceEventsParams struct {
-	After *string `form:"after,omitempty" json:"after,omitempty"`
-}
-
-// StreamVoiceEventsParams defines parameters for StreamVoiceEvents.
-type StreamVoiceEventsParams struct {
-	After       *string `form:"after,omitempty" json:"after,omitempty"`
-	LastEventID *string `json:"Last-Event-ID,omitempty"`
-}
-
-// ListVoiceTranscriptEventsParams defines parameters for ListVoiceTranscriptEvents.
-type ListVoiceTranscriptEventsParams struct {
-	AfterUpdatedAt *Timestamp `form:"after_updated_at,omitempty" json:"after_updated_at,omitempty"`
-	AfterId        *Id        `form:"after_id,omitempty" json:"after_id,omitempty"`
-}
-
 // ListWebSearchBackendsParams defines parameters for ListWebSearchBackends.
 type ListWebSearchBackendsParams struct {
 	// IncludeQuota Read each backend's live quota from its provider.
@@ -10087,9 +9358,6 @@ type CreateRoomRoutineJSONRequestBody = RoutineCreateRequest
 // CancelRoomRunJSONRequestBody defines body for CancelRoomRun for application/json ContentType.
 type CancelRoomRunJSONRequestBody = RoomRunCancelRequest
 
-// CreateVoiceSessionJSONRequestBody defines body for CreateVoiceSession for application/json ContentType.
-type CreateVoiceSessionJSONRequestBody = VoiceSessionCreateRequest
-
 // UpdateRoutineJSONRequestBody defines body for UpdateRoutine for application/json ContentType.
 type UpdateRoutineJSONRequestBody = RoutineUpdateRequest
 
@@ -10186,23 +9454,8 @@ type UploadPersonalWikiDocumentMultipartRequestBody = DocumentUploadRequest
 // CreateRoomJSONRequestBody defines body for CreateRoom for application/json ContentType.
 type CreateRoomJSONRequestBody = HumanRoomCreateRequest
 
-// UpdateVoiceSettingsJSONRequestBody defines body for UpdateVoiceSettings for application/json ContentType.
-type UpdateVoiceSettingsJSONRequestBody = UpdateVoiceSettingsRequest
-
 // CreateWorkItemJSONRequestBody defines body for CreateWorkItem for application/json ContentType.
 type CreateWorkItemJSONRequestBody = WorkItemCreateRequest
-
-// AskVoiceCaptureQuestionJSONRequestBody defines body for AskVoiceCaptureQuestion for application/json ContentType.
-type AskVoiceCaptureQuestionJSONRequestBody = VoiceCaptureQuestionRequest
-
-// SaveVoiceProviderKeyJSONRequestBody defines body for SaveVoiceProviderKey for application/json ContentType.
-type SaveVoiceProviderKeyJSONRequestBody = SaveVoiceProviderKeyRequest
-
-// StartVoiceCaptureJSONRequestBody defines body for StartVoiceCapture for application/json ContentType.
-type StartVoiceCaptureJSONRequestBody = VoiceCaptureStartRequest
-
-// CommitVoiceDictationTurnJSONRequestBody defines body for CommitVoiceDictationTurn for application/json ContentType.
-type CommitVoiceDictationTurnJSONRequestBody = VoiceDictationCommitRequest
 
 // SaveWebSearchKeyJSONRequestBody defines body for SaveWebSearchKey for application/json ContentType.
 type SaveWebSearchKeyJSONRequestBody = SaveWebSearchKeyRequest

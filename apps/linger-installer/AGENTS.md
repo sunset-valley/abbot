@@ -139,16 +139,6 @@ A missing pinned kit has nothing to stop.
 `--home` still owns the inspection tool cache and state. A failed check is
 reported on stderr and writes `null` on stdout before exiting nonzero.
 
-`--prepare-voice-tools --home <dir> --instance <name>` is the detached
-background worker spawned on cold first installs without voice provider keys
-(skipping legacy migration), wired explicitly by `serve` through
-`createVoiceToolsBackgroundLauncher(fileURLToPath(import.meta.url))`. It
-listens on stdin for `"go\n"` vs `"abort\n"`/EOF while extracting and verifying
-the bundled voice tools, cancels in-flight extraction on abort/EOF, and on
-`"go\n"` acquires `withInstanceLock(instance)` (waiting boundedly on
-`INSTANCE_BUSY`), checks that both `postgres` and `teamhub` are running and
-`livekit` is not yet running, and starts LiveKit.
-
 Every other mode first converts an install from before the rename to Linger
 (`migrateLegacyInstallation`); `--migrate` does only that and exits, for the
 desktop client. An instance it could not convert never stops the
@@ -160,7 +150,7 @@ instance when they open it. Fresh native installs and same-checkout cold resumes
 overlap `migrate`, `services`, and `account` with `runtime` while holding
 `services`/`account` completion until both branches succeed; upgrades and live
 re-runs keep blocking `runtime` checks and `migrate` sequential first, then
-overlap gateway preparation with service startup after `bindLiveKit()`, while
+overlap gateway preparation with service startup after migrations, while
 BYOK gateway recovery starts eagerly in the background alongside `release`,
 `migrate`, and `services` on both paths (and is drained on abort).
 

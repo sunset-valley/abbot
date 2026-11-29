@@ -76,9 +76,6 @@ func AppendMetaCallback(ctx context.Context, queries *store.Queries, input MetaC
 	if updated != 1 {
 		return MetaCallbackMessage{}, ErrMetaCallbackUnavailable
 	}
-	if err := queries.NotifyVoiceLiveTaskChanged(ctx, input.TaskID); err != nil {
-		return MetaCallbackMessage{}, err
-	}
 	return MetaCallbackMessage{ID: messageID, MetaSeq: nextSeq}, nil
 }
 

@@ -13,7 +13,7 @@ import {
   NATIVE_PROCESS_REPLACED,
   stopNativeProcess,
 } from "./native-process.js";
-import { nativeServices } from "./native-source.js";
+import { nativeServices, retiredNativeServices } from "./native-source.js";
 import { atomicPrivate, readPrivate } from "./private-files.js";
 
 // Environment keys that installs made while the product was named Simplex
@@ -21,7 +21,7 @@ import { atomicPrivate, readPrivate } from "./private-files.js";
 const LEGACY_ENVIRONMENT_PREFIX = /^SIMPLEX_/gm;
 // Generated instance files whose keys carried the legacy prefix. user.env is
 // the person's own file and never held them.
-const ENVIRONMENT_FILES = ["services.env", "livekit.env", "native.env"];
+const ENVIRONMENT_FILES = ["services.env", "native.env"];
 
 export interface LegacyMigrationOptions {
   /** The home to migrate; LINGER_HOME or ~/.simplexai by default. */
@@ -117,7 +117,7 @@ async function stopLegacyInstance(instance: Instance): Promise<void> {
     );
   if (activeOperations === 0)
     await stopIdleComputer(instance).catch(() => undefined);
-  for (const name of nativeServices)
+  for (const name of [...retiredNativeServices, ...nativeServices])
     await stopNativeProcess(instance.root, name).catch((error: unknown) => {
       if ((error as { code?: unknown }).code === NATIVE_PROCESS_REPLACED)
         return;

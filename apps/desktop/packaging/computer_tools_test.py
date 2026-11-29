@@ -221,9 +221,7 @@ class MacSigningTest(unittest.TestCase):
             "Contents/Resources/node_modules/canvas/skia.node:runtime",
         ])
 
-    def test_app_and_helpers_may_ask_for_the_microphone(self):
-        # Under the hardened runtime macOS gives an app without audio-input a
-        # silent microphone and never asks; the prompt shows our text.
+    def test_app_and_helpers_are_signed_with_the_entitlements(self):
         app = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, app)
         main = os.path.join(app, "Contents", "MacOS", "Linger")
@@ -240,11 +238,6 @@ class MacSigningTest(unittest.TestCase):
             f"Contents/MacOS/Linger:{entitlements}",
             f"Contents/Frameworks/Linger Helper (Renderer).app/Contents/MacOS/Linger Helper (Renderer):{entitlements}",
         })
-        with open(entitlements, "rb") as source:
-            self.assertIs(plistlib.load(source).get("com.apple.security.device.audio-input"), True)
-        usage = self.mac.PRIVACY_USAGE["NSMicrophoneUsageDescription"]
-        self.assertIn("Linger", usage)
-        self.assertNotEqual(usage, "This app needs access to the microphone")
 
     @staticmethod
     def signed_macho(flags, cms):
@@ -296,12 +289,12 @@ class MacSigningTest(unittest.TestCase):
         source = os.path.join(root, "in.tar.gz")
         signed = self.signed_macho(0x10000, b"cms")
         with tarfile.open(source, "w:gz") as tar:
-            for name, body in (("./bin/ffmpeg", MACHO), ("./bin/done", signed), ("./LICENSE", b"text")):
+            for name, body in (("./bin/postgres", MACHO), ("./bin/done", signed), ("./LICENSE", b"text")):
                 info = tarfile.TarInfo(name)
                 info.size, info.mode = len(body), 0o755
                 tar.addfile(info, io.BytesIO(body))
-            link = tarfile.TarInfo("./bin/ff")
-            link.type, link.linkname = tarfile.SYMTYPE, "ffmpeg"
+            link = tarfile.TarInfo("./bin/pg")
+            link.type, link.linkname = tarfile.SYMTYPE, "postgres"
             tar.addfile(link)
         calls = []
 
@@ -311,13 +304,13 @@ class MacSigningTest(unittest.TestCase):
 
         output = os.path.join(root, "out.tar.gz")
         signer.sign_archive(source, output, sign)
-        self.assertEqual(calls, ["./bin/ffmpeg"])
+        self.assertEqual(calls, ["./bin/postgres"])
         with tarfile.open(output) as tar:
             members = {member.name: member for member in tar}
-            self.assertEqual(tar.extractfile("./bin/ffmpeg").read(), signed)
-            self.assertEqual(members["./bin/ffmpeg"].mode, 0o755)
+            self.assertEqual(tar.extractfile("./bin/postgres").read(), signed)
+            self.assertEqual(members["./bin/postgres"].mode, 0o755)
             self.assertEqual(tar.extractfile("./LICENSE").read(), b"text")
-            self.assertEqual(members["./bin/ff"].linkname, "ffmpeg")
+            self.assertEqual(members["./bin/pg"].linkname, "postgres")
         self.assertEqual(self.mac.unsigned_archive_files(output), [])
 
     def _emit_fixture(self):

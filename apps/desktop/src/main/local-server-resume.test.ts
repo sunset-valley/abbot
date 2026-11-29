@@ -337,7 +337,7 @@ describe("LocalServerModule resume coordination", () => {
           expect(f.module.status().phase).toBe("ready"),
         );
         expect(resolveProxy).toHaveBeenCalledWith(
-          "wss://stt-rt.soniox.com/transcribe-websocket",
+          "https://backend.composio.dev/",
         );
         expect(
           readFileSync(path.join(f.installerDirectory, "proxy.txt"), "utf8"),

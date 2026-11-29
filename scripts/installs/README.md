@@ -21,26 +21,18 @@ must stay private to you (`chmod 600`); otherwise the app stops and says how
 to fix it. Docker Compose and `pnpm dev` read these keys from the root `.env`
 instead.
 
-| Name               | Turns on                                                     |
-| ------------------ | ------------------------------------------------------------ |
-| `COMPOSIO_API_KEY` | Connected apps such as Gmail, GitHub and Slack               |
-| `SONIOX_API_KEY`   | Recording, dictation and meeting transcripts (overrides app) |
-| `XAI_API_KEY`      | Grok Live voice mode, without Soniox (overrides app)         |
-| `TZ`               | The services' time zone, for example `America/New_York`      |
-
-Voice keys are normally saved in the app itself; a voice key written here
-still works and takes precedence over the one saved in the app.
+| Name               | Turns on                                                |
+| ------------------ | ------------------------------------------------------- |
+| `COMPOSIO_API_KEY` | Connected apps such as Gmail, GitHub and Slack          |
+| `TZ`               | The services' time zone, for example `America/New_York` |
 
 ```sh
-XAI_API_KEY=xai-...
-SONIOX_API_KEY=...
+COMPOSIO_API_KEY=...
 ```
 
 Quit and reopen the Linger app after editing it: services whose configuration
-changed restart. LiveKit runs whenever the app has voice tools for this
-computer, with or without a voice key. Other names,
-such as `LINGER_SECRET_SEED` or ports, are ignored with a warning, because the
-installer manages them. Keys never appear in installer logs or the app's
+changed restart. Other names, such as `LINGER_SECRET_SEED` or ports, are
+ignored with a warning, because the installer manages them. Keys never appear in installer logs or the app's
 diagnostics.
 
 <!-- >>> llm-inference-lab: stack -->
@@ -153,14 +145,13 @@ proves faster and finishes the download, the file is rewritten with that
 region and `fallback`, and later downloads start there (unless
 `SIMPLEX_REGION` forces a region).
 
-| Download                             | global first         | cn first                                 |
-| ------------------------------------ | -------------------- | ---------------------------------------- |
-| Node.js runtime (desktop app)        | `nodejs.org`         | `cdn.npmmirror.com`                      |
-| pnpm, npm and package installs       | `registry.npmjs.org` | `registry.npmmirror.com`                 |
-| Go toolchain                         | `dl.google.com`      | `mirrors.aliyun.com`                     |
-| Go modules (`GOPROXY`, unless set)   | `proxy.golang.org`   | `goproxy.cn`                             |
-| localmodels kit                      | CloudFront, then npm | `cdn.npmmirror.com` where it has the kit |
-| Voice model packages (node-services) | `registry.npmjs.org` | `registry.npmmirror.com`                 |
+| Download                           | global first         | cn first                                 |
+| ---------------------------------- | -------------------- | ---------------------------------------- |
+| Node.js runtime (desktop app)      | `nodejs.org`         | `cdn.npmmirror.com`                      |
+| pnpm, npm and package installs     | `registry.npmjs.org` | `registry.npmmirror.com`                 |
+| Go toolchain                       | `dl.google.com`      | `mirrors.aliyun.com`                     |
+| Go modules (`GOPROXY`, unless set) | `proxy.golang.org`   | `goproxy.cn`                             |
+| localmodels kit                    | CloudFront, then npm | `cdn.npmmirror.com` where it has the kit |
 
 A registry or `GOPROXY` the person configured still wins. When a region is
 already forced (`SIMPLEX_REGION`) or cached in `region.json`, the installer

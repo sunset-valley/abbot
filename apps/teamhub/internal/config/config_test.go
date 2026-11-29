@@ -1,7 +1,6 @@
 package config
 
 import (
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,14 +23,6 @@ var teamhubEnvironment = []string{
 	"TEAMHUB_LOCAL_IDENTITY_KEY",
 	"TEAMHUB_COMPOSIO_ENVIRONMENT_KEY",
 	"WEB_PUBLIC_ORIGIN",
-	"SONIOX_API_KEY",
-	"XAI_API_KEY",
-	"TEAMHUB_VOICE_MEDIA",
-	"TEAMHUB_VOICE_TOOLS_BIN",
-	"LIVEKIT_URL",
-	"LIVEKIT_API_URL",
-	"LIVEKIT_API_KEY",
-	"LIVEKIT_API_SECRET",
 }
 
 func TestLoadMigrationDefaults(t *testing.T) {
@@ -150,115 +141,6 @@ func TestLoadRejectsInvalidPublicURL(t *testing.T) {
 				t.Fatalf("Load error = %v", err)
 			}
 		})
-	}
-}
-
-// Voice media is on by default. Without a seed Load still succeeds, like
-// every other link; the App then runs with voice off.
-func TestLoadVoiceMediaIsOnByDefault(t *testing.T) {
-	clearTeamHubEnvironment(t)
-	t.Setenv("TEAMHUB_DATABASE_URL", "postgres://environment.example/teamhub")
-	if cfg, err := Load(); err != nil || !cfg.Voice.MediaEnabled || cfg.Voice.RuntimeToken != "" {
-		t.Fatalf("voice media without a seed: enabled=%v err=%v", cfg.Voice.MediaEnabled, err)
-	}
-	t.Setenv("LINGER_SECRET_SEED", testSecretSeed)
-	t.Setenv("SONIOX_API_KEY", "soniox-secret")
-	t.Setenv("XAI_API_KEY", "xai-secret")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.Voice.MediaEnabled || cfg.Voice.SonioxAPIKey != "soniox-secret" || cfg.Voice.XaiAPIKey != "xai-secret" || cfg.Voice.RuntimeToken != ServiceCredential(testSecretSeed, "voice-runtime") {
-		t.Fatalf("unexpected voice config: %+v", cfg.Voice)
-	}
-	if cfg.Voice.LiveKitURL != "ws://127.0.0.1:17880" || cfg.Voice.LiveKitAPIURL != "http://127.0.0.1:17880" || cfg.Voice.LiveKitAPIKey != "devkey" || cfg.Voice.LiveKitAPISecret != "devsecret-livekit-voice-local-only-32-bytes" {
-		t.Fatalf("unexpected LiveKit defaults: %+v", cfg)
-	}
-}
-
-func TestLoadVoiceMediaSetting(t *testing.T) {
-	for _, tc := range []struct {
-		value string
-		want  bool
-	}{{"on", true}, {"off", false}, {" off ", false}} {
-		clearTeamHubEnvironment(t)
-		t.Setenv("TEAMHUB_DATABASE_URL", "postgres://environment.example/teamhub")
-		t.Setenv("LINGER_SECRET_SEED", testSecretSeed)
-		t.Setenv("TEAMHUB_VOICE_MEDIA", tc.value)
-		cfg, err := Load()
-		if err != nil || cfg.Voice.MediaEnabled != tc.want {
-			t.Fatalf("TEAMHUB_VOICE_MEDIA=%q: enabled=%v err=%v", tc.value, cfg.Voice.MediaEnabled, err)
-		}
-	}
-	clearTeamHubEnvironment(t)
-	t.Setenv("TEAMHUB_DATABASE_URL", "postgres://environment.example/teamhub")
-	for _, value := range []string{"true", "ON", "1", "yes"} {
-		t.Setenv("TEAMHUB_VOICE_MEDIA", value)
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "TEAMHUB_VOICE_MEDIA") {
-			t.Fatalf("TEAMHUB_VOICE_MEDIA=%q error = %v", value, err)
-		}
-	}
-}
-
-func TestLoadVoiceToolsBinConfiguration(t *testing.T) {
-	clearTeamHubEnvironment(t)
-	t.Setenv("TEAMHUB_DATABASE_URL", "postgres://environment.example/teamhub")
-	toolsBin := filepath.Join(t.TempDir(), "voice", "bin")
-	t.Setenv("TEAMHUB_VOICE_TOOLS_BIN", " "+toolsBin+" ")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() with absolute TEAMHUB_VOICE_TOOLS_BIN error = %v", err)
-	}
-	if cfg.Voice.MediaToolsBin != toolsBin {
-		t.Fatalf("MediaToolsBin = %q, want %q", cfg.Voice.MediaToolsBin, toolsBin)
-	}
-
-	for _, relative := range []string{"voice/bin", "./voice/bin", "../bin"} {
-		t.Setenv("TEAMHUB_VOICE_TOOLS_BIN", relative)
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "TEAMHUB_VOICE_TOOLS_BIN must be an absolute path") {
-			t.Fatalf("TEAMHUB_VOICE_TOOLS_BIN=%q error = %v", relative, err)
-		}
-	}
-}
-
-func TestLoadLiveKitEnvironment(t *testing.T) {
-	clearTeamHubEnvironment(t)
-	t.Setenv("TEAMHUB_DATABASE_URL", "postgres://environment.example/teamhub")
-	t.Setenv("LIVEKIT_URL", "wss://livekit.example.test")
-	t.Setenv("LIVEKIT_API_KEY", "key")
-	t.Setenv("LIVEKIT_API_SECRET", "secret")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Voice.LiveKitURL != "wss://livekit.example.test" || cfg.Voice.LiveKitAPIURL != "https://livekit.example.test" || cfg.Voice.LiveKitAPIKey != "key" || cfg.Voice.LiveKitAPISecret != "secret" {
-		t.Fatalf("unexpected LiveKit config: %+v", cfg)
-	}
-	for _, value := range []string{"https://livekit.example.test", "wss://user:pass@livekit.example.test", "wss://livekit.example.test/rtc", "wss://livekit.example.test?x=1", "livekit.example.test"} {
-		t.Setenv("LIVEKIT_URL", value)
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LIVEKIT_URL") {
-			t.Fatalf("LIVEKIT_URL %q error = %v", value, err)
-		}
-	}
-}
-
-func TestLoadLiveKitAPIURLOverridesTheBrowserOrigin(t *testing.T) {
-	clearTeamHubEnvironment(t)
-	t.Setenv("TEAMHUB_DATABASE_URL", "postgres://environment.example/teamhub")
-	t.Setenv("LIVEKIT_API_URL", "http://livekit:7880")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Voice.LiveKitURL != "ws://127.0.0.1:17880" || cfg.Voice.LiveKitAPIURL != "http://livekit:7880" {
-		t.Fatalf("unexpected LiveKit addresses: %+v", cfg.Voice)
-	}
-	for _, value := range []string{"ws://livekit:7880", "http://livekit:7880/twirp", "livekit:7880"} {
-		t.Setenv("LIVEKIT_API_URL", value)
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LIVEKIT_API_URL") {
-			t.Fatalf("LIVEKIT_API_URL %q error = %v", value, err)
-		}
 	}
 }
 

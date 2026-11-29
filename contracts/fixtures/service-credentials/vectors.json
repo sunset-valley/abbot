@@ -19,11 +19,6 @@
     },
     {
       "seed": "test-seed-0123456789abcdef0123456789",
-      "label": "voice-runtime",
-      "credential": "IUjHOa9fzWMJpjYf9iTlIAJTYnHjBUrnuQRQW8sDkwg"
-    },
-    {
-      "seed": "test-seed-0123456789abcdef0123456789",
       "label": "runner-signing",
       "credential": "FNyDhJustyTBz43Tvd9GOpNqHa9oGRWIgN2G1PJvP9Y"
     },
@@ -49,11 +44,6 @@
     },
     {
       "seed": "abcdefghijklmnopqrstuvwxyz012345",
-      "label": "voice-runtime",
-      "credential": "NvuRFjCgmP5F0hhp0x3JzskVSBZ_37bWL4ELfTb_aS4"
-    },
-    {
-      "seed": "abcdefghijklmnopqrstuvwxyz012345",
       "label": "runner-signing",
       "credential": "8seZxv4gqJW6WiQWuw0Zo_U5oiT8H44TG_5l7Q35AU8"
     },
@@ -76,11 +66,6 @@
       "seed": "Größe-seed-abcdefghijklmnopqrstuvwxyz",
       "label": "agent-run-token",
       "credential": "bkFIiUVPl2lIgZvxyavxq8Xn61GbNT1CI9DoB9S--C8"
-    },
-    {
-      "seed": "Größe-seed-abcdefghijklmnopqrstuvwxyz",
-      "label": "voice-runtime",
-      "credential": "06rRav01Y4fqd0ZZ7zLRw_mZYZdtu6djhSIJTTr--1k"
     },
     {
       "seed": "Größe-seed-abcdefghijklmnopqrstuvwxyz",

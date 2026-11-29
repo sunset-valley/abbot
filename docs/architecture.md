@@ -23,16 +23,16 @@ figure box of the same name.
 ```text
 ┌─ Rooms / Chat ───────────────────────────────────────────────────────────────┐
 │ ┌─ browser ────────────────────────────────────────────────────────────────┐ │
-│ │ Web app: Rooms · Documents · Wiki · voice · search · settings            │ │
-│ └───────────┬───────────────────────────┬───────────────────────────┬──────┘ │
-│             │ Yjs WebSocket             │ HTTP + SSE                │ mic    │
-│             ▼                           ▼                           ▼        │
-│ ┌───────────┴─────────────┐     ┌───────┴───────┐            ┌──────┴──────┐ │
-│ │ node-services           │     │ TeamHub       │ transcript │ Voice       │ │
-│ │ Agent Service           │◀───▶│ Rooms, Docs,  │◀───────────│ Runtime     │ │
-│ │ Document Runtime        │     │ permissions   │            │ LiveKit     │ │
-│ │ Memory · LLM Wiki       │     │ PostgreSQL    │            │ Soniox ASR  │ │
-│ └───┬───────────────────┬─┘     └───────┬───────┘            └─────────────┘ │
+│ │ Web app: Rooms · Documents · Wiki · search · settings                    │ │
+│ └───────────┬───────────────────────────┬──────────────────────────────────┘ │
+│             │ Yjs WebSocket             │ HTTP + SSE                         │
+│             ▼                           ▼                                    │
+│ ┌───────────┴─────────────┐     ┌───────┴───────┐                            │
+│ │ node-services           │     │ TeamHub       │                            │
+│ │ Agent Service           │◀───▶│ Rooms, Docs,  │                            │
+│ │ Document Runtime        │     │ permissions   │                            │
+│ │ Memory · LLM Wiki       │     │ PostgreSQL    │                            │
+│ └───┬───────────────────┬─┘     └───────┬───────┘                            │
 │     │                                   ▲                                    │
 └─────┼───────────────────────────────────┼────────────────────────────────────┘
       │ messages / files, model calls     │ messages / files, tasks / routines
@@ -45,13 +45,8 @@ Computer Daemon                      teamhub CLI
 | Web app         | React 19 · Vite · React Router · TanStack Query · Tailwind CSS · BlockNote |
 | TeamHub         | Go · Gin · PostgreSQL 17 · River job queue · goose migrations              |
 | node-services   | Node.js 26 · Hono · Hocuspocus and Yjs                                     |
-| Voice Runtime   | LiveKit Server · LiveKit Agents · Soniox streaming ASR · FFmpeg            |
 | Computer Daemon | Go · SQLite · Playwright MCP · Cua                                         |
 | Contracts       | OpenAPI, with generated Go and TypeScript code                             |
-
-node-services supervises the Voice Runtime's ASR, recorder and Live workers and
-ships them in its image; LiveKit Server runs as its own service in the root
-`docker-compose.yml`.
 
 ## Inside the Computer Daemon
 

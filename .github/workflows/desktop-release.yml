@@ -34,7 +34,7 @@ concurrency:
 env:
   # owner/name of the repository that receives the release.
   RELEASE_REPO: ${{ vars.RELEASE_REPO || 'simplexai-labs/linger' }}
-  # https folder serving the PostgreSQL and voice tools archives that
+  # https folder serving the PostgreSQL archives that
   # apps/desktop/distribution/*.json pin: the assets of the native-deps
   # prerelease, unless a secret or variable names another folder.
   LINGER_NATIVE_DEPS_URL: ${{ secrets.LINGER_NATIVE_DEPS_URL || vars.LINGER_NATIVE_DEPS_URL || 'https://github.com/simplexai-labs/linger/releases/download/native-deps' }}

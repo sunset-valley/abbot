@@ -8,13 +8,12 @@
     "node": ">=26.5.0 <27"
   },
   "scripts": {
-    "dev": "pnpm dev:prepare && concurrently --kill-others-on-fail --names web,teamhub,node-services,livekit \"pnpm dev:web\" \"pnpm dev:teamhub:watch\" \"pnpm dev:node-services\" \"pnpm dev:livekit\"",
+    "dev": "pnpm dev:prepare && concurrently --kill-others-on-fail --names web,teamhub,node-services \"pnpm dev:web\" \"pnpm dev:teamhub:watch\" \"pnpm dev:node-services\"",
     "dev:prepare": "node scripts/with-local-env.mjs -- sh -c 'make -C apps/teamhub dev-migrate && node scripts/prepare-local-owner.mjs'",
     "dev:web": "node scripts/with-local-env.mjs -- sh -c 'teamhub=\"${TEAMHUB_BASE_URL:-http://127.0.0.1:8080}\"; node --import tsx scripts/wait-for-http-services.ts \"${teamhub%/}/healthz\" && pnpm --filter @abbot/web dev'",
     "dev:teamhub:watch": "node scripts/with-local-env.mjs -- sh -c 'GIN_MODE=release make -C apps/teamhub watch'",
     "dev:teamhub": "make -C apps/teamhub dev",
     "dev:check": "curl --fail --silent --show-error http://localhost:3000/healthz && curl --fail --silent --show-error http://localhost:8080/healthz && curl --fail --silent --show-error http://localhost:4319/healthz && curl --fail --silent --show-error http://localhost:4319/readyz && curl --fail --silent --show-error http://localhost:4321/healthz && curl --fail --silent --show-error http://localhost:4321/readyz",
-    "dev:livekit": "node scripts/with-local-env.mjs -- node --import tsx scripts/dev-livekit.ts",
     "dev:node-services": "node scripts/with-local-env.mjs -- pnpm --filter @linger/node-services start",
     "env:inventory:check": "node --import tsx scripts/check-env-inventory.ts",
     "stack:up": "node scripts/with-local-env.mjs --optional -- sh -c 'for service in teamhub-migrate teamhub node-services web; do docker compose build \"$service\" || exit; done; docker compose stop node-services && docker compose up --detach --wait'",

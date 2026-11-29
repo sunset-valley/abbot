@@ -26,8 +26,8 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/agentregistry"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/collaboration"
 	idgen "github.com/simplexai-labs/linger/apps/teamhub/internal/ids"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/pocketnote"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/retention"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voice"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -66,10 +66,6 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/taskexecution"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/typedcard"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/urlpreview"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicecaptureqa"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicekey"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicemedia"
-	"github.com/simplexai-labs/linger/apps/teamhub/internal/voicequicknotes"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/websearch"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/workitem"
 	httpapi "github.com/simplexai-labs/linger/contracts-go/teamhubpublic"
@@ -118,18 +114,10 @@ type App struct {
 	signingKey               []byte
 	agentManagement          roomagent.AgentManagement
 	localComputers           roomagent.LocalComputerManagement
-	voiceMedia               voicemedia.Plane
-	// voiceKeys resolves the Soniox and xAI keys at each use.
-	voiceKeys *voicekey.Service
 	// webSearch runs the Agents' web searches with the saved keys.
 	webSearch *websearch.Service
 	// urlPreview reads sites' framing rules for the Web link preview panel.
-	urlPreview *urlpreview.Prober
-	// reconcileVoiceWorkers wakes the Node Services voice workers after a key
-	// is saved and reports whether they are ready; nil without a Node Services
-	// link.
-	reconcileVoiceWorkers          func(context.Context) (bool, error)
-	voiceRecordings                *voicemedia.LocalStagingStore
+	urlPreview                     *urlpreview.Prober
 	accounts                       *account.Lifecycle
 	passwordHashes                 *account.HashLimiter
 	verifyPassword                 func(password, encoded string) (bool, error)
@@ -140,10 +128,7 @@ type App struct {
 	readTaskProgress               func(context.Context, string) (taskexecution.CoordinatorProgress, error)
 	permissionReviews              *permissionreview.Service
 	proactive                      *proactive.Service
-	voiceCaptureAnswerer           voicecaptureqa.Answerer
-	voiceQuickNotes                voicequicknotes.Writer
 	agentRuntimeState              *agentruntimestate.Service
-	resolveRoomSpeech              func(context.Context, string, string, bool) (voice.SpeechResolution, error)
 	presentationSequences          *agentsendmessage.PresentationSequenceService
 	typedCards                     *typedcard.Service
 	mcpContexts                    mcpContextService
@@ -165,7 +150,7 @@ type App struct {
 	agentMessages                  *agentmessages.Service
 	canvas                         *agentconnectedapps.Canvas
 	mailCanvas                     *mailcanvas.Service
-	voice                          *voice.Service
+	pocketNotes                    *pocketnote.Service
 	agentCredentials               *agentcredential.Service
 	tracking                       *reminder.TrackingService
 	documentComments               *document.CommentService
@@ -221,10 +206,6 @@ type Deps struct {
 	Composio               externalsource.Provider
 	WikiCandidates         document.WikiCandidateGenerator
 	DocumentTextNormalizer documenttext.Normalizer
-	VoiceMedia             voicemedia.Plane
-	// VoiceKeyChecker checks a voice provider key before it is saved; nil
-	// asks the provider's API.
-	VoiceKeyChecker voicekey.Checker
 	// WebSearch points web search at fake providers; zero fields use the
 	// providers' APIs.
 	WebSearch           websearch.Endpoints
@@ -259,8 +240,6 @@ const (
 	DocumentTextJobs
 	// ReminderJobs run Reminder schedules and the app listeners.
 	ReminderJobs
-	// VoiceJobs complete captures and recover recordings.
-	VoiceJobs
 	// PersonalProfileJobs generate Profiles from imported sources.
 	PersonalProfileJobs
 	// PersonalInsightJobs generate Personal Insights.
@@ -312,7 +291,7 @@ func New(ctx context.Context, cfg config.Config, deps Deps) (*App, error) {
 		a.closeBuilt()
 		return nil, err
 	}
-	a.retention = retention.NewSweeper(pool, a.retentionRules())
+	a.retention = retention.NewSweeper(pool, retention.Core)
 	a.handler = compressResponses(a.routes())
 	if err := a.startRealtimeListener(ctx); err != nil {
 		a.closeBuilt()
@@ -531,9 +510,6 @@ func newApp(cfg config.Config, deps Deps, pool *pgxpool.Pool, signingKey []byte,
 // registerFeatures builds every domain feature in dependency order; a
 // feature reads only the ones registered before it.
 func (a *App) registerFeatures(ctx context.Context, cfg config.Config, deps Deps, core coreServices) error {
-	if err := a.registerVoice(cfg, deps, core.artifacts); err != nil {
-		return err
-	}
 	if err := a.registerWebSearch(cfg, deps); err != nil {
 		return err
 	}
@@ -550,11 +526,10 @@ func (a *App) registerFeatures(ctx context.Context, cfg config.Config, deps Deps
 	if err := a.registerProactive(cfg, deps); err != nil {
 		return err
 	}
-	a.registerVoiceCaptureAnswerer(core.models)
 	a.registerCollaboration(core.runtimeState)
 	a.registerAgentTools(cfg, deps, agentAuthorization, core.models)
 	a.registerAccounts(deps)
-	a.registerVoiceService()
+	a.pocketNotes = pocketnote.New(a.pool, a.queries)
 	return nil
 }
 
@@ -622,13 +597,6 @@ func (a *App) registerProactive(cfg config.Config, deps Deps) error {
 	return nil
 }
 
-func (a *App) registerVoiceCaptureAnswerer(models *roomagent.ModelCallClient) {
-	if models != nil {
-		a.voiceCaptureAnswerer = voicecaptureqa.NewAnswerer(models, voice.VoiceCaptureQuestionTimeout)
-		a.voiceQuickNotes = voicequicknotes.NewWriter(models)
-	}
-}
-
 // registerCollaboration builds Rooms, Agents and the typed cards they
 // exchange.
 func (a *App) registerCollaboration(runtimeState *agentruntimestate.Service) {
@@ -678,14 +646,6 @@ func (a *App) registerAccounts(deps Deps) {
 	a.loginFailures = newLoginFailures()
 }
 
-func (a *App) registerVoiceService() {
-	a.voice = voice.New(voice.Deps{
-		Pool: a.pool, Artifacts: a.artifacts, Documents: a.documents, DocumentComments: a.documentComments, Collaboration: a.collaboration,
-		Canvas: a.canvas, AgentConnectedApps: a.agentConnectedApps, Agents: a.agents, Reminders: a.reminders, WorkItems: a.workItems, TypedCards: a.typedCards,
-		Memory: a.memory, LocalComputers: a.localComputers, Answerer: a.voiceCaptureAnswerer, QuickNotes: a.voiceQuickNotes, VoiceMedia: a.voiceMedia, Logger: a.logger,
-	})
-}
-
 func (a *App) startRealtimeListener(ctx context.Context) error {
 	realtimeListener, err := realtime.NewListener(a.cfg.DatabaseURL, a.broker, a.logger)
 	if err != nil {
@@ -696,15 +656,6 @@ func (a *App) startRealtimeListener(ctx context.Context) error {
 	}
 	a.realtimeListener = realtimeListener
 	return nil
-}
-
-// retentionRules are the core rules plus voice's when voice media is on.
-func (a *App) retentionRules() []retention.Rule {
-	rules := slices.Clone(retention.Core)
-	if a.voiceMedia != nil {
-		rules = append(rules, retention.Voice...)
-	}
-	return rules
 }
 
 // closeBuilt releases what New built before it failed.
@@ -755,14 +706,10 @@ func (a *App) StartWorkers(ctx context.Context, skip ...Worker) error {
 // resumes the work a stopped process left, and starts River.
 func (a *App) startJobs(ctx context.Context, runs func(Worker) bool) error {
 	features := newFeatureSet()
-	if runs(VoiceJobs) {
-		a.addVoiceJobs(features)
-	}
 	a.addExternalAppJobs(features, runs(ReminderJobs))
 	riverWorkers := features.workers
 	document.AddJobWorkers(riverWorkers, a.documents, a.publishedWikiGraphUpdater())
-	voice.AddPocketNoteTrackingWorker(riverWorkers, a.queries, a.pocketNoteTrackingRefresher())
-	a.voice.AddCaptureQuickNotesWorker(riverWorkers)
+	pocketnote.AddPocketNoteTrackingWorker(riverWorkers, a.queries, a.pocketNoteTrackingRefresher())
 	personalprofile.AddMemorySyncWorker(riverWorkers, a.personalProfile, a.profileMemorySyncer())
 	if a.wikiDispatch != nil && runs(PersonalWikiJobs) {
 		document.AddWikiRefreshDispatchWorker(riverWorkers, a.wikiDispatch)
@@ -799,7 +746,7 @@ func (a *App) startJobs(ctx context.Context, runs func(Worker) bool) error {
 	river.AddWorker(riverWorkers, &decisionExpireWorker{app: a})
 	taskexecution.AddJobWorkers(riverWorkers, a.pool)
 	riverOptions := jobs.Options{
-		Workers: riverWorkers, Queues: features.queues, Periodic: features.periodic,
+		Workers: riverWorkers, Periodic: features.periodic,
 		PersonalWikiConcurrency: config.PersonalWikiDispatchConcurrency, PollInterval: a.cfg.Jobs.PollInterval, TestOnly: a.cfg.Jobs.RiverTestOnly, Logger: a.logger,
 	}
 	riverClient, err := jobs.NewClient(a.pool, riverOptions)
@@ -810,11 +757,6 @@ func (a *App) startJobs(ctx context.Context, runs func(Worker) bool) error {
 	// stopped or is stopping; the dispatch lock keeps the two apart.
 	if err := document.ResumeInterruptedWikiDispatch(ctx, a.pool); err != nil {
 		return fmt.Errorf("resume interrupted Wiki dispatch: %w", err)
-	}
-	for _, resume := range features.resume {
-		if err := resume(ctx); err != nil {
-			return fmt.Errorf("resume feature jobs: %w", err)
-		}
 	}
 	if err := riverClient.Start(context.Background()); err != nil {
 		return fmt.Errorf("start TeamHub jobs: %w", err)
@@ -840,7 +782,7 @@ func (a *App) publishedWikiGraphUpdater() document.PublishedWikiGraphUpdater {
 	return a.memory
 }
 
-func (a *App) pocketNoteTrackingRefresher() voice.PocketNoteTrackingRefresher {
+func (a *App) pocketNoteTrackingRefresher() pocketnote.PocketNoteTrackingRefresher {
 	if a.memory == nil {
 		return nil
 	}
@@ -928,7 +870,7 @@ func newDatabasePoolConfig(cfg config.Config, tracer pgx.QueryTracer) (*pgxpool.
 // Handler returns the HTTP handler with the public routes and authentication middleware.
 func (a *App) Handler() http.Handler { return a.handler }
 
-// StopStreams actively closes existing SSE and Voice Stream connections, but keeps the database and background workers running for the graceful shutdown phase.
+// StopStreams actively closes existing SSE connections, but keeps the database and background workers running for the graceful shutdown phase.
 func (a *App) StopStreams() { a.stopStreams() }
 
 // Close stops long-lived connections and background workers, waits for the workers to exit, then closes the database connection pool.
@@ -1241,14 +1183,6 @@ func (a *App) writeErrorWithDetails(c *gin.Context, status int, code, message st
 			}
 			return &details
 		}(),
-	}})
-}
-
-func (a *App) writeRetryableError(c *gin.Context, status int, code, message string) {
-	requestID, _ := c.Get("request_id")
-	retryable := true
-	c.JSON(status, httpapi.ErrorResponse{Error: httpapi.Error{
-		Code: code, Message: message, RequestId: requestID.(string), Retryable: &retryable,
 	}})
 }
 

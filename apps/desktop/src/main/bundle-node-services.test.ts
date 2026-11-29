@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -25,9 +24,7 @@ import { copyExternals } from "../../scripts/build-native-runtime.mjs";
 import { bundleNodeServices as rawBundleNodeServices } from "../../scripts/bundle-node-services.mjs";
 
 interface BuildNativeRuntimeExtras {
-  modelPackageGroup(name: string): string | undefined;
   OPTIONAL_IMPORTS: Set<string>;
-  RUNTIME_PACKAGES: string[];
 }
 
 interface BundleNodeServicesResult {
@@ -36,7 +33,7 @@ interface BundleNodeServicesResult {
   imports: Set<string>;
 }
 
-const { modelPackageGroup, OPTIONAL_IMPORTS, RUNTIME_PACKAGES } =
+const { OPTIONAL_IMPORTS } =
   buildNativeRuntimeModule as unknown as BuildNativeRuntimeExtras;
 
 const bundleNodeServices = rawBundleNodeServices as (
@@ -59,7 +56,6 @@ interface BundleFixture {
   servicesDir: string;
   imports: Set<string>;
   copiedPackages: Array<{ package: string; version: string }>;
-  excludedModels: Record<string, string>;
 }
 
 const packageNameFromSpecifier = (specifier: string): string =>
@@ -80,23 +76,17 @@ function findPackageDir(fromFile: string, name: string): string | undefined {
 }
 
 // Materializes a real hoisted node_modules directory from the workspace's
-// installed packages so copyExternals exercises its real dependency traversal,
-// model exclusion, and pdfjs-dist pruning without running a full pnpm deploy.
+// installed packages so copyExternals exercises its real dependency traversal
+// and pdfjs-dist pruning without running a full pnpm deploy.
 function hoistWorkspacePackages(
   repoRoot: string,
   roots: string[],
   deployedDir: string,
 ): void {
-  const voicePkg = path.join(repoRoot, "apps/voice-runtime/package.json");
   const entryManifests = [
     path.join(repoRoot, "apps/node-services/package.json"),
-    voicePkg,
     path.join(repoRoot, "package.json"),
   ];
-  for (const parentPkg of ["@livekit/agents", "@livekit/rtc-node"]) {
-    const dir = findPackageDir(voicePkg, parentPkg);
-    if (dir) entryManifests.push(path.join(dir, "package.json"));
-  }
   const visited = new Set<string>();
 
   const hoist = (name: string, fromFiles: string[], required: boolean) => {
@@ -352,7 +342,7 @@ describe("bundleNodeServices isolated runtime verification", () => {
     );
 
     const builtins = new Set(builtinModules);
-    const roots = new Set<string>(RUNTIME_PACKAGES);
+    const roots = new Set<string>();
     for (const specifier of bundled.imports) {
       const name = packageNameFromSpecifier(specifier);
       if (!builtins.has(name) && !OPTIONAL_IMPORTS.has(name)) {
@@ -365,7 +355,6 @@ describe("bundleNodeServices isolated runtime verification", () => {
       deployedDir,
       servicesDir,
       [...roots].sort(),
-      modelPackageGroup,
     );
 
     fixture = {
@@ -373,7 +362,6 @@ describe("bundleNodeServices isolated runtime verification", () => {
       servicesDir,
       imports: bundled.imports,
       copiedPackages: copied.packages,
-      excludedModels: copied.excluded,
     };
   }, 60_000);
 
@@ -392,8 +380,6 @@ describe("bundleNodeServices isolated runtime verification", () => {
       "css-tree",
       "officeparser",
       "word-extractor",
-      "@livekit/agents",
-      "@livekit/rtc-node",
     ]) {
       expect(barePackages.has(bundled)).toBe(false);
       expect(
@@ -401,7 +387,6 @@ describe("bundleNodeServices isolated runtime verification", () => {
       ).toBe(false);
     }
 
-    expect(barePackages.has("@livekit/rtc-ffi-bindings")).toBe(true);
     expect(barePackages.has("pdfjs-dist")).toBe(true);
     expect(
       existsSync(
@@ -543,115 +528,5 @@ describe("bundleNodeServices isolated runtime verification", () => {
       ok: false,
       code: "DOCUMENT_SOURCE_INVALID",
     });
-  }, 30_000);
-
-  it("bundles all @linger/voice-runtime entries and @livekit/agents subentries with working native bindings", () => {
-    const voiceDist = path.join(
-      fixture.servicesDir,
-      "node_modules/@linger/voice-runtime/dist",
-    );
-    const expectedEntries = [
-      "main.js",
-      "agent.js",
-      "recorder-agent.js",
-      "live-agent.js",
-      "job_proc_lazy_main.js",
-      "inference_proc_lazy_main.js",
-      "inference/eot/runner.js",
-    ];
-    for (const rel of expectedEntries) {
-      expect(existsSync(path.join(voiceDist, rel))).toBe(true);
-    }
-
-    // Verify shared chunks referencing job_proc_lazy_main / inference_proc_lazy_main
-    // live directly in dist/ so `new URL("./...", import.meta.url)` resolves to the
-    // bundled subentry files.
-    const topLevelFiles = readdirSync(voiceDist).filter((name) =>
-      name.endsWith(".js"),
-    );
-    const jobProcReferrer = topLevelFiles.find((name) =>
-      readFileSync(path.join(voiceDist, name), "utf8").includes(
-        "job_proc_lazy_main",
-      ),
-    );
-    const inferenceProcReferrer = topLevelFiles.find((name) =>
-      readFileSync(path.join(voiceDist, name), "utf8").includes(
-        "inference_proc_lazy_main",
-      ),
-    );
-    expect(jobProcReferrer).toBeDefined();
-    expect(inferenceProcReferrer).toBeDefined();
-    const jobUrl = new URL(
-      "./job_proc_lazy_main.js",
-      pathToFileURL(path.join(voiceDist, jobProcReferrer!)),
-    );
-    const inferenceUrl = new URL(
-      "./inference_proc_lazy_main.js",
-      pathToFileURL(path.join(voiceDist, inferenceProcReferrer!)),
-    );
-    expect(existsSync(fileURLToPath(jobUrl))).toBe(true);
-    expect(existsSync(fileURLToPath(inferenceUrl))).toBe(true);
-
-    // Load all 7 bundled voice-runtime modules inside an isolated child process
-    // outside the repository, confirming native @livekit/rtc-ffi-bindings loads.
-    const probePath = path.join(fixture.workDir, "verify-voice-runtime.mjs");
-    writeFileSync(
-      probePath,
-      [
-        'import { createRequire } from "node:module";',
-        'import { pathToFileURL } from "node:url";',
-        'import path from "node:path";',
-        `const voiceDist = ${JSON.stringify(voiceDist)};`,
-        "const load = (rel) => import(pathToFileURL(path.join(voiceDist, rel)).href);",
-        'await load("main.js");',
-        'const agent = await load("agent.js");',
-        'const recorder = await load("recorder-agent.js");',
-        'const live = await load("live-agent.js");',
-        'await load("job_proc_lazy_main.js");',
-        'await load("inference_proc_lazy_main.js");',
-        'const runner = await load("inference/eot/runner.js");',
-        'const req = createRequire(path.join(voiceDist, "main.js"));',
-        'const ffiPath = req.resolve("@livekit/rtc-ffi-bindings");',
-        'const ffi = req("@livekit/rtc-ffi-bindings");',
-        "console.log(JSON.stringify({",
-        "  agentEntry: typeof agent.default?.entry,",
-        "  recorderEntry: typeof recorder.default?.entry,",
-        "  liveEntry: typeof live.default?.entry,",
-        "  runnerDefault: typeof runner.default,",
-        "  runnerMethod: runner.EOT_INFERENCE_METHOD,",
-        "  ffiPath,",
-        '  ffiHasFfiRequest: typeof ffi.FfiRequest === "function",',
-        "}));",
-        "process.exit(0);",
-      ].join("\n"),
-    );
-
-    const stdout = execFileSync(process.execPath, [probePath], {
-      cwd: fixture.servicesDir,
-      encoding: "utf8",
-      env: isolatedEnv({
-        TEAMHUB_BASE_URL: "http://127.0.0.1:8080",
-        LINGER_SECRET_SEED: "test-secret-seed-for-bundle-verification",
-        // Exercises fluent-ffmpeg's setFfmpegPath / __dirname path at import time.
-        LIVEKIT_FFMPEG_PATH: "/nonexistent/ffmpeg",
-      }),
-    }).trim();
-
-    const parsed = JSON.parse(stdout) as {
-      agentEntry: string;
-      recorderEntry: string;
-      liveEntry: string;
-      runnerDefault: string;
-      runnerMethod: string;
-      ffiPath: string;
-      ffiHasFfiRequest: boolean;
-    };
-    expect(parsed.agentEntry).toBe("function");
-    expect(parsed.recorderEntry).toBe("function");
-    expect(parsed.liveEntry).toBe("function");
-    expect(parsed.runnerDefault).toBe("function");
-    expect(parsed.runnerMethod).toBe("lk_eot_audio");
-    expect(parsed.ffiPath.startsWith(fixture.servicesDir)).toBe(true);
-    expect(parsed.ffiHasFfiRequest).toBe(true);
   }, 30_000);
 });

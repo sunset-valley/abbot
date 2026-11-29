@@ -87,26 +87,3 @@ func (a *App) mcpContextRoutes() []contractRoute {
 		route(http.MethodPost, "/internal/agents/:agentId/mcp-context/actions/resolve", nil, a.resolveMcpContext),
 	}
 }
-
-// voiceKeyRoutes mounts the Voice Runtime operations that answer with voice
-// media off too.
-func (a *App) voiceKeyRoutes() []contractRoute {
-	return []contractRoute{
-		route(http.MethodGet, "/internal/v1/voice/provider-keys", nil, a.getVoiceProviderKeys),
-	}
-}
-
-// voiceRuntimeRoutes mounts the teamhub-internal operations Voice Runtime calls.
-func (a *App) voiceRuntimeRoutes() []contractRoute {
-	return []contractRoute{
-		route(http.MethodPost, "/internal/v1/voice/live-replies", nil, a.reportVoiceLiveReply),
-		route(http.MethodPost, "/internal/v1/voice/live-tool-calls", nil, a.executeVoiceLiveToolCall),
-		route(http.MethodPut, "/internal/v1/voice/media-objects", teamhubinternal.PutVoiceMediaObjectParams{}, a.putVoiceMediaObject),
-		route(http.MethodPost, "/internal/v1/voice/observations", nil, a.reportVoiceObservationRoute),
-		route(http.MethodPost, "/internal/v1/voice/recordings", nil, a.reportVoiceRecording),
-		route(http.MethodGet, "/internal/v1/voice/sessions/:voiceSessionId/live-context", nil, a.getVoiceLiveContext),
-		route(http.MethodGet, "/internal/v1/voice/sessions/:voiceSessionId/live-task-events", nil, a.streamVoiceLiveTaskEvents),
-		route(http.MethodGet, "/internal/v1/voice/sessions/:voiceSessionId/live-tasks", nil, a.listVoiceLiveTasksRoute),
-		route(http.MethodPost, "/internal/v1/voice/sessions/:voiceSessionId/media-epochs", nil, a.claimVoiceMediaEpoch),
-	}
-}

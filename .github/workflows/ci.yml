@@ -9,8 +9,8 @@ name: CI
 # to main run every check. scripts/check-plan.mjs maps paths to checks, here
 # and in `make check`. Only jobs that use BASE check out full history. CI runs
 # the computer daemon's Go unit tests; the rest of check-computer (TS and
-# process tests) and the heavier suites (node-services, voice-runtime, integration,
-# containers and E2E) stay local: run `make check BASE=<target-ref>` and the
+# process tests) and the heavier suites (node-services, integration, containers
+# and E2E) stay local: run `make check BASE=<target-ref>` and the
 # targets in the Makefile before you open a pull request.
 on:
   pull_request:

@@ -9,8 +9,8 @@ set -euo pipefail
 # docs/desktop-release.md describes it.
 #
 #   desktop-release.sh version <tag>              print tag=, version= and prerelease= lines
-#   desktop-release.sh fetch-native <target>      put the pinned PostgreSQL and voice tools
-#                                                 archives in LINGER_NATIVE_POSTGRES_DIR
+#   desktop-release.sh fetch-native <target>      put the pinned PostgreSQL archives in
+#                                                 LINGER_NATIVE_POSTGRES_DIR
 #   desktop-release.sh compile <target>           node build.mjs for the target (Node, pnpm, Go)
 #   desktop-release.sh package <target>           package.py for the target (Python, Docker)
 #   desktop-release.sh build <target>             fetch-native, compile and package
@@ -133,7 +133,7 @@ native_dir() {
   echo "${LINGER_NATIVE_POSTGRES_DIR:-$HOME/.cache/linger-desktop}"
 }
 
-# build.mjs bundles every PostgreSQL and voice tools archive that
+# build.mjs bundles every PostgreSQL archive that
 # distribution/<target>.json pins by `file`; a download is checked against the
 # pinned size and sha256 before it is kept.
 cmd_fetch_native() {
@@ -149,7 +149,7 @@ cmd_fetch_native() {
   fi
   pins="$(node -e '
     const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    for (const s of [...d.nativeSources, ...(d.voiceTools ?? [])])
+    for (const s of d.nativeSources)
       if (s.file) console.log(require("path").basename(s.file), s.sha256, s.bytes);
   ' "$desktop/distribution/$target.json")"
   mkdir -p "$dir"
