@@ -45,7 +45,10 @@ func up(ctx context.Context, databaseURL string, migrationFiles fs.FS) error {
 	}
 	// Even when the call context is canceled, unlocking is still attempted; closing the dedicated connection is the fallback that releases the session lock.
 	defer lockConnection.ExecContext(context.Background(), "select pg_advisory_unlock(hashtext('teamhub_migrations'))")
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrationFiles)
+	// Abbot numbers its own migrations from 10000001 (see AGENTS.md). Upstream
+	// Linger migrations merged later have lower versions; allowing out-of-order
+	// application runs them instead of refusing them as missing.
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrationFiles, goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("prepare public migrations: %w", err)
 	}

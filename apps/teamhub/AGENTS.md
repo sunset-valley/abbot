@@ -294,6 +294,12 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   `corrected_migrations` in the checker pins the corrected bytes. Renumber only
   unpublished branch migrations and update their test fixtures and release
   references.
+- Abbot's own migrations number from `10000001` upward and are prefixed
+  `abbot_` (tables too), so they never collide with upstream Linger's
+  sequence. Keep them additive: new tables or columns only, never changes to
+  upstream tables' existing columns. The runner allows out-of-order
+  migrations, so upstream migrations merged later (lower versions) still
+  apply, and `check-migration-history.sh` checks each range separately.
   Pull request validation checks changed SQL against the current remote target
   tip, not the older diff base. A missing upstream migration requires syncing
   the target; Git conflict resolution alone does not prove version uniqueness.

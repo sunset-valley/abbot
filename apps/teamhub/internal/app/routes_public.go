@@ -58,6 +58,8 @@ func (a *App) publicRoutes() []contractRoute {
 		route(http.MethodGet, "/v0/documents/:documentId/link-share", nil, session, a.getDocumentLinkShare),
 		route(http.MethodPut, "/v0/documents/:documentId/link-share", nil, session, a.setDocumentLinkShare),
 		route(http.MethodPost, "/v0/documents/:documentId/open", nil, session, a.openDocument),
+		route(http.MethodGet, "/v0/documents/:documentId/read-position", nil, session, a.getDocumentReadPosition),
+		route(http.MethodPut, "/v0/documents/:documentId/read-position", nil, session, a.updateDocumentReadPosition),
 		route(http.MethodPost, "/v0/documents/:documentId/read-session-credentials", nil, session, a.createDocumentReadSessionCredential),
 		route(http.MethodPost, "/v0/documents/:documentId/restore", nil, session, a.restoreDocument),
 		route(http.MethodPost, "/v0/documents/:documentId/room-bindings/:roomId/remove", nil, session, a.removeDocumentFromRoom),

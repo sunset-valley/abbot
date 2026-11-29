@@ -319,4 +319,27 @@ git -C "$fixture_repository" commit -qam corrected-898
 git -C "$fixture_repository" checkout -q stale
 (cd "$fixture_repository" && bash "$checker" target stale) >/dev/null
 
+# Abbot range: Abbot migrations start at 10000000 and upstream Linger keeps
+# its own lower sequence. A later upstream migration below an Abbot one is
+# accepted; each range still has to grow on its own.
+new_repository abbot_ranges
+printf '%s\n' '-- +goose Up' 'SELECT 10000001;' >"$fixture_repository/apps/teamhub/migrations/10000001_abbot.sql"
+git -C "$fixture_repository" add .
+git -C "$fixture_repository" commit -qm abbot-10000001
+git -C "$fixture_repository" branch -f target HEAD
+printf '%s\n' '-- +goose Up' 'SELECT 2;' >"$fixture_repository/apps/teamhub/migrations/00002_upstream.sql"
+(cd "$fixture_repository" && bash "$checker" target) >/dev/null
+rm "$fixture_repository/apps/teamhub/migrations/00002_upstream.sql"
+printf 'SELECT 1;\n' >"$fixture_repository/apps/teamhub/migrations/00001_again.sql"
+expect_rejected 'duplicate migration version 1'
+rm "$fixture_repository/apps/teamhub/migrations/00001_again.sql"
+printf 'SELECT 0;\n' >"$fixture_repository/apps/teamhub/migrations/00000_stale.sql"
+expect_rejected 'new migration version must exceed target maximum 1:'
+rm "$fixture_repository/apps/teamhub/migrations/00000_stale.sql"
+printf 'SELECT 2;\n' >"$fixture_repository/apps/teamhub/migrations/10000000_abbot_stale.sql"
+expect_rejected 'new migration version must exceed target maximum 10000001:'
+rm "$fixture_repository/apps/teamhub/migrations/10000000_abbot_stale.sql"
+printf 'SELECT 3;\n' >"$fixture_repository/apps/teamhub/migrations/10000002_abbot_next.sql"
+(cd "$fixture_repository" && bash "$checker" target) >/dev/null
+
 printf 'PASS: migration history preserves target SQL and rejects stale or colliding versions\n'

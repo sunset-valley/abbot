@@ -6944,6 +6944,33 @@ type DocumentPreviewSession struct {
 	PreviewUrl string `json:"preview_url"`
 }
 
+// DocumentReadPosition Where the signed-in Human last stopped reading a Document. Each Human has their own position; it follows them across devices. Last write wins, so scrolling back moves it back.
+type DocumentReadPosition struct {
+	// Anchor Opaque client anchor, such as a BlockNote block id. Null when the client only knows overall progress. The anchor may no longer exist after the Document changes; clients then fall back to progress.
+	Anchor *string `json:"anchor"`
+
+	// AnchorOffset How far into the anchor the reader was, from 0 (its start) to 1 (its end).
+	AnchorOffset float64 `json:"anchor_offset"`
+	DocumentId   string  `json:"document_id"`
+
+	// Progress Fraction of the whole Document above the reading line.
+	Progress  float64   `json:"progress"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DocumentReadPositionState defines model for DocumentReadPositionState.
+type DocumentReadPositionState struct {
+	// ReadPosition Null when the Human has never saved a position for this Document.
+	ReadPosition *DocumentReadPosition `json:"read_position"`
+}
+
+// DocumentReadPositionUpdateRequest defines model for DocumentReadPositionUpdateRequest.
+type DocumentReadPositionUpdateRequest struct {
+	Anchor       *string  `json:"anchor,omitempty"`
+	AnchorOffset *float64 `json:"anchor_offset,omitempty"`
+	Progress     float64  `json:"progress"`
+}
+
 // DocumentRevisionInputAsset defines model for DocumentRevisionInputAsset.
 type DocumentRevisionInputAsset struct {
 	// AssetId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
@@ -11773,6 +11800,9 @@ type SetDocumentLinkShareJSONRequestBody = SetDocumentLinkShare
 
 // SendMailCanvasJSONRequestBody defines body for SendMailCanvas for application/json ContentType.
 type SendMailCanvasJSONRequestBody = SendMailCanvasRequest
+
+// UpdateDocumentReadPositionJSONRequestBody defines body for UpdateDocumentReadPosition for application/json ContentType.
+type UpdateDocumentReadPositionJSONRequestBody = DocumentReadPositionUpdateRequest
 
 // RemoveDocumentFromRoomJSONRequestBody defines body for RemoveDocumentFromRoom for application/json ContentType.
 type RemoveDocumentFromRoomJSONRequestBody = DocumentRoomBindingRemoveRequest
