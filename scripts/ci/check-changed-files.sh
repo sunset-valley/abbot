@@ -64,9 +64,10 @@ while IFS= read -r -d '' file; do
       if [[ "$app_lints" == false ]]; then eslint_files+=("$file"); fi
       ;;
   esac
-  # Translation catalogs: the Web client's and the desktop shell's.
+  # Translation catalogs (the Web client's and the desktop shell's) and
+  # Chinese translations of docs (*.zh-CN.md).
   case "$file" in
-    apps/abbot-web/src/i18n/locales/* | apps/desktop/src/i18n/locales/*) ;;
+    apps/abbot-web/src/i18n/locales/* | apps/desktop/src/i18n/locales/* | *.zh-CN.md) ;;
     *) english_only_files+=("$file") ;;
   esac
 done < <(list_changed)

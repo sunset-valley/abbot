@@ -11,6 +11,7 @@ import { LibraryHome, WikiHome } from "@/features/library/library-home";
 import { ChatHome } from "@/features/rooms/chat-home";
 import { AppShell } from "./app-shell";
 import { RouteError } from "./route-error";
+import { t } from "@/i18n";
 
 function FullPageSpinner() {
   return (
@@ -27,7 +28,7 @@ function RequireSession() {
   if (session.isError)
     return (
       <div className="grid h-full place-items-center text-muted">
-        无法连接服务器
+        {t("app.serverUnreachable")}
       </div>
     );
   if (!session.data)
@@ -41,7 +42,7 @@ function HomeRedirect() {
   if (!tenantId)
     return (
       <div className="grid h-full place-items-center text-muted">
-        此账号没有可用的团队
+        {t("app.noTenant")}
       </div>
     );
   return <Navigate to={`/t/${tenantId}/rooms`} replace />;

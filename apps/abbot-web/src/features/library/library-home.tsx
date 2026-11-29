@@ -1,12 +1,13 @@
 import { BookOpen, LibraryBig } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { t } from "@/i18n";
 
 export function LibraryHome() {
   return (
     <EmptyState
       icon={<LibraryBig />}
-      title="文档库"
-      description="文档库正在开发中（阶段 4）。"
+      title={t("nav.library")}
+      description={t("placeholder.library")}
     />
   );
 }
@@ -16,7 +17,7 @@ export function WikiHome() {
     <EmptyState
       icon={<BookOpen />}
       title="Wiki"
-      description="Wiki 正在开发中（阶段 4）。"
+      description={t("placeholder.wiki")}
     />
   );
 }

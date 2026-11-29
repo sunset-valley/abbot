@@ -1,0 +1,30 @@
+/** Source catalog. Every other locale must provide the same keys. */
+export const en = {
+  "brand.tagline": "Work alongside your agents.",
+  "auth.welcome": "Welcome back",
+  "auth.subtitle": "Sign in to keep working with your agents.",
+  "auth.email": "Email",
+  "auth.password": "Password",
+  "auth.signIn": "Sign in",
+  "auth.signOut": "Sign out",
+  "auth.error.invalid": "Incorrect email or password",
+  "auth.error.tooMany": "Too many attempts. Try again later.",
+  "auth.error.network": "Cannot reach the server. Try again later.",
+  "app.serverUnreachable": "Cannot reach the server",
+  "app.noTenant": "This account has no team",
+  "nav.rooms": "Chats",
+  "nav.library": "Library",
+  "nav.wiki": "Wiki",
+  "theme.label": "Theme: {name}",
+  "theme.system": "System",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "placeholder.rooms": "Rooms and chat are in progress.",
+  "placeholder.library": "The document library is in progress.",
+  "placeholder.wiki": "The Wiki is in progress.",
+  "error.title": "Something went wrong",
+  "error.hint": "Reloading the page usually fixes it.",
+  "error.reload": "Reload",
+} as const;
+
+export type MessageKey = keyof typeof en;

@@ -13,6 +13,7 @@ import { cn } from "@/components/ui/cn";
 import { Logo } from "@/components/ui/logo";
 import { useLogout, useSession } from "@/features/auth/session";
 import { useTheme } from "./theme";
+import { t } from "@/i18n";
 
 function NavItem({
   to,
@@ -42,7 +43,11 @@ function NavItem({
 }
 
 const themeIcon = { system: <Monitor />, light: <Sun />, dark: <Moon /> };
-const themeLabel = { system: "跟随系统", light: "浅色", dark: "深色" };
+const themeLabel = {
+  system: "theme.system",
+  light: "theme.light",
+  dark: "theme.dark",
+} as const;
 
 export function AppShell() {
   const { tenantId } = useParams();
@@ -51,6 +56,7 @@ export function AppShell() {
   const theme = useTheme();
   const base = `/t/${tenantId}`;
   const email = session.data?.identity.account.email;
+  const themeTitle = t("theme.label", { name: t(themeLabel[theme.pref]) });
 
   return (
     <div className="flex h-full">
@@ -60,13 +66,13 @@ export function AppShell() {
         </div>
         <nav className="flex flex-col gap-0.5 px-2">
           <NavItem to={`${base}/rooms`} icon={<MessagesSquare />}>
-            对话
+            {t("nav.rooms")}
           </NavItem>
           <NavItem to={`${base}/library`} icon={<LibraryBig />}>
-            文档库
+            {t("nav.library")}
           </NavItem>
           <NavItem to={`${base}/wiki`} icon={<BookOpen />}>
-            Wiki
+            {t("nav.wiki")}
           </NavItem>
         </nav>
         <div className="mt-auto border-t border-line p-2">
@@ -80,8 +86,8 @@ export function AppShell() {
             <button
               type="button"
               onClick={theme.cycle}
-              title={`主题：${themeLabel[theme.pref]}`}
-              aria-label={`主题：${themeLabel[theme.pref]}`}
+              title={themeTitle}
+              aria-label={themeTitle}
               className="grid size-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink [&_svg]:size-4"
             >
               {themeIcon[theme.pref]}
@@ -92,7 +98,7 @@ export function AppShell() {
               className="flex h-8 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-muted hover:bg-hover hover:text-ink [&_svg]:size-4"
             >
               <LogOut />
-              退出登录
+              {t("auth.signOut")}
             </button>
           </div>
         </div>

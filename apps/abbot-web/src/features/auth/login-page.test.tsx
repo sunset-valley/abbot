@@ -49,13 +49,15 @@ describe("LoginPage", () => {
       ),
     );
     renderLogin();
-    fireEvent.change(await screen.findByLabelText("邮箱"), {
+    fireEvent.change(await screen.findByLabelText("Email"), {
       target: { value: "a@b.c" },
     });
-    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "x" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "邮箱或密码不正确",
+      "Incorrect email or password",
     );
   });
 
@@ -89,11 +91,13 @@ describe("LoginPage", () => {
       ),
     );
     renderLogin();
-    fireEvent.change(await screen.findByLabelText("邮箱"), {
+    fireEvent.change(await screen.findByLabelText("Email"), {
       target: { value: "a@b.c" },
     });
-    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "x" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(screen.getByText("home")).toBeInTheDocument());
   });
 });
