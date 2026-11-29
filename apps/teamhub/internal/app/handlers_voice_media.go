@@ -62,8 +62,7 @@ func (a *App) createVoiceSession(c *gin.Context) {
 			return
 		}
 	} else {
-		// Dictation and recording use either local speech or cloud Soniox
-		// according to the caller's voice settings and owned online Computers.
+		// Dictation and recording transcribe with cloud Soniox.
 		sonioxKey, err := a.voiceKeys.Effective(c.Request.Context(), voicekey.Soniox)
 		if a.writeVoiceMediaError(c, "resolve Soniox key", err) {
 			return
@@ -98,11 +97,11 @@ func (a *App) resolveRoomSpeechState(ctx context.Context, accountID, roomID stri
 	if a.resolveRoomSpeech != nil {
 		return a.resolveRoomSpeech(ctx, accountID, roomID, sonioxConfigured)
 	}
-	tenantID, actorID, err := a.voice.RoomAccountContext(ctx, accountID, roomID)
+	tenantID, _, err := a.voice.RoomAccountContext(ctx, accountID, roomID)
 	if err != nil {
 		return voice.SpeechResolution{}, err
 	}
-	return a.voice.ResolveSpeechState(ctx, accountID, tenantID, actorID, sonioxConfigured, a.voiceLocalSpeech, a.voiceLocalASRURL, time.Now())
+	return a.voice.ResolveSpeechState(ctx, accountID, tenantID, sonioxConfigured)
 }
 
 func (a *App) commitVoiceDictationTurn(c *gin.Context) {

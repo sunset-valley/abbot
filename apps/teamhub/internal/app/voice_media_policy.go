@@ -2,7 +2,6 @@ package app
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/store"
@@ -10,9 +9,8 @@ import (
 	httpapi "github.com/simplexai-labs/linger/contracts-go/teamhubpublic"
 )
 
-// getVoiceMediaPolicy reports what voice can do now: each provider's key and
-// owned online local speech readiness are read at request time, so a key save
-// or speech model download already counts.
+// getVoiceMediaPolicy reports what voice can do now: each provider's key is
+// read at request time, so a key save already counts.
 func (a *App) getVoiceMediaPolicy(c *gin.Context) {
 	accountID := currentPrincipal(c).Session.AccountID
 	tenantID := c.Param("tenantId")
@@ -33,26 +31,17 @@ func (a *App) getVoiceMediaPolicy(c *gin.Context) {
 	}
 	available := a.voiceMedia != nil && a.voiceKeys.Enabled()
 	sonioxConfigured := soniox.Source != voicekey.SourceNone
-	speech, err := a.voice.ResolveSpeechState(
-		c.Request.Context(), accountID, tenantID, policy.ActorID,
-		sonioxConfigured, a.voiceLocalSpeech, a.voiceLocalASRURL, time.Now(),
-	)
-	if a.writeVoiceMediaError(c, "resolve local speech state", err) {
+	speech, err := a.voice.ResolveSpeechState(c.Request.Context(), accountID, tenantID, sonioxConfigured)
+	if a.writeVoiceMediaError(c, "resolve speech state", err) {
 		return
 	}
 	activeProvider := httpapi.VoiceMediaActiveSpeechProviderNone
 	if available {
-		switch speech.ActiveSpeechProvider {
-		case "local":
-			activeProvider = httpapi.VoiceMediaActiveSpeechProviderLocal
-		case "cloud":
+		if speech.ActiveSpeechProvider == "cloud" {
 			activeProvider = httpapi.VoiceMediaActiveSpeechProviderCloud
 		}
 	}
 	transcription := available && activeProvider != httpapi.VoiceMediaActiveSpeechProviderNone
-	localSpeechEnabled := a.voiceLocalSpeech
-	localSpeechAvailable := available && speech.LocalSpeechAvailable
-	localSpeechReady := available && speech.LocalSpeechReady
 	live := available && xai.Source != voicekey.SourceNone
 	sonioxStatus, xaiStatus := voiceProviderKeyModel(soniox), voiceProviderKeyModel(xai)
 	response := httpapi.VoiceMediaPolicy{
@@ -60,9 +49,6 @@ func (a *App) getVoiceMediaPolicy(c *gin.Context) {
 		LiveEnabled:          &live,
 		VoiceMediaSupported:  transcription,
 		ActiveSpeechProvider: &activeProvider,
-		LocalSpeechEnabled:   &localSpeechEnabled,
-		LocalSpeechAvailable: &localSpeechAvailable,
-		LocalSpeechReady:     &localSpeechReady,
 		VoiceAvailable:       &available,
 		SonioxKey:            &sonioxStatus,
 		XaiKey:               &xaiStatus,

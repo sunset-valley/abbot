@@ -14,6 +14,7 @@ import {
   waitForASRFlush,
   voiceSessionCreatedAtFromMetadata,
   voiceSessionFromRoom,
+  voiceSpeechFromMetadata,
   voiceTrackFailureCode,
 } from "./livekit-worker.js";
 import { VoiceFailure } from "./voice-failure.js";
@@ -449,6 +450,34 @@ describe("VoiceTrackWorker identities", () => {
     ).toBe(Date.parse("2026-09-03T12:00:00Z"));
     expect(() => voiceSessionCreatedAtFromMetadata("{}")).toThrow(
       "Voice Runtime dispatch metadata",
+    );
+  });
+
+  it("reads only the speech language, whatever provider a dispatch names", () => {
+    const speech = (value: unknown) =>
+      voiceSpeechFromMetadata(
+        JSON.stringify({ voice_purpose: "hardware_control", speech: value }),
+      );
+    expect(voiceSpeechFromMetadata(JSON.stringify({}))).toBeUndefined();
+    expect(
+      speech({
+        provider: "local",
+        computer_id: "comp-1",
+        model_id: "sensevoice-small",
+        language: " ja ",
+        use_gpu: true,
+        keep_loaded_seconds: 900,
+        tenant_id: "tenant-1",
+        owner_actor_id: "actor-1",
+      }),
+    ).toEqual({ language: "ja" });
+    expect(speech({ provider: "unknown", language: "auto" })).toEqual({
+      language: "auto",
+    });
+    expect(speech({ language: "en" })).toEqual({ language: "en" });
+    expect(speech({ provider: "cloud" })).toEqual({});
+    expect(() => speech("cloud")).toThrow(
+      "Voice Runtime dispatch speech metadata is invalid",
     );
   });
 

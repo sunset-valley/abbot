@@ -7,12 +7,6 @@ import type {
   LocalModelActionCommand,
 } from "./runner-local-models.js";
 import type {
-  LocalAsrTranscribeCommand,
-  LocalAsrTranscribeResult,
-  LocalSpeechActionAck,
-  LocalSpeechActionCommand,
-} from "./runner-local-speech.js";
-import type {
   BrowserConnectionStatus,
   ByokConfigInput,
   ByokModelList,
@@ -105,10 +99,6 @@ export const FIRST_ANTIGRAVITY_HISTORY_COMPUTER_VERSION = "0.67.0";
 // The first release that decodes Antigravity as a `model_invoke` Runtime.
 export const FIRST_ANTIGRAVITY_MODEL_INVOKE_COMPUTER_VERSION = "0.67.0";
 
-// The first release that understands the `local_voice_asr` welcome feature and
-// handles `runner.local_speech`, `execute:local_speech_action`, and
-// `execute:local_asr_transcribe`.
-export const FIRST_LOCAL_VOICE_ASR_COMPUTER_VERSION = "0.68.0";
 // The first release that decodes `wake_local_model` on `execute`
 // `model_invoke`. An older Computer rejects the unknown field and closes the
 // connection, so the field is omitted for it.
@@ -231,14 +221,6 @@ export interface LocalComputerManagement {
   actOnLocalModels?(
     command: LocalModelActionCommand,
   ): Promise<LocalModelActionAck>;
-
-  actOnLocalSpeech?(
-    command: LocalSpeechActionCommand,
-  ): Promise<LocalSpeechActionAck>;
-
-  transcribeLocalAsr?(
-    command: LocalAsrTranscribeCommand,
-  ): Promise<LocalAsrTranscribeResult>;
 
   modelSource?(command: LocalModelSourceCommand): Promise<{
     readonly status?: ModelSourceStatus;

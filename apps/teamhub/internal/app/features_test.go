@@ -175,7 +175,7 @@ func TestVoiceRuntimeCallbacksNeedVoiceMedia(t *testing.T) {
 	}
 }
 
-// Live runs on xAI alone; dictation and Recording transcribe with local speech or Soniox.
+// Live runs on xAI alone; dictation and Recording transcribe with Soniox.
 func TestVoiceSessionPurposeNeedsItsProvider(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {

@@ -26,12 +26,10 @@ import { logAgentEvent } from "../../observability/agent-log.js";
 import {
   createLocalComputerRouteHandlers,
   LocalComputerHttpError,
-  registerLocalAsrTranscribeRoute,
   registerLocalComputerCompatibilityRoutes,
   registerLocalComputerModelRoutes,
   registerLocalComputerModelSourceRoutes,
   registerLocalComputerPermissionRoutes,
-  registerLocalComputerSpeechRoutes,
 } from "./local-computer-http.js";
 import {
   readBodyWithLimit,
@@ -223,7 +221,7 @@ export const createAgentManagerHttpServer = <TRuntimeSettings>(
       httpHost = ownedHost;
     }
     unmountRoutes = httpHost.mount({
-      prefixes: ["/v1/", "/internal/v1/voice/local-asr/transcribe"],
+      prefixes: ["/v1/"],
       fetch: (request) => app.fetch(request),
       readiness,
     });
@@ -383,7 +381,6 @@ const createAgentManagerHttpApp = <TRuntimeSettings>(
     }
   };
   app.use("/v1/*", admissionGuard);
-  app.use("/internal/v1/voice/local-asr/transcribe", admissionGuard);
   const agentLifecycle = new AgentLifecycleCoordinator();
   if (contextViewContent) {
     app.all("/v1/context-content/:token/:kind/:id", (context) =>
@@ -420,7 +417,6 @@ const createAgentManagerHttpApp = <TRuntimeSettings>(
     await next();
   };
   app.use("/v1/*", bearerGuard);
-  app.use("/internal/v1/voice/local-asr/transcribe", bearerGuard);
 
   const localComputerHandlers = createLocalComputerRouteHandlers({
     localComputerManagement,
@@ -664,8 +660,6 @@ const createAgentManagerHttpApp = <TRuntimeSettings>(
   registerLocalComputerCompatibilityRoutes(app, handlers);
   registerLocalComputerPermissionRoutes(app, handlers);
   registerLocalComputerModelRoutes(app, handlers);
-  registerLocalComputerSpeechRoutes(app, handlers);
-  registerLocalAsrTranscribeRoute(app, handlers);
   registerLocalComputerModelSourceRoutes(app, handlers);
 
   app.notFound((context) =>

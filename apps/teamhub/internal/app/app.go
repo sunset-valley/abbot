@@ -120,11 +120,7 @@ type App struct {
 	localComputers           roomagent.LocalComputerManagement
 	voiceMedia               voicemedia.Plane
 	// voiceKeys resolves the Soniox and xAI keys at each use.
-	voiceKeys        *voicekey.Service
-	voiceLocalASRURL string
-	// voiceLocalSpeech is LINGER_LOCAL_SPEECH: off, transcription is cloud
-	// Soniox alone and the local speech routes answer unavailable.
-	voiceLocalSpeech bool
+	voiceKeys *voicekey.Service
 	// webSearch runs the Agents' web searches with the saved keys.
 	webSearch *websearch.Service
 	// urlPreview reads sites' framing rules for the Web link preview panel.
@@ -147,7 +143,6 @@ type App struct {
 	voiceCaptureAnswerer           voicecaptureqa.Answerer
 	voiceQuickNotes                voicequicknotes.Writer
 	agentRuntimeState              *agentruntimestate.Service
-	recordLocalSpeech              func(context.Context, agentruntimestate.RecordLocalSpeechInput) (bool, error)
 	resolveRoomSpeech              func(context.Context, string, string, bool) (voice.SpeechResolution, error)
 	presentationSequences          *agentsendmessage.PresentationSequenceService
 	typedCards                     *typedcard.Service
