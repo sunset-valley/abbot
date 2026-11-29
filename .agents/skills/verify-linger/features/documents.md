@@ -120,7 +120,7 @@ Reuse `apps/web/e2e/room-document-assets.spec.ts` and `apps/teamhub/tests/integr
 ## Canvas and Human edits
 
 **Setup:** Use an authorized Room Document and the current supported canvas target.
-In Linger the canvas target is a Gmail canvas (`skills/builtin/canvas/1.0.4/targets/gmail.md`). Read the [Documents AGENTS.md](../../../../apps/web/src/features/rooms/documents/AGENTS.md) before selecting the destination.
+In Linger the canvas target is a Gmail canvas (`skills/builtin/canvas/1.0.4/targets/gmail.md`). Read the `apps/web/src/features/rooms/documents/AGENTS.md` (removed with the Linger web UI) before selecting the destination.
 
 **Journey:** Ask the Agent to create a Gmail canvas, then edit fields/body as the Human (either inline on `MessageMailCanvas` or in the Mail side panel).
 Verify the Mail side panel header shows `Mail` with `Drafting`/`Saved`/`Sent` status (without Document title, author row, `Document mode`, or `Table of contents`) and supports attachments up to 15 MiB via the dashed `+` tile below the body.
@@ -138,15 +138,15 @@ Report local canvas editing and external delivery separately.
 
 ## Sources
 
-- [Documents editor rules](../../../../apps/web/src/features/rooms/documents/AGENTS.md)
-- [Library rules](../../../../apps/web/src/features/library/AGENTS.md)
+- `apps/web/src/features/rooms/documents/AGENTS.md` (removed with the Linger web UI)
+- `apps/web/src/features/library/AGENTS.md` (removed with the Linger web UI)
 - [Agent CLI](../../../../apps/teamhub-cli/AGENTS.md)
-- [Executable Document baseline](../document.spec.ts)
-- [Collaboration and recovery E2E](../../../../apps/web/e2e/room-document-collaboration.spec.ts)
-- [Comments E2E](../../../../apps/web/e2e/room-document-comments.spec.ts)
-- [Attachments and previews](../../../../apps/web/e2e/room-document-assets.spec.ts)
-- [Frontmatter E2E](../../../../apps/web/e2e/room-document-frontmatter.spec.ts)
-- [Office preview entry E2E](../../../../apps/web/e2e/room-document-office-preview-entry.spec.ts)
+- Executable Document baseline (removed)
+- `apps/web/e2e/room-document-collaboration.spec.ts` (removed with the Linger web UI)
+- `apps/web/e2e/room-document-comments.spec.ts` (removed with the Linger web UI)
+- `apps/web/e2e/room-document-assets.spec.ts` (removed with the Linger web UI)
+- `apps/web/e2e/room-document-frontmatter.spec.ts` (removed with the Linger web UI)
+- `apps/web/e2e/room-document-office-preview-entry.spec.ts` (removed with the Linger web UI)
 
 ## History, comments and concurrent changes
 

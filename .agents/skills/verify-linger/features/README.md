@@ -115,7 +115,7 @@ If an entry moved, update its hint after checking the owning capability document
 If expected behavior changed, resolve that difference before redefining the assertion.
 Do not restore retired registration, invitations, Human DM, or non-Local Runtime flows from old recipes.
 
-The [E2E registry](../../../../e2e/playwright.e2e-specs.ts) owns spec membership.
+The E2E registry (removed) owns spec membership.
 Use Playwright `--list` when selecting tests; record actual skips after execution.
 Every registered spec runs on real TeamHub, Document Runtime and PostgreSQL.
 The repository entry is `make check-e2e` (`pnpm test:e2e`): the config test, then `e2e/playwright.room-document.config.ts`.

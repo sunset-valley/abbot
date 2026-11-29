@@ -187,6 +187,6 @@ Read [Model Scheduling](../../../../docs/model-scheduling.md) and [Local Inferen
 - [BYOK shared helpers](../../../../packages/service-kit/src/byok-endpoint.ts)
 - [Local Installation model & BYOK modules](../../../../packages/local-installation/src/)
 - [Go Daemon localmodels package](../../../../apps/computer/local-daemon/internal/localmodels/)
-- [Web Settings › Models UI](../../../../apps/web/src/features/local-models/)
+- `apps/web/src/features/local-models/` (removed with the Linger web UI)
 - [Desktop distribution pins](../../../../apps/desktop/distribution/)
 - [Standalone stack install scripts](../../../../scripts/installs/)
