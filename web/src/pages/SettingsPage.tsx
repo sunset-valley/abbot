@@ -1,5 +1,11 @@
-import { useState } from "react";
-import { api, errorMessage, type Agent, type Computer } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import {
+  api,
+  errorMessage,
+  type Agent,
+  type Computer,
+  type SlackStatus,
+} from "../api";
 import { useData } from "../data";
 
 export function SettingsPage() {
@@ -20,7 +26,74 @@ export function SettingsPage() {
           agents={agents.filter((a) => a.computer_id === c.id)}
         />
       ))}
+      <SlackSection />
     </div>
+  );
+}
+
+function SlackSection() {
+  const [status, setStatus] = useState<SlackStatus | null>(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setStatus(await api.slack());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function unlink(channel: string) {
+    try {
+      await api.slackUnlink(channel);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <section className="card">
+      <h3>Slack</h3>
+      {status && !status.enabled && (
+        <p className="muted small">
+          Not set up. Create a Slack app from slack/manifest.yaml in the
+          repository, then set BOT_SLACK_APP_TOKEN, BOT_SLACK_BOT_TOKEN and
+          BOT_SLACK_OWNER_ID on the server.
+        </p>
+      )}
+      {status?.enabled && (
+        <p className="small">
+          <span
+            className={`presence ${status.connected ? "online" : "offline"}`}
+          />{" "}
+          {status.connected ? "Connected" : "Connecting…"}. In a channel or DM
+          with the app, run <code>/bot link &lt;room&gt;</code>.
+        </p>
+      )}
+      {status && status.links.length > 0 && (
+        <ul className="agent-list">
+          {status.links.map((l) => (
+            <li key={l.channel_id}>
+              <span>
+                <code>{l.channel_id}</code> → {l.room_name || l.room_id}
+              </span>
+              <button
+                className="link small danger"
+                onClick={() => void unlink(l.channel_id)}
+              >
+                Unlink
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </section>
   );
 }
 

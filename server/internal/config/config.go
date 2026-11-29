@@ -19,7 +19,15 @@ type Config struct {
 	WebDir string
 	// OwnerPassword is the single owner's login password. Required.
 	OwnerPassword string
+	// Slack bridge settings; all three or none. SlackOwnerID is the owner's
+	// Slack member ID, the only user the bridge listens to.
+	SlackAppToken string
+	SlackBotToken string
+	SlackOwnerID  string
 }
+
+// SlackEnabled reports whether the Slack bridge is configured.
+func (c Config) SlackEnabled() bool { return c.SlackAppToken != "" }
 
 // DatabasePath is the SQLite file inside DataDir.
 func (c Config) DatabasePath() string {
@@ -50,6 +58,19 @@ func load(getenv func(string) string) (Config, error) {
 		WebDir:  getenv("BOT_WEB_DIR"),
 
 		OwnerPassword: getenv("BOT_OWNER_PASSWORD"),
+
+		SlackAppToken: getenv("BOT_SLACK_APP_TOKEN"),
+		SlackBotToken: getenv("BOT_SLACK_BOT_TOKEN"),
+		SlackOwnerID:  getenv("BOT_SLACK_OWNER_ID"),
+	}
+	slack := 0
+	for _, v := range []string{cfg.SlackAppToken, cfg.SlackBotToken, cfg.SlackOwnerID} {
+		if v != "" {
+			slack++
+		}
+	}
+	if slack != 0 && slack != 3 {
+		return Config{}, fmt.Errorf("set all of BOT_SLACK_APP_TOKEN, BOT_SLACK_BOT_TOKEN and BOT_SLACK_OWNER_ID, or none")
 	}
 	if cfg.OwnerPassword == "" {
 		return Config{}, fmt.Errorf("BOT_OWNER_PASSWORD is required")

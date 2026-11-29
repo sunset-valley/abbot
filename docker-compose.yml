@@ -9,6 +9,10 @@ services:
     restart: unless-stopped
     environment:
       BOT_OWNER_PASSWORD: ${BOT_OWNER_PASSWORD:?set BOT_OWNER_PASSWORD}
+      # Optional Slack bridge (see slack/manifest.yaml): all three or none.
+      BOT_SLACK_APP_TOKEN: ${BOT_SLACK_APP_TOKEN:-}
+      BOT_SLACK_BOT_TOKEN: ${BOT_SLACK_BOT_TOKEN:-}
+      BOT_SLACK_OWNER_ID: ${BOT_SLACK_OWNER_ID:-}
     expose:
       - "8091"
     volumes:

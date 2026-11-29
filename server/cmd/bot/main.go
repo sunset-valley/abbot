@@ -20,6 +20,7 @@ import (
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
 	"github.com/sunset-valley/abbot/server/internal/files"
 	"github.com/sunset-valley/abbot/server/internal/hub"
+	"github.com/sunset-valley/abbot/server/internal/slack"
 	"github.com/sunset-valley/abbot/server/internal/store"
 	"github.com/sunset-valley/abbot/server/internal/version"
 )
@@ -135,12 +136,27 @@ func run(logger *slog.Logger) error {
 
 	events := hub.New()
 	dispatcher := dispatch.New(db, events, logger)
+	roomFiles := files.New(cfg.DataDir)
+	opts := api.Options{
+		Store: db, Hub: events, Dispatcher: dispatcher, Files: roomFiles,
+		OwnerPassword: cfg.OwnerPassword, WebDir: cfg.WebDir, Logger: logger,
+	}
+	if cfg.SlackEnabled() {
+		bridge := &slack.Bridge{
+			Client:     &slack.Client{BaseURL: slack.DefaultBaseURL, AppToken: cfg.SlackAppToken, BotToken: cfg.SlackBotToken},
+			Store:      db,
+			Hub:        events,
+			Dispatcher: dispatcher,
+			Files:      roomFiles,
+			OwnerID:    cfg.SlackOwnerID,
+			Logger:     logger,
+		}
+		go bridge.Run(ctx)
+		opts.Slack = bridge
+	}
 	srv := &http.Server{
-		Addr: cfg.Addr,
-		Handler: api.New(api.Options{
-			Store: db, Hub: events, Dispatcher: dispatcher, Files: files.New(cfg.DataDir),
-			OwnerPassword: cfg.OwnerPassword, WebDir: cfg.WebDir, Logger: logger,
-		}),
+		Addr:              cfg.Addr,
+		Handler:           api.New(opts),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

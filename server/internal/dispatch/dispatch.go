@@ -156,8 +156,16 @@ func Mentions(body string, agents []store.Agent) []store.Agent {
 // PostOwnerMessage stores an owner message and starts turns for the agents it
 // mentions. A message without mentions wakes no agent.
 func (d *Dispatcher) PostOwnerMessage(ctx context.Context, roomID, body string) (store.Message, error) {
+	return d.PostOwner(ctx, store.Message{RoomID: roomID, Body: body})
+}
+
+// PostOwner saves an owner message with its source and files (from Slack)
+// and wakes the agents it mentions.
+func (d *Dispatcher) PostOwner(ctx context.Context, in store.Message) (store.Message, error) {
+	roomID, body := in.RoomID, in.Body
 	m, err := d.store.InsertMessage(ctx, store.Message{
 		RoomID: roomID, AuthorKind: "owner", AuthorName: "owner", Body: body, Status: store.StatusComplete,
+		Source: in.Source, Files: in.Files,
 	})
 	if err != nil {
 		return store.Message{}, err

@@ -114,6 +114,12 @@ async function request<T>(
   return data as T;
 }
 
+export interface SlackStatus {
+  enabled: boolean;
+  connected: boolean;
+  links: { channel_id: string; room_id: string; room_name: string }[];
+}
+
 export interface AgentInput {
   computer_id?: string;
   name?: string;
@@ -157,6 +163,9 @@ export const api = {
     request<void>("PATCH", `/api/computers/${id}`, { name }),
   deleteComputer: (id: string) =>
     request<void>("DELETE", `/api/computers/${id}`),
+  slack: () => request<SlackStatus>("GET", "/api/slack"),
+  slackUnlink: (channel: string) =>
+    request<void>("DELETE", `/api/slack/links/${channel}`),
   openBrowser: (id: string) =>
     request<void>("POST", `/api/computers/${id}/browser`),
   /** A JPEG of the agent's browser window, as an object URL. */

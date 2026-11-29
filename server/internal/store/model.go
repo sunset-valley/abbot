@@ -387,16 +387,17 @@ type Message struct {
 	Error      string    `json:"error,omitempty"`
 	TurnID     string    `json:"turn_id,omitempty"`
 	Files      []string  `json:"files"`
+	Source     string    `json:"source"` // web or slack, for owner messages
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, created_at, updated_at`
+const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, source, created_at, updated_at`
 
 func scanMessage(scan func(...any) error) (Message, error) {
 	var m Message
 	var files, created, updated string
-	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &created, &updated); err != nil {
+	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &m.Source, &created, &updated); err != nil {
 		return Message{}, notFound(err)
 	}
 	m.CreatedAt, m.UpdatedAt = parseTime(created), parseTime(updated)
@@ -440,11 +441,15 @@ func (s *Store) InsertMessage(ctx context.Context, m Message) (Message, error) {
 	if m.Files == nil {
 		m.Files = []string{}
 	}
+	if m.Source == "" {
+		m.Source = "web"
+	}
+	files, _ := json.Marshal(m.Files)
 	m.CreatedAt = time.Now().UTC()
 	m.UpdatedAt = m.CreatedAt
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO messages (id, room_id, author_kind, agent_id, author_name, body, status, error, turn_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.RoomID, m.AuthorKind, nullable(m.AgentID), m.AuthorName, m.Body, m.Status, m.Error, nullable(m.TurnID), formatTime(m.CreatedAt), formatTime(m.UpdatedAt))
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO messages (id, room_id, author_kind, agent_id, author_name, body, status, error, turn_id, files, source, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.RoomID, m.AuthorKind, nullable(m.AgentID), m.AuthorName, m.Body, m.Status, m.Error, nullable(m.TurnID), string(files), m.Source, formatTime(m.CreatedAt), formatTime(m.UpdatedAt))
 	if err != nil {
 		return Message{}, err
 	}

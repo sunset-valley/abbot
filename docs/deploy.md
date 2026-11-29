@@ -22,6 +22,19 @@ room files and the wiki. Redeploys keep it.
 The server marks replies that were running during a restart as failed;
 `botd` reconnects by itself within 30 seconds.
 
+## Slack (optional)
+
+1. At <https://api.slack.com/apps>, create an app "From a manifest" with
+   [slack/manifest.yaml](../slack/manifest.yaml) and install it to the
+   workspace.
+2. Under Basic Information, create an app-level token with
+   `connections:write`.
+3. Set on the server: `BOT_SLACK_APP_TOKEN` (that `xapp-` token),
+   `BOT_SLACK_BOT_TOKEN` (the `xoxb-` OAuth token) and `BOT_SLACK_OWNER_ID`
+   (your member ID, from your Slack profile's "Copy member ID"). Redeploy.
+4. Settings in the web app shows "Connected". Invite the app to a channel
+   (`/invite @Bot`) and run `/bot link <room>` there, or in a DM with the app.
+
 ## botd on the Mac mini
 
 1. Build it: `make build` (or copy `bin/botd` from another Mac with the same

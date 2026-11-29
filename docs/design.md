@@ -220,21 +220,28 @@ excluded from memory.
 
 ## Slack
 
-- One Slack app in the owner's workspace, connected with **Socket Mode**: the
-  server dials out to Slack over WebSocket, so no public webhook URL is
-  needed. Tokens: app-level token (`xapp-`) and bot token (`xoxb-`).
-- Only the owner's Slack user ID is accepted; messages from anyone else are
-  ignored.
-- A Slack channel links to one room with `/bot link <room>`; a DM with the app
-  links to a default room.
+- One Slack app in the owner's workspace ([slack/manifest.yaml](../slack/manifest.yaml)),
+  connected with **Socket Mode**: the server dials out to Slack over
+  WebSocket, so no public webhook URL is needed. Tokens: app-level token
+  (`xapp-`) and bot token (`xoxb-`), plus the owner's member ID.
+- Only the owner's Slack user ID is accepted; messages and commands from
+  anyone else are ignored or refused.
+- `/bot link <room>` links a channel or a DM with the app to a room (a room
+  can have several channels); `/bot unlink` and `/bot rooms` manage links.
+  An unlinked DM answers once with how to link it. Settings lists links.
 - Each agent posts as itself: the bot uses `chat:write.customize` to set the
-  agent's name and avatar on every message.
+  agent's name (with its emoji avatar) on every message. Owner messages
+  written in the web app are mirrored as "owner (web)"; messages that came
+  from Slack carry `source = slack` and are not echoed back.
 - Streaming: an agent's reply is posted once and then updated in place with
-  `chat.update`, throttled to stay under Slack's rate limits.
+  `chat.update`, at most every 1.5 seconds per message, and once more with
+  the final text. Markdown is converted to Slack mrkdwn; links to room files
+  show as paths.
 - `@agent` in the message text works the same as on the web (plain-text agent
   names, since agents are not Slack users).
-- Files shared in a linked channel land in the room folder; agent screenshots
-  and files are uploaded back with `files.uploadV2`.
+- Files shared in a linked channel are saved under `slack/` in the room files
+  and listed in the message; files an agent's turn produced are uploaded to
+  the channel after its reply (the `files.uploadV2` flow).
 
 ## Web app
 

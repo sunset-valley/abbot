@@ -29,3 +29,15 @@ func TestLoadRequiresOwnerPassword(t *testing.T) {
 		t.Fatal("expected an error without BOT_OWNER_PASSWORD")
 	}
 }
+
+func TestLoadSlackNeedsAllSettings(t *testing.T) {
+	env := map[string]string{"BOT_OWNER_PASSWORD": "pw", "BOT_SLACK_APP_TOKEN": "xapp-1"}
+	if _, err := load(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("expected an error with only part of the Slack settings")
+	}
+	env["BOT_SLACK_BOT_TOKEN"], env["BOT_SLACK_OWNER_ID"] = "xoxb-1", "U1"
+	cfg, err := load(func(k string) string { return env[k] })
+	if err != nil || !cfg.SlackEnabled() {
+		t.Fatalf("slack config: %v %+v", err, cfg)
+	}
+}

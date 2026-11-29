@@ -1,0 +1,42 @@
+# Slack app manifest for the bot. Create the app at https://api.slack.com/apps
+# with "From a manifest", install it to your workspace, then set
+# BOT_SLACK_BOT_TOKEN (OAuth bot token, xoxb-), BOT_SLACK_APP_TOKEN (an
+# app-level token with connections:write, xapp-) and BOT_SLACK_OWNER_ID (your
+# member ID) on the server. Socket Mode needs no public request URL.
+display_information:
+  name: Bot
+  description: Your rooms of AI agents
+features:
+  bot_user:
+    display_name: Bot
+    always_online: true
+  app_home:
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  slash_commands:
+    - command: /bot
+      description: Link this channel to a room, or list rooms
+      usage_hint: link <room> | unlink | rooms
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - chat:write.customize
+      - channels:history
+      - groups:history
+      - im:history
+      - files:read
+      - files:write
+      - commands
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.channels
+      - message.groups
+      - message.im
+  interactivity:
+    is_enabled: false
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

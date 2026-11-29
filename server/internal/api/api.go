@@ -38,6 +38,8 @@ type Options struct {
 	OwnerPassword string
 	WebDir        string
 	Logger        *slog.Logger
+	// Slack is the bridge, or nil when Slack is not configured.
+	Slack interface{ Connected() bool }
 }
 
 type server struct {
@@ -79,6 +81,8 @@ func New(opts Options) http.Handler {
 
 	s.registerFileRoutes(mux)
 	s.registerBrowserRoutes(mux)
+	mux.HandleFunc("GET /api/slack", s.owner(s.slackStatus))
+	mux.HandleFunc("DELETE /api/slack/links/{channel}", s.owner(s.slackUnlink))
 
 	mux.HandleFunc("POST /api/daemon/pair", s.pair)
 	mux.HandleFunc("GET /api/daemon/connect", s.daemonConnect)
