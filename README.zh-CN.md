@@ -61,6 +61,23 @@ printf '%s\n' 'your-password' | docker compose exec -T teamhub \
 
 然后打开 <http://localhost:3000> 登录。
 
+### 在你的电脑上运行模型
+
+Compose 容器只运行服务端，模型和 Agent 运行在你连接的电脑上。在那台电脑上运行安装向导：
+
+```bash
+# macOS（Apple 芯片）或 Linux
+./scripts/install/install.sh
+```
+
+```powershell
+# Windows（x64，普通权限的 PowerShell）
+powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
+```
+
+它会检查硬件，经你确认后安装本地模型，并把这台电脑连接到服务端。加 `--help` 查看日常命令，
+其他模型配置见 [docs/local-inference.md](docs/local-inference.md)。
+
 **从 Linger 迁移：** 数据库和配置不用动。把部署源换成本仓库（Dokploy 等平台改 Git 地址即可），
 重新构建 `web` 服务；其他服务和 Linger 兼容。
 

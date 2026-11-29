@@ -64,6 +64,25 @@ printf '%s\n' 'your-password' | docker compose exec -T teamhub \
 
 Then open <http://localhost:3000> and sign in.
 
+### Models on your computer
+
+The Compose containers run only the server; models and agents run on the
+computer you connect. Run the guided installer on that computer:
+
+```bash
+# macOS (Apple silicon) or Linux
+./scripts/install/install.sh
+```
+
+```powershell
+# Windows (x64, ordinary non-elevated PowerShell)
+powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
+```
+
+It checks your hardware, installs a local model after your approval, and
+connects the Computer to your server. Pass `--help` for day-2 commands, or see
+[docs/local-inference.md](docs/local-inference.md) for other model setups.
+
 **Switching from Linger:** keep your database and configuration. Point your
 deployment (for example in Dokploy) at this repository and rebuild; the other
 services stay compatible with Linger's data.
