@@ -33,10 +33,10 @@ Abbot 是在 [simplexai-labs/linger](https://github.com/simplexai-labs/linger)
 [Milestones](https://github.com/sunset-valley/abbot/milestones) 跟踪。
 
 - [x] 新前端脚手架、设计系统、登录
-- [ ] 房间与聊天（消息流、Agent 流式回复、附件、成员）
-- [ ] 记录并显示上次阅读位置
-- [ ] 文档库与 Wiki（协同编辑）
-- [ ] Computer 连接、Agent 和模型设置
+- [ ] 房间与聊天（消息流、Agent 流式回复、附件、成员）：#2
+- [ ] 记录并显示上次阅读位置：#3
+- [ ] 文档库与 Wiki（协同编辑）：#4
+- [ ] Computer 连接、Agent 和模型设置：#5
 - [ ] 暂不做：语音
 
 ## 快速开始（Docker Compose）
@@ -94,7 +94,6 @@ git merge upstream/main
 
 - Bug 和需求：[提交 Issue](https://github.com/sunset-valley/abbot/issues/new/choose)
 - 代码：Fork 后提 Pull Request，CI 通过后合并
-- 讨论：[Discussions](https://github.com/sunset-valley/abbot/discussions)
 
 ## 鸣谢
 
