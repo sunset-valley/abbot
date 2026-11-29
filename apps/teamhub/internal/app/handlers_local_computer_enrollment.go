@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/agentregistry"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/agentruntimestate"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/ids"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/roomagent"
@@ -130,6 +131,38 @@ func (a *App) removeLocalComputer(c *gin.Context) {
 	default:
 		a.logger.Error("remove Local Computer", "tenant_id", tenantID, "owner_actor_id", ownerID, "computer_id", computerID, "error", err)
 		a.writeError(c, http.StatusServiceUnavailable, "LOCAL_COMPUTERS_UNAVAILABLE", "Local Computer management is unavailable")
+	}
+}
+
+func (a *App) setLocalComputerRuntimeEnabled(c *gin.Context) {
+	tenantID, computerID := c.Param("tenantId"), c.Param("computerId")
+	ownerID, ok := a.spaceHuman(c, tenantID)
+	if !ok {
+		return
+	}
+	var request httpapi.LocalComputerRuntimeSwitchRequest
+	if err := decodeJSON(c, &request); err != nil {
+		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "Runtime switch request is invalid")
+		return
+	}
+	computer, err := a.agents.SetLocalComputerRuntimeEnabled(c.Request.Context(), tenantID, ownerID, computerID, c.Param("runtimeType"), request.Enabled)
+	var inUse *agentregistry.RuntimeInUseError
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, computer)
+	case errors.Is(err, agentregistry.ErrUnsupportedLocalRuntime):
+		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "Runtime is not supported")
+	case errors.Is(err, agentregistry.ErrLocalComputerNotOwned):
+		a.writeError(c, http.StatusNotFound, "LOCAL_COMPUTER_NOT_FOUND", "Local Computer was not found")
+	case errors.As(err, &inUse):
+		details := make([]httpapi.ErrorDetail, 0, len(inUse.Agents))
+		for _, agent := range inUse.Agents {
+			details = append(details, httpapi.ErrorDetail{Field: "agents", Reason: agent.DisplayName})
+		}
+		a.writeErrorWithDetails(c, http.StatusConflict, "LOCAL_COMPUTER_RUNTIME_IN_USE",
+			"Move or delete the Agents on this Runtime before turning it off", details)
+	default:
+		a.internalError(c, "set Local Computer Runtime", err)
 	}
 }
 

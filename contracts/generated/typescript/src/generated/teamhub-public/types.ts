@@ -399,6 +399,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v0/tenants/{tenantId}/local-computers/{computerId}/runtimes/{runtimeType}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantId: components["schemas"]["Id"];
+        computerId: components["schemas"]["Id"];
+        runtimeType: components["schemas"]["LocalRuntimeType"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Turn a Runtime on or off for one of the current Human's Local Computers.
+     * @description Turning a Runtime off fails with 409 LOCAL_COMPUTER_RUNTIME_IN_USE while active Agents run on it there; the error details name each one as `{field: "agents", reason: <display name>}` for display. Turning it on, or off when it is already off, always succeeds.
+     */
+    put: operations["setLocalComputerRuntimeEnabled"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v0/tenants/{tenantId}/local-computers/{computerId}/skill-scans": {
     parameters: {
       query?: never;
@@ -4616,6 +4640,8 @@ export interface components {
       error_code?: components["schemas"]["LocalRuntimeDiagnosticErrorCode"];
       message?: string;
       models: components["schemas"]["AgentModel"][];
+      /** @description Whether the Computer's owner left this Runtime on. Off means TeamHub places no new Agents or Another Me on it. Absent means on. */
+      enabled?: boolean;
     };
     LocalComputerWorkspaceGrant: {
       grant_id: components["schemas"]["Id"];
@@ -4648,6 +4674,10 @@ export interface components {
     };
     LocalComputerPage: {
       items: components["schemas"]["LocalComputer"][];
+    };
+    LocalComputerRuntimeSwitchRequest: {
+      /** @description False turns the Runtime off for this Computer: TeamHub stops placing new Agents and Another Me on it. The Computer still detects and reports it. True turns it back on. */
+      enabled: boolean;
     };
     LocalSkillScanRequest: {
       /** @enum {string} */
@@ -9747,6 +9777,38 @@ export interface operations {
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
       503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  setLocalComputerRuntimeEnabled: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantId: components["schemas"]["Id"];
+        computerId: components["schemas"]["Id"];
+        runtimeType: components["schemas"]["LocalRuntimeType"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LocalComputerRuntimeSwitchRequest"];
+      };
+    };
+    responses: {
+      /** @description The Computer with the Runtime switch applied. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LocalComputer"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   scanLocalSkills: {

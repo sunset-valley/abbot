@@ -30,6 +30,37 @@ export function useComputers(tenantId: string) {
   });
 }
 
+/** Turns one runtime on or off; the reply is the computer as it now is. */
+export function useSetRuntimeEnabled(tenantId: string, computerId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      runtimeType,
+      enabled,
+    }: {
+      runtimeType: Schemas["LocalRuntimeType"];
+      enabled: boolean;
+    }) =>
+      unwrap(
+        await api.PUT(
+          "/v0/tenants/{tenantId}/local-computers/{computerId}/runtimes/{runtimeType}",
+          {
+            params: { path: { tenantId, computerId, runtimeType } },
+            body: { enabled },
+          },
+        ),
+      ),
+    onSuccess: (computer) =>
+      client.setQueryData<LocalComputer[]>(
+        settingsKeys.computers(tenantId),
+        (items) =>
+          items?.map((item) =>
+            item.computer_id === computer.computer_id ? computer : item,
+          ),
+      ),
+  });
+}
+
 export function useRemoveComputer(tenantId: string) {
   const client = useQueryClient();
   return useMutation({

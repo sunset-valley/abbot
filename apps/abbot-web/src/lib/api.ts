@@ -20,6 +20,7 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly requestId?: string,
+    readonly details: readonly Schemas["ErrorDetail"][] = [],
   ) {
     super(message);
     this.name = "ApiError";
@@ -34,7 +35,12 @@ export function unwrap<T>(result: {
 }): T {
   if (result.error !== undefined || !result.response.ok) {
     const body = (result.error ?? {}) as {
-      error?: { code?: string; message?: string; request_id?: string };
+      error?: {
+        code?: string;
+        message?: string;
+        request_id?: string;
+        details?: Schemas["ErrorDetail"][];
+      };
     };
     const detail = body.error;
     throw new ApiError(
@@ -42,6 +48,7 @@ export function unwrap<T>(result: {
       detail?.code ?? `HTTP_${result.response.status}`,
       detail?.message ?? result.response.statusText ?? "Request failed",
       detail?.request_id,
+      detail?.details,
     );
   }
   return result.data as T;

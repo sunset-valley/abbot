@@ -190,7 +190,11 @@ func (s *Service) createAnotherMeTx(ctx context.Context, tx pgx.Tx, computer age
 	if err != nil {
 		return false, err
 	}
-	placement, blocker := evaluateAnotherMeLocalPlacement([]httpapi.LocalComputer{projected}, preferredRuntime)
+	candidates, err := withoutDisabledRuntimes(ctx, queries, []httpapi.LocalComputer{projected})
+	if err != nil {
+		return false, err
+	}
+	placement, blocker := evaluateAnotherMeLocalPlacement(candidates, preferredRuntime)
 	if blocker != nil {
 		s.logAnotherMePlacementSkipped(owner.TenantID, owner.OwnerActorID, projected, blocker)
 		return false, nil

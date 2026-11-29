@@ -7519,6 +7519,8 @@ type LocalComputerPage struct {
 
 // LocalComputerRuntime defines model for LocalComputerRuntime.
 type LocalComputerRuntime struct {
+	// Enabled Whether the Computer's owner left this Runtime on. Off means TeamHub places no new Agents or Another Me on it. Absent means on.
+	Enabled   *bool                            `json:"enabled,omitempty"`
 	ErrorCode *LocalRuntimeDiagnosticErrorCode `json:"error_code,omitempty"`
 	Message   *string                          `json:"message,omitempty"`
 	Models    []AgentModel                     `json:"models"`
@@ -7527,6 +7529,12 @@ type LocalComputerRuntime struct {
 
 	// Version Observed diagnostic value; never a compatibility gate.
 	Version *string `json:"version,omitempty"`
+}
+
+// LocalComputerRuntimeSwitchRequest defines model for LocalComputerRuntimeSwitchRequest.
+type LocalComputerRuntimeSwitchRequest struct {
+	// Enabled False turns the Runtime off for this Computer: TeamHub stops placing new Agents and Another Me on it. The Computer still detects and reports it. True turns it back on.
+	Enabled bool `json:"enabled"`
 }
 
 // LocalComputerWorkspaceGrant defines model for LocalComputerWorkspaceGrant.
@@ -11947,6 +11955,9 @@ type TestLocalComputerModelSourceJSONRequestBody = ByokTestRequest
 
 // ActOnLocalComputerPermissionJSONRequestBody defines body for ActOnLocalComputerPermission for application/json ContentType.
 type ActOnLocalComputerPermissionJSONRequestBody = ComputerPermissionAction
+
+// SetLocalComputerRuntimeEnabledJSONRequestBody defines body for SetLocalComputerRuntimeEnabled for application/json ContentType.
+type SetLocalComputerRuntimeEnabledJSONRequestBody = LocalComputerRuntimeSwitchRequest
 
 // ScanLocalSkillsJSONRequestBody defines body for ScanLocalSkills for application/json ContentType.
 type ScanLocalSkillsJSONRequestBody = LocalSkillScanRequest

@@ -68,6 +68,12 @@ type AbbotDocumentReadPosition struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AbbotLocalComputerDisabledRuntime struct {
+	ComputerID  string             `json:"computer_id"`
+	RuntimeType string             `json:"runtime_type"`
+	DisabledAt  pgtype.Timestamptz `json:"disabled_at"`
+}
+
 type Account struct {
 	ID                             string             `json:"id"`
 	PasswordHash                   string             `json:"password_hash"`

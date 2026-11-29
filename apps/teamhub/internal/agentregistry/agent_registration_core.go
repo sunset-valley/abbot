@@ -61,7 +61,7 @@ func CreateAgentRegistration(ctx context.Context, queries *store.Queries, spec A
 // it was not removed, and that the workspace grant is one of its writable
 // grants. A concurrent removal of the Computer waits behind this lock and then
 // finds the Agent there. The Computer may be offline.
-func requireAgentPlacementTarget(ctx context.Context, queries *store.Queries, tenantID, sponsorActorID, computerID, workspaceGrantID string) (store.RuntimeLocalComputer, error) {
+func requireAgentPlacementTarget(ctx context.Context, queries *store.Queries, tenantID, sponsorActorID, computerID, runtimeType, workspaceGrantID string) (store.RuntimeLocalComputer, error) {
 	target, err := queries.LockAgentRuntimeLocalComputer(ctx, computerID)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && target.Status == "removed") {
 		return store.RuntimeLocalComputer{}, ErrAgentPlacementTargetUnavailable
@@ -72,6 +72,9 @@ func requireAgentPlacementTarget(ctx context.Context, queries *store.Queries, te
 	if target.OwnerTenantID != tenantID || target.OwnerActorID != sponsorActorID ||
 		!writableWorkspaceGrantExists(target.WorkspaceGrants, workspaceGrantID) {
 		return store.RuntimeLocalComputer{}, ErrAgentPlacementTargetUnavailable
+	}
+	if err := requireEnabledRuntime(ctx, queries, computerID, runtimeType); err != nil {
+		return store.RuntimeLocalComputer{}, err
 	}
 	return target, nil
 }

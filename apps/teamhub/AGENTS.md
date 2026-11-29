@@ -117,6 +117,13 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   The instruction template describes the delegate's role without overriding
   its display name. Template migrations preserve custom instructions and
   advance only the profile configuration revision.
+- A Computer's owner can turn each Runtime off in Settings
+  (`PUT /v0/tenants/{tenantId}/local-computers/{computerId}/runtimes/{runtimeType}`).
+  A row in `abbot_local_computer_disabled_runtimes` means off. Agent create
+  and update and Another Me creation refuse a Runtime that is off, and turning
+  one off is refused with `409 LOCAL_COMPUTER_RUNTIME_IN_USE` while active
+  Agents run on it. The switch lives only in TeamHub: the Computer still
+  detects and reports the Runtime.
 - Gmail canvas drafts persist their source digest alongside the provider draft ID.
   Preparing and executing a send confirmation both check the current authorized
   canvas against that source; changed recipients, body, or attachments require a

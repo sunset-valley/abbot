@@ -67,6 +67,9 @@ func listOwnedLocalComputers(ctx context.Context, queries *store.Queries, tenant
 			items = append(items, item)
 		}
 	}
+	if err := applyRuntimeSwitches(ctx, queries, items); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 

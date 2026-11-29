@@ -348,7 +348,7 @@ func insertTenantAgent(ctx context.Context, tx pgx.Tx, queries *store.Queries, t
 		}
 	}
 	placement := request.Runtime.Placement
-	targetComputer, err := requireAgentPlacementTarget(ctx, queries, tenantID, creatorID, *placement.ComputerId, *placement.WorkspaceGrantId)
+	targetComputer, err := requireAgentPlacementTarget(ctx, queries, tenantID, creatorID, *placement.ComputerId, string(*placement.RuntimeType), *placement.WorkspaceGrantId)
 	if err != nil {
 		return "", nil, err
 	}
