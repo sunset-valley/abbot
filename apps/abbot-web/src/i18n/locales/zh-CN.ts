@@ -83,6 +83,8 @@ export const zhCN: Record<MessageKey, string> = {
   "agents.edit": "编辑",
   "agents.delete": "删除",
   "agents.deleteConfirm": "删除 {name}？你和它的私聊也会一并删除，且无法恢复。",
+  "agents.deleteAnotherMeConfirm":
+    "删除你的分身 {name}？你和它的私聊也会一并删除，之后不会再自动创建新的分身，且无法恢复。",
   "agents.notOwner": "由 {name} 创建",
   "agents.name": "名称",
   "agents.description": "简介",

@@ -171,6 +171,29 @@ func TestComputerComingOnlineCreatesAnotherMeOnce(t *testing.T) {
 	assertStarterWorkspace(t, env, actorID)
 }
 
+// A deleted Another Me stays deleted: the Computer coming online again does
+// not create a new one for the same Human.
+func TestDeletedAnotherMeIsNotCreatedAgain(t *testing.T) {
+	allowParallelIntegrationTest(t)
+	env, alice, _ := newAnotherMeEnv(t)
+	actorID := connectAnotherMeComputer(t, env, acmeTenant, "actor_acme_alice")
+	if actorID == "" {
+		t.Fatal("the Computer coming online created no Another Me")
+	}
+	status, _, body := env.request(alice, http.MethodDelete, "/v0/tenants/"+acmeTenant+"/agents/"+actorID, nil, "")
+	if status != http.StatusNoContent {
+		t.Fatalf("delete Another Me status=%d body=%s", status, body)
+	}
+	if again := connectAnotherMeComputer(t, env, acmeTenant, "actor_acme_alice"); again != "" {
+		t.Fatalf("Another Me created again as %q", again)
+	}
+	if got := countRows(t, env, `
+		SELECT count(*) FROM agent_registrations WHERE tenant_id=$1 AND represented_human_actor_id='actor_acme_alice' AND agent_type='anotherme'
+	`, acmeTenant); got != 1 {
+		t.Fatalf("Another Me registrations=%d want=1 revoked", got)
+	}
+}
+
 // A Computer without a ready Runtime creates no Another Me; one whose Runtime
 // becomes ready while it stays online does.
 func TestAnotherMeWaitsForAReadyRuntimeWithoutAJob(t *testing.T) {
@@ -307,7 +330,7 @@ func TestAnotherMeCreationRetriesOnTheNextHeartbeat(t *testing.T) {
 	}
 }
 
-func TestAnotherMeOwnerCanEditNameAndRuntimeButNotInstructionsOrDelete(t *testing.T) {
+func TestAnotherMeOwnerCanEditNameAndRuntimeAndDeleteButNotInstructions(t *testing.T) {
 	allowParallelIntegrationTest(t)
 	agentManagement := &recordingAgentManagement{}
 	env, alice := newAgentRegistrationEnv(t, agentManagement)
@@ -337,13 +360,6 @@ func TestAnotherMeOwnerCanEditNameAndRuntimeButNotInstructionsOrDelete(t *testin
 	}, "edit-protected-another-me")
 	if status != http.StatusConflict || !containsJSONText(body, "AGENT_UPDATE_UNAVAILABLE") {
 		t.Fatalf("edit Another Me status=%d body=%s", status, body)
-	}
-	status, _, body = env.request(alice, http.MethodDelete, path, nil, "")
-	if status != http.StatusConflict || !containsJSONText(body, "AGENT_DELETION_UNAVAILABLE") {
-		t.Fatalf("delete Another Me status=%d body=%s", status, body)
-	}
-	if got := countRows(t, env, `SELECT count(*) FROM agent_registrations WHERE actor_id=$1 AND status='active'`, actorID); got != 1 {
-		t.Fatalf("protected Another Me active registrations=%d want=1", got)
 	}
 	if notified := agentManagement.notifiedSnapshot(); len(notified) != 0 {
 		t.Fatalf("protected Another Me reached Agent Service: %v", notified)
@@ -399,6 +415,13 @@ func TestAnotherMeOwnerCanEditNameAndRuntimeButNotInstructionsOrDelete(t *testin
 	// A rename is profile-only: it keeps every Session and skips Agent Service.
 	if notified := agentManagement.notifiedSnapshot(); len(notified) != 1 {
 		t.Fatalf("Another Me rename reached Agent Service: %v", notified)
+	}
+	status, _, body = env.request(alice, http.MethodDelete, path, nil, "")
+	if status != http.StatusNoContent {
+		t.Fatalf("delete Another Me status=%d body=%s", status, body)
+	}
+	if got := countRows(t, env, `SELECT count(*) FROM agent_registrations WHERE actor_id=$1 AND status='active'`, actorID); got != 0 {
+		t.Fatalf("deleted Another Me active registrations=%d want=0", got)
 	}
 }
 

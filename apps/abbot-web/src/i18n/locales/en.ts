@@ -85,6 +85,8 @@ export const en = {
   "agents.delete": "Delete",
   "agents.deleteConfirm":
     "Delete {name}? Its direct chat with you is deleted too. This can't be undone.",
+  "agents.deleteAnotherMeConfirm":
+    "Delete {name}, your delegate? Its direct chat with you is deleted too, and a new delegate won't be created. This can't be undone.",
   "agents.notOwner": "Created by {name}",
   "agents.name": "Name",
   "agents.description": "Description",
