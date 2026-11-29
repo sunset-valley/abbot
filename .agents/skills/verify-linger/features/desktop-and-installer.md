@@ -88,7 +88,7 @@ Never run live verification against a developer's real `~/.simplexai`, `<appData
 **Journey:**
 
 1. Launch the packaged app (`Linger.app`, `./linger`, or installed `Linger.exe`). On macOS, the notarized app opens without a Gatekeeper warning. On Windows, record SmartScreen separately.
-2. On **Welcome**, open **Customize**, verify the install location picker and free-space check, select a model source (Local model, Subscription, or BYOK — see [BYOK and Model Source](byok.md)), and run **Quick Install**.
+2. On **Welcome**, open **Customize**, verify the install location picker and free-space check, select a model source (Subscription or BYOK — see [BYOK and Model Source](byok.md)), and run **Quick Install**.
 3. Observe installation stage progression (`prepare` → `download` → `services`/`workspace` → optional `signin` → `connect` → `agents`).
 4. On **Ready**, confirm the generated owner email appears, verify password **Show** / **Copy** (and that the clipboard clears after 60 seconds if untouched), click **Open account file location** to confirm `local-account.json` is owner-private, and click **Open Linger**.
 5. Confirm the main window opens signed in, `Another Me` (`Linger`) and `Getting Started` exist, and this machine's Computer shows **Online** in both the tray menu and Settings → Computers.
@@ -157,9 +157,9 @@ This journey proves the updater mechanics. The [upgrade from the previous releas
 
 **Journey:**
 
-1. Install the previous release the way users do and run **Quick Install** with **Local model** where the hardware supports it (otherwise BYOK; record which). Sign in, confirm the default gateway serves the model (Bifrost on every platform for new installs; on Windows also repeat with an install that an earlier release set up on Magpie, when one is available), send a unique marker to Another Me and to one other Agent, and get replies. Create a Document and change a few settings (Room model, a Computer setting, a saved BYOK key when used).
-2. Record the baseline: app version, `local-server.json` source folder, service and model PIDs with their executable paths, gateway process and port, `GET .../local-models` and `GET .../model-source` JSON, and Pi's default model.
-3. Upgrade with services and the local model still running, by each path users take:
+1. Install the previous release the way users do and run **Quick Install** with BYOK. Sign in, confirm the Bifrost gateway serves the BYOK model, send a unique marker to Another Me and to one other Agent, and get replies. Create a Document and change a few settings (Room model, a Computer setting, a saved BYOK key when used).
+2. Record the baseline: app version, `local-server.json` source folder, service and model PIDs with their executable paths, gateway process and port, `GET .../model-source` JSON, and Pi's default model.
+3. Upgrade with services still running, by each path users take:
    - **macOS:** in-app **Restart to Update** (`app-bundle`), and separately drag the new `Linger.app` from the `.dmg` over the old one.
    - **Windows:** in-app **Restart to Update** (`/update /relaunch`), and separately run the new `-setup.exe` over the running install.
    - **Linux:** extract the new `.tar.gz` over the old folder and, separately, into a new folder, then launch it.
@@ -171,7 +171,7 @@ This journey proves the updater mechanics. The [upgrade from the previous releas
 
 - The app starts without the setup wizard or the start failure page; the account menu and `local-server.json` show the candidate version and its source folder; no process runs from the old app or source folder.
 - Account, Rooms, messages, the Document, Agents, Computer enrollment and the changed settings are kept; the Computer is **Online** without pairing again.
-- The local model is `loaded` and answering through its gateway. A fresh Windows install serves it only through Bifrost (`bifrost-http.exe`), with no `magpie.exe` and no `magpie/...` Pi default. A Windows install that 0.1.7 set up on Magpie may stay on Magpie after the upgrade (a known issue until such installs move to Bifrost), but it must start and its Agents must reply. A BYOK source is remounted without entering the key again.
+- The BYOK model answers through Bifrost, and the BYOK source is remounted without entering the key again.
 - Another Me and the other Agent each deliver a reply to a new marker, with no `ECONNREFUSED` and no Runtime `Update needed`.
 - **Dirty `PATH` / `pi` shim collision:** On a release candidate (especially macOS/Linux hosts with version managers such as `mise` or `asdf`), verify with a non-Pi executable or shim named `pi` ahead on `PATH` (for example a shim that prints a version on `--version` and exits non-zero on `--mode rpc`) that `linger-computer-daemon probe-runtimes --json --include-bundled` and live Desktop startup skip the incompatible `PATH` candidate (logging redacted `runner.runtime_discovery.candidate_skipped`), fall back cleanly to the next valid `PATH` / managed / bundled `pi`, and report `pi` as `ready` (not `RUNTIME_INCOMPATIBLE`).
 - On macOS, computer use still works without granting permissions again.
@@ -224,7 +224,7 @@ node apps/linger-installer/dist/installer.js \
 1. Confirm `<TMP_HOME>/installer` is owner-private (`0700` POSIX / user+SYSTEM ACL Windows) and `manager.sqlite` holds the single-manager exclusive lock (a second launch reports `INSTALLER_BUSY` instead of corrupting state).
 2. Confirm `POST /api/session` without a matching `Origin` header is rejected with HTTP `403 FORBIDDEN`.
 3. Exchange the one-time token from `launch.html` with matching `Origin`: expect HTTP `200` and `Set-Cookie: linger_installer_session=...; Path=/api; HttpOnly; SameSite=Strict`. Replay the same token and expect HTTP `401 UNAUTHORIZED`.
-4. Open the wizard UI in a browser: confirm `"local-models"` is intentionally omitted in the standalone React wizard (`SetupChoicePanel.tsx`), while Codex, Claude Code, Pi, and BYOK are available. Exercise BYOK validation (including `POST /api/byok/check` refusing metadata SSRF URLs like `http://169.254.169.254/latest` with `400 BYOK_INVALID_CONFIG`).
+4. Open the wizard UI in a browser: confirm Codex, Claude Code, Pi, and BYOK are available in the standalone React wizard (`SetupChoicePanel.tsx`). Exercise BYOK validation (including `POST /api/byok/check` refusing metadata SSRF URLs like `http://169.254.169.254/latest` with `400 BYOK_INVALID_CONFIG`).
 5. Start an installation job: verify `/api/jobs/:id/events` streams monotonic progress, closing the browser tab does not abort the running job, reopening attaches to live progress, and completion exposes generated credentials with all 5 native services healthy.
 
 ### Headless CLI lifecycle and port conflict recovery
