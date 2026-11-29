@@ -92,9 +92,8 @@ func (s *Service) executeTenantAgentDeletionAttempt(
 	if registration.CreatedByActorID != caller.ID {
 		return idempotency.Result{}, collaboration.ErrAgentSponsorRequired
 	}
-	if registration.AgentType == "anotherme" {
-		return idempotency.Result{}, ErrAgentDeletionUnavailable
-	}
+	// Another Me can be deleted like any Agent. Its revoked registration keeps
+	// the stable actor ID taken, so TeamHub does not create it again.
 	// Serialize the selected Direct Room membership before finalization.
 	var directRoomID string
 	room, lookupErr := queries.GetDirectRoomByPair(ctx, store.GetDirectRoomByPairParams{
