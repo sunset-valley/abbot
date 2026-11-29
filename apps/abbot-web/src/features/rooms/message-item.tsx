@@ -1,9 +1,10 @@
 import { FileText, Paperclip } from "lucide-react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/components/ui/cn";
 import { t } from "@/i18n";
 import type { Schemas } from "@/lib/api";
+import { contentUrl, useOpenPreview } from "./file-preview";
 import { formatBytes, formatTime } from "./format";
 import type { Message } from "./timeline";
 
@@ -76,10 +77,26 @@ function Attachment({
 }: {
   attachment: Schemas["MessageAttachment"];
 }) {
-  const href = `/v0/document-versions/${encodeURIComponent(attachment.document_version_id)}/content`;
+  const openPreview = useOpenPreview();
+  const href = contentUrl(attachment);
+  // A plain click previews in the side panel; modified clicks keep the link.
+  const onClick = (event: MouseEvent) => {
+    if (!openPreview || !attachment.available) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+      return;
+    event.preventDefault();
+    openPreview(attachment);
+  };
   if (attachment.available && attachment.media_type.startsWith("image/")) {
     return (
-      <a href={href} target="_blank" rel="noreferrer" className="block w-fit">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        onClick={onClick}
+        title={attachment.filename}
+        className="block w-fit"
+      >
         <img
           src={href}
           alt={attachment.filename}
@@ -94,6 +111,7 @@ function Attachment({
       href={attachment.available ? href : undefined}
       target="_blank"
       rel="noreferrer"
+      onClick={onClick}
       className={cn(
         "flex w-fit max-w-sm items-center gap-2.5 rounded-md border border-line bg-raised px-3 py-2",
         attachment.available ? "hover:border-line-strong" : "opacity-60",

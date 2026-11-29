@@ -1,5 +1,5 @@
 import { Square, Users } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useParams } from "react-router";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -8,6 +8,11 @@ import { useSession } from "@/features/auth/session";
 import { t } from "@/i18n";
 import { ApiError } from "@/lib/api";
 import { Composer } from "./composer";
+import {
+  FilePreviewPanel,
+  PreviewProvider,
+  type Attachment,
+} from "./file-preview";
 import { roomTitle } from "./format";
 import {
   useCancelRun,
@@ -72,6 +77,8 @@ function RoomView({
   const [sent, setSent] = useState(0);
   // Frozen for this visit, so the divider stays put while reading advances.
   const [visit] = useState({ readThrough, latestSeq });
+  const [preview, setPreview] = useState<Attachment>();
+  const closePreview = useCallback(() => setPreview(undefined), []);
   const selfIds = new Set(
     session.data?.identity.actors.map((actor) => actor.id) ?? [],
   );
@@ -96,32 +103,39 @@ function RoomView({
   const memberCount = members.data?.length;
 
   return (
-    <div className="flex h-full flex-col bg-canvas">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-5">
-        <h2 className="truncate text-[15px] font-semibold">{title}</h2>
-        {memberCount !== undefined && room.data.kind !== "direct" && (
-          <span className="flex items-center gap-1 text-[12.5px] text-faint">
-            <Users className="size-3.5" />
-            {t("rooms.members", { count: String(memberCount) })}
-          </span>
-        )}
-      </header>
-      <TimelineView
-        roomId={roomId}
-        tenantId={tenantId}
-        readThrough={visit.readThrough}
-        latestSeq={visit.latestSeq}
-        selfIds={selfIds}
-        scrollToBottomSignal={sent}
-      />
-      <RunBar roomId={roomId} />
-      <Composer
-        roomId={roomId}
-        roomName={title}
-        members={members.data ?? []}
-        selfIds={selfIds}
-        onSent={() => setSent((count) => count + 1)}
-      />
+    <div className="flex h-full">
+      <PreviewProvider onOpen={setPreview}>
+        <div className="flex min-w-0 flex-1 flex-col bg-canvas">
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-5">
+            <h2 className="truncate text-[15px] font-semibold">{title}</h2>
+            {memberCount !== undefined && room.data.kind !== "direct" && (
+              <span className="flex items-center gap-1 text-[12.5px] text-faint">
+                <Users className="size-3.5" />
+                {t("rooms.members", { count: String(memberCount) })}
+              </span>
+            )}
+          </header>
+          <TimelineView
+            roomId={roomId}
+            tenantId={tenantId}
+            readThrough={visit.readThrough}
+            latestSeq={visit.latestSeq}
+            selfIds={selfIds}
+            scrollToBottomSignal={sent}
+          />
+          <RunBar roomId={roomId} />
+          <Composer
+            roomId={roomId}
+            roomName={title}
+            members={members.data ?? []}
+            selfIds={selfIds}
+            onSent={() => setSent((count) => count + 1)}
+          />
+        </div>
+      </PreviewProvider>
+      {preview && (
+        <FilePreviewPanel attachment={preview} onClose={closePreview} />
+      )}
     </div>
   );
 }
