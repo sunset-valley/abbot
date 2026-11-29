@@ -59,6 +59,15 @@ func (ns NullRiverJobState) Value() (driver.Value, error) {
 	return string(ns.RiverJobState), nil
 }
 
+type AbbotDocumentReadPosition struct {
+	DocumentID   string             `json:"document_id"`
+	ActorID      string             `json:"actor_id"`
+	Anchor       pgtype.Text        `json:"anchor"`
+	AnchorOffset float64            `json:"anchor_offset"`
+	Progress     float64            `json:"progress"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Account struct {
 	ID                             string             `json:"id"`
 	PasswordHash                   string             `json:"password_hash"`
