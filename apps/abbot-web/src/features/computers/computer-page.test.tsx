@@ -1,17 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { sessionKey } from "@/features/auth/session";
 import { ComputerPage } from "./computer-page";
 import { ComputersPage } from "./computers-page";
 import { settingsKeys, type LocalComputer, type TenantAgent } from "./queries";
 
-function computer(id: string, name: string): LocalComputer {
+function computer(
+  id: string,
+  name: string,
+  runtimes: LocalComputer["runtimes"] = [],
+): LocalComputer {
   return {
     computer_id: id,
     display_name: name,
     status: "online",
-    runtimes: [],
+    runtimes,
     workspace_grants: [],
   } as unknown as LocalComputer;
 }
@@ -41,12 +45,12 @@ function agent(
   } as unknown as TenantAgent;
 }
 
-function renderAt(path: string) {
+function renderAt(path: string, runtimes: LocalComputer["runtimes"] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
   });
   client.setQueryData(settingsKeys.computers("t1"), [
-    computer("c1", "Studio Mac"),
+    computer("c1", "Studio Mac", runtimes),
     computer("c2", "Build Box"),
   ]);
   client.setQueryData(settingsKeys.agents("t1"), [
@@ -107,4 +111,37 @@ it("shows only the agents on the chosen computer", () => {
   );
   // The delegate can be deleted like any agent its owner sponsors.
   expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(2);
+});
+
+it("turns a provider off and names the agents that block it", async () => {
+  const sent: { url: string; body: string }[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    sent.push({ url: request.url, body: await request.text() });
+    return new Response(
+      JSON.stringify({
+        error: {
+          code: "LOCAL_COMPUTER_RUNTIME_IN_USE",
+          message: "x",
+          request_id: "r",
+          details: [{ field: "agents", reason: "Scout" }],
+        },
+      }),
+      { status: 409, headers: { "Content-Type": "application/json" } },
+    );
+  });
+  renderAt("/t/t1/settings/computers/c1", [
+    { type: "codex", status: "ready", models: [], enabled: true },
+  ]);
+  fireEvent.click(screen.getByRole("switch", { name: /codex/u }));
+  expect(
+    await screen.findByText(/Scout/u, { selector: "p" }),
+  ).toBeInTheDocument();
+  expect(sent).toEqual([
+    {
+      url: expect.stringMatching(
+        /\/v0\/tenants\/t1\/local-computers\/c1\/runtimes\/codex$/u,
+      ),
+      body: JSON.stringify({ enabled: false }),
+    },
+  ]);
 });

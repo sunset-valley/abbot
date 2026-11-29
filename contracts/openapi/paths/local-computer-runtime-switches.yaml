@@ -1,0 +1,53 @@
+switch:
+  parameters:
+    - name: tenantId
+      in: path
+      required: true
+      schema: { $ref: "../components/common.yaml#/components/schemas/Id" }
+    - name: computerId
+      in: path
+      required: true
+      schema: { $ref: "../components/common.yaml#/components/schemas/Id" }
+    - name: runtimeType
+      in: path
+      required: true
+      schema:
+        {
+          $ref: "../components/domain.yaml#/components/schemas/LocalRuntimeType",
+        }
+  put:
+    tags: [Local Computers]
+    operationId: setLocalComputerRuntimeEnabled
+    summary: Turn a Runtime on or off for one of the current Human's Local Computers.
+    description: >-
+      Turning a Runtime off fails with 409 LOCAL_COMPUTER_RUNTIME_IN_USE while
+      active Agents run on it there; the error details name each one as
+      `{field: "agents", reason: <display name>}` for display. Turning it on,
+      or off when it is already off, always succeeds.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            {
+              $ref: "../components/local-computer-runtime-switches.yaml#/components/schemas/LocalComputerRuntimeSwitchRequest",
+            }
+    responses:
+      "200":
+        description: The Computer with the Runtime switch applied.
+        content:
+          application/json:
+            schema:
+              {
+                $ref: "../components/domain.yaml#/components/schemas/LocalComputer",
+              }
+      "400":
+        { $ref: "../components/common.yaml#/components/responses/BadRequest" }
+      "401":
+        {
+          $ref: "../components/common.yaml#/components/responses/Unauthenticated",
+        }
+      "404":
+        { $ref: "../components/common.yaml#/components/responses/NotFound" }
+      "409":
+        { $ref: "../components/common.yaml#/components/responses/Conflict" }

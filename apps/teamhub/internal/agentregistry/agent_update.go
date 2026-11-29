@@ -65,9 +65,11 @@ func (s *Service) ExecuteTenantAgentUpdate(
 	computerChanged := *placement.ComputerId != row.ComputerID.String
 	var targetComputer store.RuntimeLocalComputer
 	var hasTargetComputer bool
-	if computerChanged || *placement.WorkspaceGrantId != row.WorkspaceGrantID.String {
+	// A changed Runtime is checked too: the owner may have turned it off.
+	if computerChanged || *placement.WorkspaceGrantId != row.WorkspaceGrantID.String ||
+		string(*placement.RuntimeType) != row.LocalRuntimeType.String {
 		var err error
-		targetComputer, err = requireAgentPlacementTarget(ctx, queries, tenantID, creator.ID, *placement.ComputerId, *placement.WorkspaceGrantId)
+		targetComputer, err = requireAgentPlacementTarget(ctx, queries, tenantID, creator.ID, *placement.ComputerId, string(*placement.RuntimeType), *placement.WorkspaceGrantId)
 		if err != nil {
 			return httpapi.TenantAgent{}, err
 		}

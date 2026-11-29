@@ -17,8 +17,12 @@ export function readyRuntimes(
   computer: LocalComputer | undefined,
   keep?: string,
 ): Runtime[] {
+  // A runtime its owner turned off takes no new agents; an agent already on
+  // it keeps showing it so the form does not move it silently.
   return (computer?.runtimes ?? []).filter(
-    (runtime) => runtime.status === "ready" || runtime.type === keep,
+    (runtime) =>
+      (runtime.status === "ready" && runtime.enabled !== false) ||
+      runtime.type === keep,
   );
 }
 

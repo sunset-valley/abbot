@@ -44,6 +44,13 @@ export const en = {
   "computers.upgrade": "Update required",
   "computers.runtimes": "Runtimes",
   "computers.noRuntimes": "No runtimes detected",
+  "computers.providers": "Providers",
+  "computers.providersHint":
+    "Turn a provider off to stop new agents from using it on this computer. It stays installed.",
+  "computers.runtimeOff": "Off",
+  "computers.runtimeSwitch": "Use {name} on this computer",
+  "computers.runtimeInUse": "Move or delete the agents using it first: {names}",
+  "computers.runtimeSwitchFailed": "Couldn't change this provider.",
   "computers.workspaces": "Workspaces",
   "computers.remove": "Remove",
   "computers.removeConfirm":

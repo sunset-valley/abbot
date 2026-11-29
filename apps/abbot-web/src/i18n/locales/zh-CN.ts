@@ -45,6 +45,13 @@ export const zhCN: Record<MessageKey, string> = {
   "computers.upgrade": "需要更新",
   "computers.runtimes": "运行时",
   "computers.noRuntimes": "没有检测到运行时",
+  "computers.providers": "Provider",
+  "computers.providersHint":
+    "关闭后，这台电脑上的新 Agent 就不能再使用它。它仍然保留安装。",
+  "computers.runtimeOff": "已关闭",
+  "computers.runtimeSwitch": "在这台电脑上使用 {name}",
+  "computers.runtimeInUse": "请先移动或删除正在使用它的 Agent：{names}",
+  "computers.runtimeSwitchFailed": "无法更改这个 Provider。",
   "computers.workspaces": "工作目录",
   "computers.remove": "移除",
   "computers.removeConfirm":

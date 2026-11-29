@@ -187,6 +187,11 @@ components:
           maxItems: 100
           items:
             $ref: "#/components/schemas/AgentModel"
+        enabled:
+          type: boolean
+          description: >-
+            Whether the Computer's owner left this Runtime on. Off means TeamHub
+            places no new Agents or Another Me on it. Absent means on.
     LocalRuntimeDiagnosticStatus:
       type: string
       enum:

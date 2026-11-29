@@ -635,6 +635,8 @@ paths:
           $ref: '../components/common.yaml#/components/responses/Conflict'
         '503':
           $ref: '../components/common.yaml#/components/responses/ServiceUnavailable'
+  /v0/tenants/{tenantId}/local-computers/{computerId}/runtimes/{runtimeType}:
+    $ref: '../paths/local-computer-runtime-switches.yaml#/switch'
   /v0/tenants/{tenantId}/local-computers/{computerId}/skill-scans:
     parameters:
       - $ref: '#/components/parameters/TenantId'
