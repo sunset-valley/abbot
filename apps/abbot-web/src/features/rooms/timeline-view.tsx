@@ -147,6 +147,12 @@ export function TimelineView({
     } else {
       element.scrollTop = element.scrollHeight;
     }
+    // Measure before the follow-bottom and read effects run on this position.
+    const bottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight <
+      BOTTOM_SLACK_PX;
+    atBottomRef.current = bottom;
+    setAtBottom(bottom);
     setPositioned(true);
   }, [positioned, ready, anchorId, messages, items.length]);
 

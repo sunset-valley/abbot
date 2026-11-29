@@ -82,6 +82,13 @@ export class EventStream {
     this.#connect();
   }
 
+  /** Drops the connection and reconnects after the backoff delay. */
+  recover() {
+    if (this.#stopped) return;
+    this.#clear();
+    this.#scheduleReconnect();
+  }
+
   stop() {
     this.#stopped = true;
     this.#clear();
@@ -122,13 +129,16 @@ export class EventStream {
       if (this.#source !== source) return;
       source.close();
       this.#source = undefined;
-      if (this.#stopped) return;
-      const delay = (this.#options.backoff ?? defaultBackoff)(this.#attempt);
-      this.#attempt += 1;
-      this.#timer = setTimeout(() => {
-        this.#timer = undefined;
-        if (!this.#stopped) this.#connect();
-      }, delay);
+      if (!this.#stopped) this.#scheduleReconnect();
     };
+  }
+
+  #scheduleReconnect() {
+    const delay = (this.#options.backoff ?? defaultBackoff)(this.#attempt);
+    this.#attempt += 1;
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      if (!this.#stopped) this.#connect();
+    }, delay);
   }
 }

@@ -197,6 +197,18 @@ describe("unreadAnchor", () => {
     expect(anchor.seqByMessageId).toEqual({ m5: 5, m6: 6 });
   });
 
+  it("skips hidden agent runtime messages when anchoring", () => {
+    const hidden = { ...message("m5"), message_kind: "agent_runtime" as const };
+    const anchor = unreadAnchor(
+      [
+        event(5, "message.created", { message: hidden }),
+        event(6, "message.created", { message: message("m6") }),
+      ],
+      4,
+    );
+    expect(anchor.messageId).toBe("m6");
+  });
+
   it("has no anchor when nothing was posted after the cursor", () => {
     expect(unreadAnchor([event(5, "room.updated")], 4).messageId).toBe(
       undefined,

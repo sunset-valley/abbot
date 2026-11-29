@@ -35,8 +35,8 @@ Abbot 是在 [simplexai-labs/linger](https://github.com/simplexai-labs/linger)
 [Milestones](https://github.com/sunset-valley/abbot/milestones) 跟踪。
 
 - [x] 新前端脚手架、设计系统、登录
-- [ ] 房间与聊天（消息流、Agent 流式回复、附件、成员）：[#2](https://github.com/sunset-valley/abbot/issues/2)
-- [ ] 记录并显示上次阅读位置：[#3](https://github.com/sunset-valley/abbot/issues/3)
+- [x] 房间与聊天 v1（消息流、实时更新、Agent 状态、附件、提及）：[#2](https://github.com/sunset-valley/abbot/issues/2)
+- [ ] 记录并显示上次阅读位置（聊天已完成，文档待做）：[#3](https://github.com/sunset-valley/abbot/issues/3)
 - [ ] 文档库与 Wiki（协同编辑）：[#4](https://github.com/sunset-valley/abbot/issues/4)
 - [ ] Computer 连接、Agent 和模型设置：[#5](https://github.com/sunset-valley/abbot/issues/5)
 - [ ] 暂不做：语音

@@ -99,3 +99,13 @@ it("restart replaces the connection", () => {
   stream.stop();
   expect(sources[1]!.closed).toBe(true);
 });
+
+it("recover reconnects only after the backoff delay", () => {
+  const { stream, sources } = setup(() => []);
+  stream.start();
+  stream.recover();
+  expect(sources[0]!.closed).toBe(true);
+  expect(sources).toHaveLength(1);
+  vi.advanceTimersByTime(10);
+  expect(sources).toHaveLength(2);
+});

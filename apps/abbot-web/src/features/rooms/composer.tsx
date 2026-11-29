@@ -102,7 +102,8 @@ export function Composer({
   onSent: () => void;
 }) {
   const [text, setText] = useState("");
-  const [mentions, setMentions] = useState<Mention[]>([]);
+  // Picked mentions only shape the request at send time; no render needs them.
+  const mentions = useRef<Mention[]>([]);
   const [caret, setCaret] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number>();
@@ -127,16 +128,17 @@ export function Composer({
     dismissedAt === caret
       ? undefined
       : MENTION_QUERY.exec(text.slice(0, caret));
-  const candidates = query
-    ? members
-        .filter((member) => !selfIds.has(member.actor.id))
-        .filter((member) =>
-          member.actor.display_name
-            .toLocaleLowerCase()
-            .includes(query[1]!.toLocaleLowerCase()),
-        )
-        .slice(0, 8)
-    : [];
+  const needle = query?.[1]!.toLocaleLowerCase();
+  const candidates =
+    needle === undefined
+      ? []
+      : members
+          .filter(
+            (member) =>
+              !selfIds.has(member.actor.id) &&
+              member.actor.display_name.toLocaleLowerCase().includes(needle),
+          )
+          .slice(0, 8);
   const popoverOpen = !!query;
 
   const pick = (member: RoomMember) => {
@@ -146,10 +148,12 @@ export function Composer({
     const inserted = `@${label} `;
     const next = text.slice(0, start) + inserted + text.slice(caret);
     setText(next);
-    setMentions((current) => [
-      ...current.filter((mention) => mention.actorId !== member.actor.id),
+    mentions.current = [
+      ...mentions.current.filter(
+        (mention) => mention.actorId !== member.actor.id,
+      ),
       { actorId: member.actor.id, kind: member.actor.kind, label },
-    ]);
+    ];
     const position = start + inserted.length;
     setCaret(position);
     requestAnimationFrame(() => {
@@ -168,7 +172,7 @@ export function Composer({
     if (!canSend) return;
     const body = {
       raw_message: trimmed,
-      segments: trimmed ? buildSegments(trimmed, mentions) : [],
+      segments: trimmed ? buildSegments(trimmed, mentions.current) : [],
       ...(attachments.readyIds.length > 0 && {
         attachment_upload_ids: attachments.readyIds,
       }),
@@ -182,7 +186,7 @@ export function Composer({
         onSuccess: () => {
           idempotency.current = undefined;
           setText("");
-          setMentions([]);
+          mentions.current = [];
           setCaret(0);
           attachments.clear();
           onSent();

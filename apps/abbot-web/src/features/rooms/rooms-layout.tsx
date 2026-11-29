@@ -1,5 +1,5 @@
 import { MessagesSquare, Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { NavLink, Outlet, useNavigate, useParams } from "react-router";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,9 @@ function NewRoomForm({
   onDone: () => void;
 }) {
   const [name, setName] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  // The form opens on an explicit click, so focusing it is expected.
+  useEffect(() => input.current?.focus(), []);
   const create = useCreateRoom(tenantId);
   const navigate = useNavigate();
   const error =
@@ -44,9 +47,7 @@ function NewRoomForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-2 px-3 pb-3">
       <input
-        // The form opens on an explicit click, so focusing it is expected.
-        // eslint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus
+        ref={input}
         value={name}
         maxLength={120}
         onChange={(event) => setName(event.target.value)}

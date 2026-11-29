@@ -172,6 +172,7 @@ export function applyRunStatus(
 }
 
 export function useCancelRun(roomId: string) {
+  const client = useQueryClient();
   return useMutation({
     mutationFn: async (runId: string) =>
       unwrap(
@@ -180,6 +181,8 @@ export function useCancelRun(roomId: string) {
           body: { request_id: crypto.randomUUID() },
         }),
       ),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: roomKeys.runs(roomId) }),
   });
 }
 

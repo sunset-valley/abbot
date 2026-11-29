@@ -3,6 +3,19 @@ import type { RoomListItem } from "./queries";
 
 const DAY = 24 * 60 * 60 * 1000;
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Formatters are costly to build, so one per locale and option set. */
+function formatter(options: Intl.DateTimeFormatOptions) {
+  const key = `${getLocale()} ${JSON.stringify(options)}`;
+  let cached = formatters.get(key);
+  if (!cached) {
+    cached = new Intl.DateTimeFormat(getLocale(), options);
+    formatters.set(key, cached);
+  }
+  return cached;
+}
+
 function startOfDay(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
@@ -14,10 +27,9 @@ export function sameDay(a: string, b: string) {
 }
 
 export function formatTime(iso: string) {
-  return new Intl.DateTimeFormat(getLocale(), {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return formatter({ hour: "numeric", minute: "2-digit" }).format(
+    new Date(iso),
+  );
 }
 
 /** Day separator label: Today, Yesterday, or a date. */
@@ -27,7 +39,7 @@ export function formatDay(iso: string, now = new Date()) {
   );
   if (days === 0) return t("chat.today");
   if (days === 1) return t("chat.yesterday");
-  return new Intl.DateTimeFormat(getLocale(), {
+  return formatter({
     month: "long",
     day: "numeric",
     weekday: "short",
@@ -39,10 +51,7 @@ export function formatDay(iso: string, now = new Date()) {
 /** Compact timestamp for the Room list: time today, else a short date. */
 export function formatListTime(iso: string, now = new Date()) {
   if (sameDay(iso, now.toISOString())) return formatTime(iso);
-  return new Intl.DateTimeFormat(getLocale(), {
-    month: "short",
-    day: "numeric",
-  }).format(new Date(iso));
+  return formatter({ month: "short", day: "numeric" }).format(new Date(iso));
 }
 
 export function roomTitle(

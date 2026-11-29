@@ -38,8 +38,8 @@ Progress is tracked in [GitHub Issues](https://github.com/sunset-valley/abbot/is
 and [Milestones](https://github.com/sunset-valley/abbot/milestones).
 
 - [x] New frontend scaffold, design system, sign-in
-- [ ] Rooms and chat (timeline, streamed agent replies, attachments, members): [#2](https://github.com/sunset-valley/abbot/issues/2)
-- [ ] Remember and show the last read position: [#3](https://github.com/sunset-valley/abbot/issues/3)
+- [x] Rooms and chat v1 (timeline, live updates, agent status, attachments, mentions): [#2](https://github.com/sunset-valley/abbot/issues/2)
+- [ ] Remember and show the last read position (chat done, documents next): [#3](https://github.com/sunset-valley/abbot/issues/3)
 - [ ] Document library and Wiki (collaborative editing): [#4](https://github.com/sunset-valley/abbot/issues/4)
 - [ ] Computer connection, agent and model settings: [#5](https://github.com/sunset-valley/abbot/issues/5)
 - [ ] Not planned for now: voice

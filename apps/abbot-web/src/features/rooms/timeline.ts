@@ -178,6 +178,8 @@ export function unreadAnchor(
     const message = (event.payload as { message?: Message }).message;
     if (!message) continue;
     seqByMessageId[message.id] = event.room_seq;
+    // The timeline never shows Agent runtime inputs, so one cannot anchor it.
+    if (message.message_kind === "agent_runtime") continue;
     if (event.room_seq < anchorSeq) {
       anchorSeq = event.room_seq;
       messageId = message.id;

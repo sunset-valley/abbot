@@ -43,7 +43,7 @@ export function useLiveEvents(
           if (!state) return;
           // A skipped room_seq means lost events: resume from the cursor.
           if (hasGap(state, event)) {
-            streamRef.current?.restart();
+            streamRef.current?.recover();
             return;
           }
           const applied = applyRoomEvents(state, [event], (run) =>
