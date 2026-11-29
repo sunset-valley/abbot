@@ -698,7 +698,7 @@ describe("scripts/install/install.ps1", () => {
       "utf8",
     );
     expect(ps1.startsWith("#requires -Version 5.1")).toBe(true);
-    expect(/[㐀-鿿豈-﫿]/.test(ps1)).toBe(false);
+    expect(/[\u3400-\u9fff\uf900-\ufaff]/.test(ps1)).toBe(false);
 
     for (const flag of [
       "--web-url",
