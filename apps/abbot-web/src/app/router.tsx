@@ -8,7 +8,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { LoginPage } from "@/features/auth/login-page";
 import { primaryTenantId, useSession } from "@/features/auth/session";
 import { LibraryHome, WikiHome } from "@/features/library/library-home";
-import { ChatHome } from "@/features/rooms/chat-home";
+import { SettingsPage } from "@/features/settings/settings-page";
+import { RoomPage } from "@/features/rooms/room-page";
+import { ChatHome, RoomsLayout } from "@/features/rooms/rooms-layout";
 import { AppShell } from "./app-shell";
 import { RouteError } from "./route-error";
 import { t } from "@/i18n";
@@ -60,9 +62,17 @@ export const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <Navigate to="rooms" replace /> },
-          { path: "rooms", element: <ChatHome /> },
+          {
+            path: "rooms",
+            element: <RoomsLayout />,
+            children: [
+              { index: true, element: <ChatHome /> },
+              { path: ":roomId", element: <RoomPage /> },
+            ],
+          },
           { path: "library", element: <LibraryHome /> },
           { path: "wiki", element: <WikiHome /> },
+          { path: "settings", element: <SettingsPage /> },
         ],
       },
     ],
