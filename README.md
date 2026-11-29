@@ -1,0 +1,30 @@
+# Bot
+
+One owner works with AI agents in rooms. Agents belong to computers and run
+the owner's own agent CLIs (`agy`, `claude`, `codex`) through the `botd`
+daemon; the server keeps rooms, messages, files and the wiki memory.
+
+- Design: [docs/design.md](docs/design.md)
+- Development plan: [docs/plan.md](docs/plan.md)
+
+## Layout
+
+- `server/`: Go module with `cmd/bot` (server) and `cmd/botd` (daemon).
+- `web/`: React + Vite + TypeScript web app.
+
+## Develop
+
+Requires Go (version in `server/go.mod`), Node 24+ and pnpm.
+
+- `make dev`: Go server on `:8091` and Vite on `:5173`; open
+  <http://localhost:5173>. Data goes to `data/`.
+- `make check`: format, lint and unit tests for both sides (CI runs this).
+- `make build`: `bin/bot`, `bin/botd` and `web/dist`.
+
+## Server configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BOT_ADDR` | `:8091` | HTTP listen address |
+| `BOT_DATA_DIR` | `data` | SQLite database and, later, room files and wiki |
+| `BOT_WEB_DIR` | empty | Built web app to serve; empty when Vite serves it |

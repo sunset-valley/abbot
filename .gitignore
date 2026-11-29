@@ -1,0 +1,8 @@
+.env
+.DS_Store
+bin/
+data/
+node_modules/
+web/dist/
+.claude/settings.local.json
+*.tsbuildinfo

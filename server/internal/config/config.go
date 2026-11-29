@@ -1,0 +1,51 @@
+// Package config reads the server's environment once and hands typed values
+// to the rest of the program. No other package reads the environment.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Config holds the server settings.
+type Config struct {
+	// Addr is the HTTP listen address.
+	Addr string
+	// DataDir holds the SQLite database and, later, room files and the wiki.
+	DataDir string
+	// WebDir holds the built web assets. Empty disables static serving, which
+	// is how `make dev` runs (Vite serves the web app and proxies the API).
+	WebDir string
+}
+
+// DatabasePath is the SQLite file inside DataDir.
+func (c Config) DatabasePath() string {
+	return filepath.Join(c.DataDir, "bot.db")
+}
+
+// Load reads the configuration from the environment, applying defaults.
+func Load() (Config, error) {
+	return load(os.Getenv)
+}
+
+func load(getenv func(string) string) (Config, error) {
+	cfg := Config{
+		Addr:    getenv("BOT_ADDR"),
+		DataDir: getenv("BOT_DATA_DIR"),
+		WebDir:  getenv("BOT_WEB_DIR"),
+	}
+	if cfg.Addr == "" {
+		cfg.Addr = ":8091"
+	}
+	if cfg.DataDir == "" {
+		cfg.DataDir = "data"
+	}
+	if cfg.WebDir != "" {
+		info, err := os.Stat(cfg.WebDir)
+		if err != nil || !info.IsDir() {
+			return Config{}, fmt.Errorf("BOT_WEB_DIR %q is not a directory", cfg.WebDir)
+		}
+	}
+	return cfg, nil
+}
