@@ -436,28 +436,15 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   error code. Any save answers every other pending card `configured` with the
   saved backend, which the Agent reruns with; saves outside a card use the
   official check (Brave has none and stays unverified until its first call).
-- Local models: `local_computer_model_snapshots` keeps each Computer's latest
-  model library snapshot and the last host any snapshot carried; removing the
-  Computer deletes the row in the same transaction. Recording a snapshot
-  publishes a `local-models` invalidation (id is the Computer ID) to the
-  owner's Tenant. Any member of the Computer's Tenant reads the library;
-  `used_by` lists active Agents on runtime `pi` on that Computer whose
-  `runtime_model` equals the model's `pi_model` exactly (loaded or not), limited to the
-  Agents the reader sees in the Agent directory. Only the owner acts
-  (`LOCAL_MODEL_ACTION_FORBIDDEN`), and only while the Computer is online by
-  the Computers page's 60-second rule (`LOCAL_COMPUTER_OFFLINE`). `POST .../local-models`
-  (`refreshLocalComputerModels`) forwards an empty-model `refresh` command through
-  the same owner/online gate, while `POST .../local-models/{modelId}/actions` acts on
-  one model (`refresh` stays invalid there). A connected Computer that has not
-  decided within the action's 30 seconds answers 504
-  `LOCAL_MODEL_ACTION_UNCONFIRMED`: it may still act, and the snapshots show
-  the outcome. The Computer's refusal codes map to `LocalModelsErrorCode` in
-  `internal/app/handlers_local_models.go` (and `LOAD_NO_ROOM` / `MEMORY_INSUFFICIENT`
-  map to `LOCAL_MODEL_NO_ROOM` and `BYOK_GATEWAY_FAILED` maps to HTTP 502
-  `BYOK_GATEWAY_FAILED` with the Computer's diagnostic message and a `gateway`
-  detail entry in `internal/app/handlers_model_source.go`).
+- The retired local model library left the `local_computer_model_snapshots`
+  table in place with no reader or writer; its rows go away with their
+  Computer through the foreign key's cascade.
 - A Computer's model source lives on the Computer
   (`internal/app/handlers_model_source.go`); TeamHub never stores a BYOK key.
+  A switch selects `subscription` or `byok`; a Computer whose kit still
+  records the retired `local` mode reports it in status until the owner
+  switches. `BYOK_GATEWAY_FAILED` maps to HTTP 502 with the Computer's
+  diagnostic message and a `gateway` detail entry.
   A switch checks for running work, runs `apply` on the Computer, then moves
   the owner's Agents on it in one transaction
   (`agentregistry.SwitchComputerRuntime`). Both `apply` and the Agent switch run

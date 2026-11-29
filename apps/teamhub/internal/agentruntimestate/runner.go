@@ -378,13 +378,10 @@ func removeOrphanLocalComputer(ctx context.Context, queries *store.Queries, owne
 	return true, nil
 }
 
-// purgeAndRemoveLocalComputer drops the Computer's enrollments and model
-// snapshot and marks it removed. Callers check ownership, status and Agents.
+// purgeAndRemoveLocalComputer drops the Computer's enrollments and marks it
+// removed. Callers check ownership, status and Agents.
 func purgeAndRemoveLocalComputer(ctx context.Context, queries *store.Queries, computerID string) error {
 	if err := queries.PurgeAgentRuntimeLocalComputerEnrollmentsByComputer(ctx, computerID); err != nil {
-		return err
-	}
-	if err := queries.DeleteLocalComputerModelSnapshot(ctx, computerID); err != nil {
 		return err
 	}
 	_, err := queries.RemoveAgentRuntimeLocalComputer(ctx, computerID)

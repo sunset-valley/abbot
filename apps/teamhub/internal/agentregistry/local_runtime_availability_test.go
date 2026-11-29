@@ -88,8 +88,8 @@ func TestPersistedLocalRuntimeObservationSeparatesConnectionFromDiagnostics(t *t
 				t.Fatalf("observation=%+v", result)
 			}
 			if tc.stored == "upgrade_required" {
-				if result.ErrorCode != string(httpapi.LocalRuntimeDiagnosticErrorCodeLOCALCOMPUTERUPGRADEREQUIRED) {
-					t.Fatalf("error code = %q, want %q", result.ErrorCode, httpapi.LocalRuntimeDiagnosticErrorCodeLOCALCOMPUTERUPGRADEREQUIRED)
+				if result.ErrorCode != string(httpapi.LOCALCOMPUTERUPGRADEREQUIRED) {
+					t.Fatalf("error code = %q, want %q", result.ErrorCode, httpapi.LOCALCOMPUTERUPGRADEREQUIRED)
 				}
 				if !httpapi.LocalRuntimeDiagnosticErrorCode(result.ErrorCode).Valid() {
 					t.Fatalf("error code %q is not in the contract enum", result.ErrorCode)
