@@ -73,6 +73,19 @@ function ComputerCard({
 }) {
   const { refresh } = useData();
   const [creating, setCreating] = useState(false);
+  const [browserNote, setBrowserNote] = useState("");
+
+  async function openBrowser() {
+    setBrowserNote("Opening…");
+    try {
+      await api.openBrowser(c.id);
+      setBrowserNote(
+        `A browser window opened on ${c.name}. Sign in to sites there; every agent on this computer shares those sessions.`,
+      );
+    } catch (err) {
+      setBrowserNote(errorMessage(err));
+    }
+  }
 
   async function rename() {
     const name = window.prompt("Computer name", c.name)?.trim();
@@ -100,6 +113,14 @@ function ComputerCard({
           {c.name}
         </h3>
         <div className="actions">
+          <button
+            className="link small"
+            onClick={() => void openBrowser()}
+            disabled={!c.online}
+            title="Open the agents' browser on this computer to sign in to sites"
+          >
+            Open browser
+          </button>
           <button className="link small" onClick={() => void rename()}>
             Rename
           </button>
@@ -116,6 +137,7 @@ function ComputerCard({
             : "Never connected"}
         {c.daemon_version && ` · botd ${c.daemon_version}`}
       </p>
+      {browserNote && <p className="small">{browserNote}</p>}
       <ul className="providers">
         {c.providers.map((p) => (
           <li key={p.name}>
@@ -126,6 +148,12 @@ function ComputerCard({
                 : p.logged_in
                   ? `${p.version ?? ""} · ${p.models.length} models`
                   : (p.error ?? "not signed in")}
+              {p.installed &&
+                (p.browser
+                  ? " · browser"
+                  : p.name === "agy"
+                    ? " · no browser (run `botd agy-browser on`)"
+                    : " · no browser (Chrome not found)")}
             </span>
           </li>
         ))}

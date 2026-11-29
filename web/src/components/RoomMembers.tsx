@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errorMessage, type Agent } from "../api";
 import { useData } from "../data";
+import { BrowserView } from "./BrowserView";
 
 export function RoomMembers({
   roomId,
@@ -14,6 +15,7 @@ export function RoomMembers({
   const { agents, computers } = useData();
   const [pick, setPick] = useState("");
   const [error, setError] = useState("");
+  const [viewing, setViewing] = useState<Agent | null>(null);
   const candidates = agents.filter((a) => !members.some((m) => m.id === a.id));
   const computer = (id: string) => computers.find((c) => c.id === id);
 
@@ -63,6 +65,14 @@ export function RoomMembers({
               </div>
               <button
                 className="link small"
+                onClick={() => setViewing(a)}
+                aria-label={`View ${a.name}'s browser`}
+                disabled={!c?.online}
+              >
+                Browser
+              </button>
+              <button
+                className="link small"
                 onClick={() => void remove(a.id)}
                 aria-label={`Remove ${a.name}`}
               >
@@ -96,6 +106,9 @@ export function RoomMembers({
         )
       )}
       {error && <p className="error small">{error}</p>}
+      {viewing && (
+        <BrowserView agent={viewing} onClose={() => setViewing(null)} />
+      )}
     </section>
   );
 }

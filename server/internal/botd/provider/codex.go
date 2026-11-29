@@ -67,6 +67,18 @@ func parseCodexModels(out string) []protocol.Model {
 	return models
 }
 
+// codexBrowserArgs registers the browser for this run with config
+// overrides. JSON strings and arrays of strings are valid TOML values.
+func codexBrowserArgs(b *MCPServer) []string {
+	if b == nil {
+		return nil
+	}
+	cmd, _ := json.Marshal(b.Command)
+	args, _ := json.Marshal(b.Args)
+	key := "mcp_servers." + BrowserServer
+	return []string{"-c", key + ".command=" + string(cmd), "-c", key + ".args=" + string(args)}
+}
+
 // Run implements Provider. Codex has no way to turn its shell off; the
 // workspace-write sandbox keeps its commands to the room folder.
 func (c Codex) Run(ctx context.Context, req Request, emit func(Event)) (Result, error) {
@@ -87,12 +99,13 @@ func (c Codex) Run(ctx context.Context, req Request, emit func(Event)) (Result, 
 			args = append(args, "--add-dir", d)
 		}
 	}
+	args = append(args, codexBrowserArgs(req.Browser)...)
 	args = append(args, c.ExtraArgs...)
 	if req.Session != "" {
 		args = append(args, req.Session)
 	}
 	args = append(args, req.Prompt)
-	return runStreaming(ctx, bin, args, req.Dir, "codex", func(r io.Reader) (*Result, error) {
+	return runStreaming(ctx, bin, args, req, "codex", func(r io.Reader) (*Result, error) {
 		return parseCodexStream(r, emit)
 	})
 }

@@ -23,6 +23,25 @@ type Claude struct {
 // There is no shell, per the design.
 const claudeTools = "Read,Write,Edit,MultiEdit,Glob,Grep,WebSearch,WebFetch"
 
+func claudeAllowed(b *MCPServer) string {
+	if b == nil {
+		return claudeTools
+	}
+	return claudeTools + ",mcp__" + BrowserServer
+}
+
+// claudeBrowserArgs passes the browser as this run's only MCP server, so the
+// owner's own Claude MCP setup does not leak into agents.
+func claudeBrowserArgs(b *MCPServer) []string {
+	if b == nil {
+		return nil
+	}
+	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		BrowserServer: map[string]any{"command": b.Command, "args": b.Args},
+	}})
+	return []string{"--mcp-config", string(cfg), "--strict-mcp-config"}
+}
+
 // Name implements Provider.
 func (Claude) Name() string { return "claude" }
 
@@ -85,7 +104,7 @@ func (c Claude) Run(ctx context.Context, req Request, emit func(Event)) (Result,
 	args := []string{"-p", req.Prompt,
 		"--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--permission-mode", "acceptEdits",
-		"--allowedTools", claudeTools, "--disallowedTools", "Bash",
+		"--allowedTools", claudeAllowed(req.Browser), "--disallowedTools", "Bash",
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
@@ -96,8 +115,9 @@ func (c Claude) Run(ctx context.Context, req Request, emit func(Event)) (Result,
 	for _, d := range req.ExtraDirs {
 		args = append(args, "--add-dir", d)
 	}
+	args = append(args, claudeBrowserArgs(req.Browser)...)
 	args = append(args, c.ExtraArgs...)
-	return runStreaming(ctx, bin, args, req.Dir, "claude", func(r io.Reader) (*Result, error) {
+	return runStreaming(ctx, bin, args, req, "claude", func(r io.Reader) (*Result, error) {
 		return parseClaudeStream(r, emit)
 	})
 }
@@ -152,8 +172,8 @@ func parseClaudeStream(r io.Reader, emit func(Event)) (*Result, error) {
 
 // runStreaming starts a CLI, feeds its stdout to parse, and turns the outcome
 // into a Result or a useful error (stderr tail when the stream had no result).
-func runStreaming(ctx context.Context, bin string, args []string, dir, name string, parse func(io.Reader) (*Result, error)) (Result, error) {
-	cmd := command(ctx, bin, args, dir)
+func runStreaming(ctx context.Context, bin string, args []string, req Request, name string, parse func(io.Reader) (*Result, error)) (Result, error) {
+	cmd := command(ctx, bin, args, req.Dir, req.Env)
 	stderr := &tailBuffer{n: 4096}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()

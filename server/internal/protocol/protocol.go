@@ -16,12 +16,20 @@ const (
 	TypeTurnTool    = "turn.tool"    // TurnTool
 	TypeTurnDone    = "turn.done"    // TurnDone
 	TypeTurnFailed  = "turn.failed"  // TurnFailed
+	TypeBrowserDone = "browser.done" // BrowserDone
 )
 
 // Message types sent by the server.
 const (
 	TypeTurnStart  = "turn.start"  // TurnStart
 	TypeTurnCancel = "turn.cancel" // TurnCancel
+	TypeBrowser    = "browser"     // Browser
+)
+
+// Browser actions.
+const (
+	BrowserOpen       = "open"       // show a window so the owner can sign in
+	BrowserScreenshot = "screenshot" // capture an agent's window
 )
 
 // Failure codes in TurnFailed.Code.
@@ -56,12 +64,14 @@ type Hello struct {
 
 // ProviderStatus describes one provider CLI on the computer.
 type ProviderStatus struct {
-	Name      string  `json:"name"`
-	Installed bool    `json:"installed"`
-	Version   string  `json:"version,omitempty"`
-	LoggedIn  bool    `json:"logged_in"`
-	Models    []Model `json:"models"`
-	Error     string  `json:"error,omitempty"`
+	Name      string `json:"name"`
+	Installed bool   `json:"installed"`
+	Version   string `json:"version,omitempty"`
+	LoggedIn  bool   `json:"logged_in"`
+	// Browser reports whether this provider's agents get the browser tools.
+	Browser bool    `json:"browser"`
+	Models  []Model `json:"models"`
+	Error   string  `json:"error,omitempty"`
 }
 
 // Model is one model a provider offers.
@@ -127,4 +137,20 @@ type TurnFailed struct {
 	TurnID  string `json:"turn_id"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
+}
+
+// Browser asks botd to act on the computer's agent browser. botd answers
+// with a BrowserDone carrying the same RequestID.
+type Browser struct {
+	RequestID string `json:"request_id"`
+	Action    string `json:"action"`
+	AgentID   string `json:"agent_id,omitempty"`
+}
+
+// BrowserDone answers a Browser request. Image is a JPEG for screenshots.
+type BrowserDone struct {
+	RequestID string `json:"request_id"`
+	Error     string `json:"error,omitempty"`
+	NoWindow  bool   `json:"no_window,omitempty"`
+	Image     []byte `json:"image,omitempty"`
 }

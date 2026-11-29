@@ -98,9 +98,9 @@ Events: `text_delta`, `tool_use` (name + short summary), `file_changed`,
 
 | Provider | Invocation (to verify while building) | Tool limits |
 | --- | --- | --- |
-| Claude | `claude -p --output-format stream-json --resume <id> --mcp-config <browser>` | `--allowedTools Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,mcp__browser__*`; no Bash |
-| Codex | `codex exec --json`, `codex exec resume <id>`, browser MCP via `-c mcp_servers.browser=...` | sandbox `workspace-write` on the room folder, web search on; Codex cannot fully disable its shell |
-| Antigravity | `agy -p --output-format stream-json --conversation <id> --model <m> --add-dir <wiki>` (checked with agy 1.5.19/1.5.20) | no per-tool allowlist; `--sandbox` restricts the terminal; browser MCP via `--settings` or `agy mcp add` (to verify) |
+| Claude | `claude -p --output-format stream-json --resume <id> --mcp-config <browser> --strict-mcp-config` | `--allowedTools Read,Write,Edit,MultiEdit,Glob,Grep,WebSearch,WebFetch,mcp__bot-browser`; no Bash |
+| Codex | `codex exec --json`, `codex exec resume <id>`, browser MCP via `-c mcp_servers.bot-browser.command=… -c mcp_servers.bot-browser.args=[…]` | sandbox `workspace-write` on the room folder; Codex cannot fully disable its shell |
+| Antigravity | `agy -p --output-format stream-json --conversation <id> --model <m> --add-dir <wiki>` (checked with agy 1.5.19/1.5.20) | no per-tool allowlist; browser MCP only through agy's global `~/.gemini/config/mcp_config.json` (see Browser) |
 
 Each CLI uses the owner's own login on that computer; the server stores no API
 keys.
@@ -119,27 +119,42 @@ computer's browser cookie jar:
 
 ## Browser
 
-Each computer runs one Chrome instance per `botd`, owned by the daemon:
+Each computer has one agent Chrome, separate from the owner's own Chrome:
 
 - **Shared cookies.** All agents on a computer use the same persistent Chrome
   profile (`~/.bot/chrome-profile`), so they share its cookies, logins and
-  local storage. The owner signs in to sites once in that profile, for example
-  through a "Open browser" button in the web app that shows the window on that
-  computer.
+  local storage. The owner signs in to sites once in that profile through
+  "Open browser" on the computer card in Settings (or `botd browser` on the
+  computer), which shows a window of it there.
 - **Why a dedicated profile, not the owner's everyday Chrome profile.** Chrome
   refuses remote debugging on its default profile, and its cookie store is
   encrypted with the macOS Keychain, so copying it is fragile. A dedicated
   profile the owner logs into is the reliable way to give agents a logged-in
   host browser.
-- **Isolation.** `botd` starts Chrome with `--remote-debugging-port` bound to
-  `127.0.0.1` and gives each agent turn its own window (CDP target). The
-  agent's tabs are tracked and kept between turns of the same agent, and
-  closed when the agent is removed.
-- **Control.** Each turn gets a Playwright MCP server attached to that
-  Chrome over CDP (`--cdp-endpoint`) and scoped to the
-  agent's window. Providers load it through their MCP config.
-- **Visibility.** Screenshots the agent takes are uploaded as message
-  attachments; the web app can show a live screenshot of the agent's window.
+- **Launch.** Chrome starts on first use with `--remote-debugging-port=0`
+  (loopback only; the chosen port is read from `DevToolsActivePort` in the
+  profile) and in its own process session, so stopping a turn never takes
+  Chrome or the other agents' windows down with it.
+- **Control.** `botd browser-mcp` is a small stdio MCP server inside botd that
+  speaks the DevTools Protocol directly. Each provider CLI starts it for a turn
+  with the agent ID and room folder. Tools: `browser_navigate`,
+  `browser_snapshot` (numbered interactive elements plus visible text; password
+  values are never read), `browser_click`, `browser_type`,
+  `browser_press_key`, `browser_scroll`, `browser_back` and
+  `browser_screenshot`. Only http and https URLs open.
+- **Isolation.** Each agent gets its own window, created on its first browser
+  call and remembered in `~/.bot/browser/windows.json`, so its tabs stay where
+  they were between turns. A per-agent lock serializes actions when one agent
+  runs in two rooms at once. A link that opens a new tab moves the agent to it.
+- **agy.** agy only reads MCP servers from its global config, so the owner
+  opts in once with `botd agy-browser on` (`agy mcp add bot-browser <botd>
+  browser-mcp`). botd passes the agent and room in the environment, which the
+  server inherits; outside a bot turn it offers no tools. Settings shows
+  whether each provider has the browser.
+- **Visibility.** `browser_screenshot` saves a PNG under `screenshots/` in the
+  room files, so it syncs and shows as a file chip. The room's agent list has
+  a live view of each agent's window (a JPEG every 2 seconds, fetched from
+  botd over the daemon connection).
 
 Because agents share logins, any agent can act as the owner on every site the
 profile is signed in to. v1 accepts this (single owner); per-agent profiles
@@ -243,14 +258,14 @@ Makefile           dev, build, test, check
 
 - A message with no `@mention` wakes no agent.
 - Start with an empty database; nothing is migrated from the old system.
-- Browser control uses Playwright MCP: its accessibility-snapshot tools keep
-  agent context small, it attaches to the shared Chrome over CDP, and Claude,
-  Codex and agy all load it as a standard MCP server.
+- Browser control is botd's own MCP server over CDP rather than Playwright
+  MCP: Playwright attached over CDP cannot keep each agent to its own window,
+  and a Go server needs no Node runtime on the computer.
 - `agy` has a print mode with `stream-json` output like `claude -p`.
 - The server never calls an LLM; see Wiki memory.
 
 ## Open questions
 
-1. `agy`: confirm how to give one turn an MCP server without changing the
-   owner's global agy config, and whether its tools can be limited to files,
-   web and browser.
+1. `agy`: whether its tools can be limited to files, web and browser, and
+   whether a future version takes MCP servers per run. Its own built-in
+   browser tools are still offered; the prompt steers agents to bot-browser.

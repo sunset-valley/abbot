@@ -36,6 +36,9 @@ The server marks replies that were running during a restart as failed;
    `botd install` again after installing a new CLI elsewhere.
 5. `botd status` shows the pairing and whether the job is loaded;
    `botd uninstall` removes the job.
+6. Install Google Chrome, then click "Open browser" on the computer card in
+   Settings and sign in to the sites agents should use. For agy agents, run
+   `botd agy-browser on` once.
 
 Because launchd agents run inside the user's login session, keep the Mac mini
 signed in to that user (automatic login, or never log out) so `botd` and the

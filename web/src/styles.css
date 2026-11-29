@@ -644,3 +644,13 @@ pre {
   white-space: pre-wrap;
   margin: 0;
 }
+
+.browser-view {
+  width: min(1280px, 94vw);
+}
+
+.browser-view .preview-body img {
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}

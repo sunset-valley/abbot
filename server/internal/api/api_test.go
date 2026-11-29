@@ -421,3 +421,58 @@ func TestAgentsMentionEachOther(t *testing.T) {
 		t.Fatalf("files not recorded: %+v", msgs[1])
 	}
 }
+
+func TestAgentBrowser(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var a store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &a)
+
+	// The fake daemon answers browser requests: open succeeds, the first
+	// screenshot has no window, the second returns an image.
+	go func() {
+		shots := 0
+		for {
+			_, data, err := daemon.conn.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var env protocol.Envelope
+			json.Unmarshal(data, &env)
+			if env.Type != protocol.TypeBrowser {
+				continue
+			}
+			var m protocol.Browser
+			json.Unmarshal(env.Data, &m)
+			res := protocol.BrowserDone{RequestID: m.RequestID}
+			if m.Action == protocol.BrowserScreenshot {
+				if m.AgentID != a.ID {
+					res.Error = "wrong agent"
+				} else if shots++; shots == 1 {
+					res.NoWindow = true
+				} else {
+					res.Image = []byte("JPEG")
+				}
+			}
+			frame, _ := protocol.Encode(protocol.TypeBrowserDone, res)
+			daemon.conn.Write(context.Background(), websocket.MessageText, frame)
+		}
+	}()
+
+	if code := e.do("POST", "/api/computers/"+computerID+"/browser", nil, nil); code != http.StatusNoContent {
+		t.Fatalf("open browser: %d", code)
+	}
+	if code := e.do("GET", "/api/agents/"+a.ID+"/browser/screenshot", nil, nil); code != http.StatusNotFound {
+		t.Fatalf("screenshot without a window: %d", code)
+	}
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/agents/"+a.ID+"/browser/screenshot", nil)
+	res, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || string(body) != "JPEG" {
+		t.Fatalf("screenshot: %d %q %q", res.StatusCode, res.Header.Get("Content-Type"), body)
+	}
+}

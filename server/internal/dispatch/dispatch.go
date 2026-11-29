@@ -53,6 +53,8 @@ type Dispatcher struct {
 	running map[string]*turn // agent|room -> running turn
 	byID    map[string]*turn // turn ID -> running turn
 	pending map[string]int   // agent|room -> hop of a mention that arrived while running
+
+	browserWaits map[string]browserWait // browser request ID -> waiter
 }
 
 type turn struct {
@@ -71,10 +73,11 @@ type turn struct {
 func New(st *store.Store, h *hub.Hub, logger *slog.Logger) *Dispatcher {
 	return &Dispatcher{
 		store: st, hub: h, logger: logger,
-		conns:   map[string]Conn{},
-		running: map[string]*turn{},
-		byID:    map[string]*turn{},
-		pending: map[string]int{},
+		conns:        map[string]Conn{},
+		browserWaits: map[string]browserWait{},
+		running:      map[string]*turn{},
+		byID:         map[string]*turn{},
+		pending:      map[string]int{},
 	}
 }
 
@@ -276,6 +279,9 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 		b.WriteString("Your working directory holds the room's shared files: read them when relevant, and save documents ")
 		b.WriteString("you produce there so the owner and other agents can use them. Refer to files by their path relative ")
 		b.WriteString("to that directory (for example notes/plan.md), never by absolute path or file:// link.\n")
+		b.WriteString("If you have the bot-browser tools (browser_navigate, browser_snapshot, browser_click and so on), they drive ")
+		b.WriteString("your own window of a real Chrome that shares the owner's signed-in sessions; prefer them over any other ")
+		b.WriteString("browser tool. Use browser_screenshot to show the owner a page: it saves the image in the room files.\n")
 		if p := strings.TrimSpace(agent.SystemPrompt); p != "" {
 			b.WriteString("\nYour instructions:\n" + p + "\n")
 		}
@@ -370,6 +376,9 @@ func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
 			return
 		}
 		d.complete(t, m)
+
+	case protocol.TypeBrowserDone:
+		d.browserDone(computerID, env.Data)
 
 	case protocol.TypeTurnFailed:
 		var m protocol.TurnFailed

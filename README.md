@@ -44,6 +44,10 @@ folders in `~/.bot` (override with `BOTD_HOME`).
 - `botd run`: connect and run agent turns; reconnects on its own.
 - `botd install` / `botd uninstall`: run botd at login as a launchd user agent
   (macOS). `botd status` shows pairing and launchd state.
+- `botd browser`: open a window of the agents' Chrome to sign in to sites
+  (the same as "Open browser" in Settings).
+- `botd agy-browser on|off`: give agy agents the browser by adding botd's MCP
+  server to agy's global config. Claude and Codex agents get it per turn.
 
 Providers, each used through its own CLI login on that computer:
 

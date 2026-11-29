@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/sunset-valley/abbot/server/internal/botd/browser"
 	"github.com/sunset-valley/abbot/server/internal/botd/config"
 	"github.com/sunset-valley/abbot/server/internal/botd/provider"
 	"github.com/sunset-valley/abbot/server/internal/botd/workspace"
@@ -38,6 +39,9 @@ type Daemon struct {
 	Version   string
 	Providers []provider.Provider
 	Logger    *slog.Logger
+	// Executable is botd's own path, which provider CLIs start as the
+	// browser MCP server. Empty disables the browser.
+	Executable string
 
 	mu      sync.Mutex
 	conn    *websocket.Conn
@@ -125,6 +129,11 @@ func (d *Daemon) session(ctx context.Context) error {
 			if json.Unmarshal(env.Data, &m) == nil {
 				d.startTurn(sessCtx, m)
 			}
+		case protocol.TypeBrowser:
+			var m protocol.Browser
+			if json.Unmarshal(env.Data, &m) == nil {
+				go d.browser(sessCtx, m)
+			}
 		case protocol.TypeTurnCancel:
 			var m protocol.TurnCancel
 			if json.Unmarshal(env.Data, &m) == nil {
@@ -160,7 +169,66 @@ func (d *Daemon) detect(ctx context.Context) []protocol.ProviderStatus {
 		}()
 	}
 	wg.Wait()
+	chrome := d.Executable != "" && browser.Installed()
+	for i := range out {
+		if out[i].Name == "agy" {
+			// agy only reads MCP servers from its global config.
+			out[i].Browser = chrome && browser.AgyRegistered()
+		} else {
+			out[i].Browser = chrome
+		}
+	}
 	return out
+}
+
+func (d *Daemon) chrome() browser.Chrome {
+	home, err := filepath.Abs(d.Home)
+	if err != nil {
+		home = d.Home
+	}
+	return browser.Chrome{Home: home}
+}
+
+// browser runs one browser request from the owner.
+func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	res := protocol.BrowserDone{RequestID: m.RequestID}
+	switch m.Action {
+	case protocol.BrowserOpen:
+		if err := browser.OpenWindow(ctx, d.chrome()); err != nil {
+			res.Error = err.Error()
+		}
+	case protocol.BrowserScreenshot:
+		img, err := browser.CaptureAgent(ctx, d.chrome(), m.AgentID)
+		if errors.Is(err, browser.ErrNoWindow) {
+			res.NoWindow = true
+		} else if err != nil {
+			res.Error = err.Error()
+		}
+		res.Image = img
+	default:
+		res.Error = "unknown browser action " + m.Action
+	}
+	d.send(protocol.TypeBrowserDone, res)
+}
+
+// browserFor describes the browser MCP server for one turn. Codex and Claude
+// get the agent and room as arguments; agy, whose MCP config is global, gets
+// them through the environment.
+func (d *Daemon) browserFor(agentID, dir string) (*provider.MCPServer, []string) {
+	if d.Executable == "" {
+		return nil, nil
+	}
+	home := d.chrome().Home
+	return &provider.MCPServer{
+		Command: d.Executable,
+		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", home},
+	}, []string{
+		browser.EnvAgent + "=" + agentID,
+		browser.EnvDir + "=" + dir,
+		browser.EnvHome + "=" + home,
+	}
 }
 
 func (d *Daemon) send(typ string, data any) {
@@ -211,6 +279,9 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 	}
 	dir, err := RoomDir(d.Home, m.RoomID)
 	if err == nil {
+		dir, err = filepath.Abs(dir)
+	}
+	if err == nil {
 		err = os.MkdirAll(dir, 0o755)
 	}
 	if err != nil {
@@ -242,7 +313,9 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			fail(protocol.CodeProviderError, "could not sync the room files: "+err.Error())
 			return
 		}
-		res, err := p.Run(turnCtx, provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Dir: dir}, func(e provider.Event) {
+		mcp, env := d.browserFor(m.Agent.ID, dir)
+		req := provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Dir: dir, Browser: mcp, Env: env}
+		res, err := p.Run(turnCtx, req, func(e provider.Event) {
 			switch {
 			case e.Session != "":
 				d.send(protocol.TypeTurnSession, protocol.TurnSession{TurnID: m.TurnID, Session: e.Session})

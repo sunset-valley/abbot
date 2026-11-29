@@ -78,6 +78,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("POST /api/turns/{id}/cancel", s.owner(s.cancelTurn))
 
 	s.registerFileRoutes(mux)
+	s.registerBrowserRoutes(mux)
 
 	mux.HandleFunc("POST /api/daemon/pair", s.pair)
 	mux.HandleFunc("GET /api/daemon/connect", s.daemonConnect)

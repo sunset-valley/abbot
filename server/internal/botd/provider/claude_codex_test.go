@@ -97,3 +97,22 @@ func TestParseCodexModels(t *testing.T) {
 		t.Fatalf("got %+v", models)
 	}
 }
+
+func TestBrowserArgs(t *testing.T) {
+	b := &MCPServer{Command: "/opt/bot d/botd", Args: []string{"browser-mcp", "--agent", "agent_1"}}
+	got := strings.Join(codexBrowserArgs(b), " ")
+	want := `-c mcp_servers.bot-browser.command="/opt/bot d/botd" -c mcp_servers.bot-browser.args=["browser-mcp","--agent","agent_1"]`
+	if got != want {
+		t.Fatalf("codex args\n got %s\nwant %s", got, want)
+	}
+	c := claudeBrowserArgs(b)
+	if len(c) != 3 || c[0] != "--mcp-config" || c[2] != "--strict-mcp-config" || !strings.Contains(c[1], `"bot-browser":{"args":["browser-mcp","--agent","agent_1"],"command":"/opt/bot d/botd"}`) {
+		t.Fatalf("claude args %q", c)
+	}
+	if claudeAllowed(b) != claudeTools+",mcp__bot-browser" || claudeAllowed(nil) != claudeTools {
+		t.Fatal("claude allowed tools")
+	}
+	if codexBrowserArgs(nil) != nil || claudeBrowserArgs(nil) != nil {
+		t.Fatal("no browser should add no args")
+	}
+}

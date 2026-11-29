@@ -27,7 +27,21 @@ type Request struct {
 	Dir     string // working directory
 	// ExtraDirs are more directories the agent may read (the wiki copy).
 	ExtraDirs []string
+	// Env is added to the CLI's environment.
+	Env []string
+	// Browser, when set, is the stdio MCP server that gives the agent its
+	// browser window. Providers register it under BrowserServer.
+	Browser *MCPServer
 }
+
+// MCPServer is a stdio MCP server command.
+type MCPServer struct {
+	Command string
+	Args    []string
+}
+
+// BrowserServer is the MCP server name of the browser.
+const BrowserServer = "bot-browser"
 
 // Event is streamed while a turn runs. Exactly one field is set.
 type Event struct {
@@ -74,9 +88,12 @@ func lookPath(name string) (string, error) {
 
 // command builds a CLI process in its own process group, so cancelling a
 // turn also stops anything the CLI started.
-func command(ctx context.Context, bin string, args []string, dir string) *exec.Cmd {
+func command(ctx context.Context, bin string, args []string, dir string, env []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)

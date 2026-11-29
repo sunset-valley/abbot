@@ -1,0 +1,82 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/sunset-valley/abbot/server/internal/dispatch"
+	"github.com/sunset-valley/abbot/server/internal/protocol"
+	"github.com/sunset-valley/abbot/server/internal/store"
+)
+
+func (s *server) registerBrowserRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/computers/{id}/browser", s.owner(s.openBrowser))
+	mux.HandleFunc("GET /api/agents/{id}/browser/screenshot", s.owner(s.agentScreenshot))
+}
+
+// openBrowser shows a window of the computer's agent browser, where the owner
+// signs in to sites the agents then share.
+func (s *server) openBrowser(w http.ResponseWriter, r *http.Request) {
+	c, err := s.Store.GetComputer(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "COMPUTER_NOT_FOUND", "computer not found")
+		return
+	}
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	res, ok := s.browser(w, r, c.ID, protocol.BrowserOpen, "")
+	if !ok {
+		return
+	}
+	if res.Error != "" {
+		writeError(w, http.StatusBadGateway, "BROWSER_FAILED", res.Error)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// agentScreenshot returns a JPEG of what the agent's window shows now.
+func (s *server) agentScreenshot(w http.ResponseWriter, r *http.Request) {
+	a, err := s.Store.GetAgent(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "agent not found")
+		return
+	}
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	res, ok := s.browser(w, r, a.ComputerID, protocol.BrowserScreenshot, a.ID)
+	if !ok {
+		return
+	}
+	switch {
+	case res.NoWindow:
+		writeError(w, http.StatusNotFound, "NO_WINDOW", a.Name+" has not opened the browser yet")
+	case res.Error != "":
+		writeError(w, http.StatusBadGateway, "BROWSER_FAILED", res.Error)
+	default:
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(res.Image)
+	}
+}
+
+func (s *server) browser(w http.ResponseWriter, r *http.Request, computerID, action, agentID string) (protocol.BrowserDone, bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	res, err := s.Dispatcher.Browser(ctx, computerID, action, agentID)
+	switch {
+	case errors.Is(err, dispatch.ErrOffline):
+		writeError(w, http.StatusConflict, "COMPUTER_OFFLINE", "the computer is offline")
+		return res, false
+	case err != nil:
+		writeError(w, http.StatusGatewayTimeout, "BROWSER_TIMEOUT", "the computer did not answer in time")
+		return res, false
+	}
+	return res, true
+}

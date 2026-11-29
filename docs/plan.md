@@ -90,8 +90,8 @@ downloads the result.
   (`~/.bot/chrome-profile`), remote debugging on `127.0.0.1` only.
 - "Open browser" action in the web app shows that window so the owner can sign
   in to sites once.
-- Playwright MCP attached over CDP, one window per agent, tabs kept between
-  that agent's turns; wired into all three providers.
+- A browser MCP server inside botd over CDP, one window per agent, tabs kept
+  between that agent's turns; wired into all three providers.
 - Screenshots as message attachments; live screenshot of an agent's window in
   the web app.
 

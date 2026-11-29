@@ -90,7 +90,7 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 		args = append(args, "--add-dir", d)
 	}
 	args = append(args, a.ExtraArgs...)
-	return runStreaming(ctx, bin, args, req.Dir, "agy", func(r io.Reader) (*Result, error) {
+	return runStreaming(ctx, bin, args, req, "agy", func(r io.Reader) (*Result, error) {
 		return parseAgyStream(r, emit)
 	})
 }

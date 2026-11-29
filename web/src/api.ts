@@ -17,6 +17,8 @@ export interface ProviderStatus {
   installed: boolean;
   version?: string;
   logged_in: boolean;
+  /** Whether this provider's agents get the browser tools. */
+  browser?: boolean;
   models: Model[];
   error?: string;
 }
@@ -155,6 +157,25 @@ export const api = {
     request<void>("PATCH", `/api/computers/${id}`, { name }),
   deleteComputer: (id: string) =>
     request<void>("DELETE", `/api/computers/${id}`),
+  openBrowser: (id: string) =>
+    request<void>("POST", `/api/computers/${id}/browser`),
+  /** A JPEG of the agent's browser window, as an object URL. */
+  agentScreenshot: async (id: string): Promise<string> => {
+    const res = await fetch(`/api/agents/${id}/browser/screenshot`, {
+      credentials: "same-origin",
+    });
+    if (!res.ok) {
+      const data: unknown = await res.json().catch(() => ({}));
+      const err = (data as { error?: { code?: string; message?: string } })
+        .error;
+      throw new ApiError(
+        res.status,
+        err?.code ?? "UNKNOWN",
+        err?.message ?? res.statusText,
+      );
+    }
+    return URL.createObjectURL(await res.blob());
+  },
 
   agents: () => request<Agent[]>("GET", "/api/agents"),
   createAgent: (input: AgentInput) =>
