@@ -136,6 +136,9 @@ func run(logger *slog.Logger) error {
 
 	events := hub.New()
 	dispatcher := dispatch.New(db, events, logger)
+	wikiCfg := dispatch.DefaultWikiConfig
+	wikiCfg.Idle = cfg.WikiIdle
+	go dispatcher.RunWiki(ctx, wikiCfg)
 	roomFiles := files.New(cfg.DataDir)
 	opts := api.Options{
 		Store: db, Hub: events, Dispatcher: dispatcher, Files: roomFiles,

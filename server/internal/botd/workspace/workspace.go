@@ -38,8 +38,8 @@ type remoteFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-func (c *Client) do(ctx context.Context, method, roomID, suffix string, body io.Reader) (*http.Response, error) {
-	u := strings.TrimRight(c.ServerURL, "/") + "/api/daemon/rooms/" + url.PathEscape(roomID) + "/files" + suffix
+func (c *Client) do(ctx context.Context, method, base, suffix string, body io.Reader) (*http.Response, error) {
+	u := strings.TrimRight(c.ServerURL, "/") + base + suffix
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return nil, err
@@ -69,6 +69,16 @@ type Workspace struct {
 	RoomID string
 	Dir    string // the folder agents work in
 	State  string // JSON file recording path -> sha256 at the last sync
+	// Endpoint overrides the server path of the file API, for the wiki
+	// (/api/daemon/wiki/files). Empty means the room's files.
+	Endpoint string
+}
+
+func (w *Workspace) base() string {
+	if w.Endpoint != "" {
+		return w.Endpoint
+	}
+	return "/api/daemon/rooms/" + url.PathEscape(w.RoomID) + "/files"
 }
 
 // Locks serializes syncs per room on this computer, since agents of the same
@@ -120,7 +130,7 @@ func (w *Workspace) Pull(ctx context.Context) error {
 	if err := os.MkdirAll(w.Dir, 0o755); err != nil {
 		return err
 	}
-	res, err := w.Client.do(ctx, http.MethodGet, w.RoomID, "", nil)
+	res, err := w.Client.do(ctx, http.MethodGet, w.base(), "", nil)
 	if err != nil {
 		return err
 	}
@@ -150,7 +160,7 @@ func (w *Workspace) Pull(ctx context.Context) error {
 }
 
 func (w *Workspace) download(ctx context.Context, rel string) error {
-	res, err := w.Client.do(ctx, http.MethodGet, w.RoomID, contentSuffix(rel), nil)
+	res, err := w.Client.do(ctx, http.MethodGet, w.base(), contentSuffix(rel), nil)
 	if err != nil {
 		return err
 	}
@@ -229,7 +239,7 @@ func (w *Workspace) Push(ctx context.Context) ([]string, error) {
 		if _, ok := next[p]; ok {
 			continue
 		}
-		res, err := w.Client.do(ctx, http.MethodDelete, w.RoomID, contentSuffix(p), nil)
+		res, err := w.Client.do(ctx, http.MethodDelete, w.base(), contentSuffix(p), nil)
 		if err != nil {
 			return changed, err
 		}
@@ -248,7 +258,7 @@ func (w *Workspace) upload(ctx context.Context, rel, p string) error {
 	defer f.Close()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	res, err := w.Client.do(ctx, http.MethodPut, w.RoomID, contentSuffix(rel), f)
+	res, err := w.Client.do(ctx, http.MethodPut, w.base(), contentSuffix(rel), f)
 	if err != nil {
 		return err
 	}

@@ -189,6 +189,27 @@ func (d *Daemon) chrome() browser.Chrome {
 	return browser.Chrome{Home: home}
 }
 
+// syncWiki refreshes the agents' read-only copy of the wiki and returns its
+// folder, or false if the wiki is empty or could not be synced (a turn never
+// fails for lack of memory).
+func (d *Daemon) syncWiki(ctx context.Context, client *workspace.Client) (string, bool) {
+	dir, err := filepath.Abs(filepath.Join(d.Home, "wiki"))
+	if err != nil {
+		return "", false
+	}
+	ws := &workspace.Workspace{Client: client, Dir: dir, State: dir + ".sync.json", Endpoint: "/api/daemon/wiki/files"}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := ws.Pull(ctx); err != nil {
+		d.Logger.Warn("botd.wiki_sync_failed", "error", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) == 0 {
+		return "", false
+	}
+	return dir, true
+}
+
 // browser runs one browser request from the owner.
 func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
@@ -277,7 +298,15 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		fail(protocol.CodeProviderMissing, fmt.Sprintf("botd on this computer does not support the %s provider", m.Agent.Provider))
 		return
 	}
+	wiki := m.Kind == protocol.KindWiki
+	if wiki && !safeID.MatchString(m.JobID) {
+		fail(protocol.CodeProviderError, "invalid wiki job")
+		return
+	}
 	dir, err := RoomDir(d.Home, m.RoomID)
+	if wiki {
+		dir = filepath.Join(d.Home, "wiki-work")
+	}
 	if err == nil {
 		dir, err = filepath.Abs(dir)
 	}
@@ -285,14 +314,15 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		err = os.MkdirAll(dir, 0o755)
 	}
 	if err != nil {
-		fail(protocol.CodeProviderError, "could not prepare the room folder: "+err.Error())
+		fail(protocol.CodeProviderError, "could not prepare the working folder: "+err.Error())
 		return
 	}
-	ws := &workspace.Workspace{
-		Client: &workspace.Client{ServerURL: d.Pairing.ServerURL, Token: d.Pairing.Token},
-		RoomID: m.RoomID,
-		Dir:    dir,
-		State:  dir + ".sync.json",
+	client := &workspace.Client{ServerURL: d.Pairing.ServerURL, Token: d.Pairing.Token}
+	ws := &workspace.Workspace{Client: client, RoomID: m.RoomID, Dir: dir, State: dir + ".sync.json"}
+	if wiki {
+		// The librarian edits a working copy of the wiki; its writes are
+		// accepted only while this job runs.
+		ws.Endpoint = "/api/daemon/wiki/jobs/" + m.JobID + "/files"
 	}
 	turnCtx, cancel := context.WithCancel(ctx)
 	d.mu.Lock()
@@ -313,8 +343,15 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			fail(protocol.CodeProviderError, "could not sync the room files: "+err.Error())
 			return
 		}
-		mcp, env := d.browserFor(m.Agent.ID, dir)
-		req := provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Dir: dir, Browser: mcp, Env: env}
+		req := provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Dir: dir}
+		if !wiki {
+			req.Browser, req.Env = d.browserFor(m.Agent.ID, dir)
+			if wikiDir, ok := d.syncWiki(turnCtx, client); ok {
+				req.ExtraDirs = []string{wikiDir}
+				req.Prompt += "\n\n(Your long-term memory is a wiki of what earlier conversations established, at " + wikiDir +
+					". Start at index.md and read the pages that could help. It is read-only: if you learn something worth remembering, say it in the room.)"
+			}
+		}
 		res, err := p.Run(turnCtx, req, func(e provider.Event) {
 			switch {
 			case e.Session != "":

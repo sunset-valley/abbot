@@ -82,12 +82,19 @@ type Model struct {
 
 // TurnStart asks botd to run one agent turn.
 type TurnStart struct {
-	TurnID  string    `json:"turn_id"`
+	TurnID string `json:"turn_id"`
+	// Kind is empty for a room turn, or KindWiki for a librarian job, which
+	// works on the wiki instead of the room's files.
+	Kind    string    `json:"kind,omitempty"`
+	JobID   string    `json:"job_id,omitempty"`
 	RoomID  string    `json:"room_id"`
 	Agent   TurnAgent `json:"agent"`
 	Session string    `json:"session,omitempty"` // provider session to resume
 	Prompt  string    `json:"prompt"`
 }
+
+// KindWiki marks a librarian turn.
+const KindWiki = "wiki"
 
 // TurnAgent is the agent configuration a turn needs.
 type TurnAgent struct {

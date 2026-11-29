@@ -20,7 +20,8 @@ export type ServerEvent =
       };
     }
   | { type: "computer.updated"; data: { id: string; online: boolean } }
-  | { type: "files.changed"; data: { room_id: string } };
+  | { type: "files.changed"; data: { room_id: string } }
+  | { type: "wiki.changed"; data: { job_id?: string; path?: string } };
 
 type Listener = (e: ServerEvent) => void;
 
@@ -35,6 +36,7 @@ const types = [
   "turn.tool",
   "computer.updated",
   "files.changed",
+  "wiki.changed",
 ] as const;
 
 function connect() {

@@ -5,7 +5,9 @@ import {
   type Agent,
   type Computer,
   type SlackStatus,
+  type WikiStatus,
 } from "../api";
+import { subscribe } from "../events";
 import { useData } from "../data";
 
 export function SettingsPage() {
@@ -26,8 +28,97 @@ export function SettingsPage() {
           agents={agents.filter((a) => a.computer_id === c.id)}
         />
       ))}
+      <MemorySection />
       <SlackSection />
     </div>
+  );
+}
+
+function MemorySection() {
+  const { agents, rooms } = useData();
+  const [status, setStatus] = useState<WikiStatus | null>(null);
+  const [note, setNote] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setStatus(await api.wikiStatus());
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    return subscribe((e) => {
+      if (e.type === "ready" || e.type === "wiki.changed") void load();
+    });
+  }, [load]);
+
+  async function choose(agentId: string) {
+    try {
+      await api.setLibrarian(agentId);
+      await load();
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }
+
+  async function ingest() {
+    setNote("");
+    try {
+      await api.ingestWiki();
+      setNote("The librarian is reading.");
+      await load();
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }
+
+  const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
+  return (
+    <section className="card">
+      <h3>Memory</h3>
+      <p className="muted small">
+        The librarian turns conversations into the wiki after a room has been
+        quiet for a while. Every agent can read the wiki.
+      </p>
+      <div className="add-member">
+        <select
+          value={status?.librarian_agent_id ?? ""}
+          onChange={(e) => void choose(e.target.value)}
+          aria-label="Librarian agent"
+        >
+          <option value="">No librarian (memory off)</option>
+          {agents.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} ({a.provider})
+            </option>
+          ))}
+        </select>
+        <button
+          onClick={() => void ingest()}
+          disabled={!status?.librarian_agent_id || status.running}
+        >
+          {status?.running ? "Reading…" : "Remember now"}
+        </button>
+      </div>
+      {note && <p className="small">{note}</p>}
+      {status && status.jobs.length > 0 && (
+        <ul className="agent-list">
+          {status.jobs.slice(0, 8).map((j) => (
+            <li key={j.id}>
+              <span className="small">
+                {new Date(j.created_at).toLocaleString()} ·{" "}
+                {roomName(j.room_id)} #{j.from_seq}–{j.to_seq} ·{" "}
+                <strong>{j.status}</strong>
+                {j.summary && ` · ${j.summary}`}
+                {j.error && <span className="error"> · {j.error}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

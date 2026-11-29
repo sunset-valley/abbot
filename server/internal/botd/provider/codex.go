@@ -94,11 +94,8 @@ func (c Codex) Run(ctx context.Context, req Request, emit func(Event)) (Result, 
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
 	}
-	if req.Session == "" {
-		for _, d := range req.ExtraDirs {
-			args = append(args, "--add-dir", d)
-		}
-	}
+	// ExtraDirs are not passed: --add-dir would make them writable, and the
+	// workspace-write sandbox already lets Codex read anywhere.
 	args = append(args, codexBrowserArgs(req.Browser)...)
 	args = append(args, c.ExtraArgs...)
 	if req.Session != "" {

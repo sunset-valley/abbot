@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -474,5 +475,120 @@ func TestAgentBrowser(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || string(body) != "JPEG" {
 		t.Fatalf("screenshot: %d %q %q", res.StatusCode, res.Header.Get("Content-Type"), body)
+	}
+}
+
+func TestWikiIngest(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	token := e.lastToken
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Garden"}, &room)
+	var lib store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "agy"}, &lib)
+
+	// Without a librarian nothing starts.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "The tomatoes go in bed 3."}, nil)
+	var noted store.Message
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "My bank PIN is 1234"}, &noted)
+	if code := e.do("POST", "/api/wiki/ingest", nil, nil); code != http.StatusConflict {
+		t.Fatalf("ingest without librarian: %d", code)
+	}
+	// The owner excludes one message from memory.
+	var forgotten store.Message
+	if code := e.do("PATCH", "/api/messages/"+noted.ID, map[string]bool{"memory": false}, &forgotten); code != 200 || forgotten.Memory {
+		t.Fatalf("exclude message: %d %+v", code, forgotten)
+	}
+	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": lib.ID}, nil)
+	if code := e.do("POST", "/api/wiki/ingest", nil, nil); code != http.StatusAccepted {
+		t.Fatalf("ingest: %d", code)
+	}
+	start := daemon.expectStart()
+	if start.Kind != protocol.KindWiki || start.JobID == "" || start.Agent.ID != lib.ID {
+		t.Fatalf("wiki start %+v", start)
+	}
+	if !strings.Contains(start.Prompt, "[#1] owner") || !strings.Contains(start.Prompt, "bed 3") || strings.Contains(start.Prompt, "PIN") {
+		t.Fatalf("librarian prompt:\n%s", start.Prompt)
+	}
+
+	// The librarian writes through its job; others cannot.
+	jobFiles := "/api/daemon/wiki/jobs/" + start.JobID + "/files/content?path="
+	if res := e.raw("PUT", jobFiles+"projects/garden.md", token, "# Garden\n\nTomatoes: bed 3 (room \"Garden\", #1)\n"); res.StatusCode != 200 {
+		t.Fatalf("librarian write: %d", res.StatusCode)
+	}
+	e.raw("PUT", jobFiles+"index.md", token, "- [Garden](projects/garden.md): the vegetable garden\n")
+	if res := e.raw("PUT", "/api/daemon/wiki/jobs/wjob_00000000000000000000000000000000/files/content?path=x.md", token, "x"); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("write to another job: %d", res.StatusCode)
+	}
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "Added projects/garden.md", Files: []string{"index.md", "projects/garden.md"}})
+
+	var status struct {
+		Running bool            `json:"running"`
+		Jobs    []store.WikiJob `json:"jobs"`
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		e.do("GET", "/api/wiki/status", nil, &status)
+		if len(status.Jobs) == 1 && status.Jobs[0].Status == "complete" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if status.Running || len(status.Jobs) != 1 || status.Jobs[0].Summary != "Added projects/garden.md" || status.Jobs[0].ToSeq != 2 {
+		t.Fatalf("status %+v", status)
+	}
+	if res := e.raw("PUT", jobFiles+"late.md", token, "x"); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("write after the job: %d", res.StatusCode)
+	}
+	if seq, _ := e.store.WikiCheckpoint(context.Background(), room.ID); seq != 2 {
+		t.Fatalf("checkpoint %d", seq)
+	}
+	// Nothing new: no second job.
+	if code := e.do("POST", "/api/wiki/ingest", nil, nil); code != http.StatusConflict {
+		t.Fatalf("ingest with nothing new: %d", code)
+	}
+
+	// Pages, the read-only copy, owner edits, history and revert.
+	var pages []store.WikiPage
+	e.do("GET", "/api/wiki", nil, &pages)
+	if len(pages) != 2 || pages[1].Path != "projects/garden.md" {
+		t.Fatalf("pages %+v", pages)
+	}
+	res := e.raw("GET", "/api/daemon/wiki/files/content?path=projects/garden.md", token, "")
+	body, _ := io.ReadAll(res.Body)
+	if !strings.Contains(string(body), "bed 3") {
+		t.Fatalf("daemon read %q", body)
+	}
+	if res := e.raw("PUT", "/api/daemon/wiki/files/content?path=x.md", token, "x"); res.StatusCode < 400 {
+		t.Fatalf("read-only copy accepted a write: %d", res.StatusCode)
+	}
+	var page store.WikiRevision
+	e.do("PUT", "/api/wiki/page?path=projects/garden.md", map[string]string{"body": "# Garden\n\nTomatoes: bed 4.\n"}, &page)
+	if page.Author != store.WikiOwner {
+		t.Fatalf("owner edit %+v", page)
+	}
+	var hist []store.WikiRevision
+	e.do("GET", "/api/wiki/history?path=projects/garden.md", nil, &hist)
+	if len(hist) != 2 || hist[1].Author != store.WikiLibrarian || len(hist[1].Sources) != 1 || hist[1].Sources[0].RoomID != room.ID || hist[1].Sources[0].ToSeq != 2 {
+		t.Fatalf("history %+v", hist)
+	}
+	e.do("POST", "/api/wiki/revisions/"+strconv.FormatInt(hist[1].ID, 10)+"/revert", nil, &page)
+	e.do("GET", "/api/wiki/page?path=projects/garden.md", nil, &page)
+	if !strings.Contains(page.Body, "bed 3") || !strings.HasPrefix(page.Note, "Reverted") {
+		t.Fatalf("after revert %+v", page)
+	}
+	var hits []store.WikiHit
+	e.do("GET", "/api/wiki/search?q=tomatoes+bed", nil, &hits)
+	if len(hits) != 1 || hits[0].Path != "projects/garden.md" {
+		t.Fatalf("search %+v", hits)
+	}
+
+	// A room with memory off is skipped.
+	off := false
+	e.do("PATCH", "/api/rooms/"+room.ID, map[string]*bool{"memory": &off}, nil)
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "secret plans"}, nil)
+	if code := e.do("POST", "/api/wiki/ingest", nil, nil); code != http.StatusConflict {
+		t.Fatalf("ingest of a room with memory off: %d", code)
 	}
 }

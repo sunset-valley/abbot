@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Config holds the server settings.
@@ -24,6 +25,9 @@ type Config struct {
 	SlackAppToken string
 	SlackBotToken string
 	SlackOwnerID  string
+	// WikiIdle is how long a room must be quiet before the librarian reads
+	// it (BOT_WIKI_IDLE, a Go duration; default 10m).
+	WikiIdle time.Duration
 }
 
 // SlackEnabled reports whether the Slack bridge is configured.
@@ -74,6 +78,14 @@ func load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.OwnerPassword == "" {
 		return Config{}, fmt.Errorf("BOT_OWNER_PASSWORD is required")
+	}
+	cfg.WikiIdle = 10 * time.Minute
+	if v := getenv("BOT_WIKI_IDLE"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Second {
+			return Config{}, fmt.Errorf("BOT_WIKI_IDLE %q is not a duration like 10m", v)
+		}
+		cfg.WikiIdle = d
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":8091"

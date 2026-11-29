@@ -34,6 +34,7 @@ Requires Go (version in `server/go.mod`), Node 24+ and pnpm.
 | `BOT_DATA_DIR` | `data` | SQLite database and, later, room files and wiki |
 | `BOT_WEB_DIR` | empty | Built web app to serve; empty when Vite serves it |
 | `BOT_OWNER_PASSWORD` | required | The owner's sign-in password |
+| `BOT_WIKI_IDLE` | `10m` | How long a room stays quiet before the librarian reads it |
 | `BOT_SLACK_APP_TOKEN` | empty | Slack app-level token (`xapp-`, `connections:write`) |
 | `BOT_SLACK_BOT_TOKEN` | empty | Slack bot token (`xoxb-`) |
 | `BOT_SLACK_OWNER_ID` | empty | The owner's Slack member ID; the only user the bridge answers |

@@ -4,6 +4,8 @@ export interface Room {
   id: string;
   name: string;
   archived: boolean;
+  /** Whether the librarian reads this room into the wiki. */
+  memory: boolean;
   created_at: string;
 }
 
@@ -58,8 +60,56 @@ export interface Message {
   error?: string;
   turn_id?: string;
   files: string[];
+  source?: "web" | "slack";
+  /** False when the owner excluded it from memory. */
+  memory: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface WikiPage {
+  path: string;
+  size: number;
+  author: "librarian" | "owner";
+  updated_at: string;
+}
+
+export interface WikiSource {
+  room_id: string;
+  from_seq: number;
+  to_seq: number;
+}
+
+export interface WikiRevision {
+  id: number;
+  path: string;
+  body?: string;
+  deleted: boolean;
+  author: "librarian" | "owner";
+  note: string;
+  sources: WikiSource[];
+  job_id?: string;
+  created_at: string;
+}
+
+export interface WikiJob {
+  id: string;
+  room_id: string;
+  agent_id: string;
+  from_seq: number;
+  to_seq: number;
+  status: "running" | "complete" | "failed";
+  error: string;
+  summary: string;
+  changed: string[];
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface WikiStatus {
+  librarian_agent_id: string;
+  running: boolean;
+  jobs: WikiJob[];
 }
 
 export interface RoomFile {
@@ -137,8 +187,10 @@ export const api = {
 
   rooms: () => request<Room[]>("GET", "/api/rooms"),
   createRoom: (name: string) => request<Room>("POST", "/api/rooms", { name }),
-  updateRoom: (id: string, patch: { name?: string; archived?: boolean }) =>
-    request<Room>("PATCH", `/api/rooms/${id}`, patch),
+  updateRoom: (
+    id: string,
+    patch: { name?: string; archived?: boolean; memory?: boolean },
+  ) => request<Room>("PATCH", `/api/rooms/${id}`, patch),
   messages: (roomId: string, beforeSeq?: number) =>
     request<Message[]>(
       "GET",
@@ -163,6 +215,43 @@ export const api = {
     request<void>("PATCH", `/api/computers/${id}`, { name }),
   deleteComputer: (id: string) =>
     request<void>("DELETE", `/api/computers/${id}`),
+  setMessageMemory: (id: string, memory: boolean) =>
+    request<Message>("PATCH", `/api/messages/${id}`, { memory }),
+  wikiPages: () => request<WikiPage[]>("GET", "/api/wiki"),
+  wikiPage: (path: string) =>
+    request<WikiRevision>(
+      "GET",
+      `/api/wiki/page?path=${encodeURIComponent(path)}`,
+    ),
+  saveWikiPage: (path: string, body: string) =>
+    request<WikiRevision>(
+      "PUT",
+      `/api/wiki/page?path=${encodeURIComponent(path)}`,
+      { body },
+    ),
+  deleteWikiPage: (path: string) =>
+    request<WikiRevision>(
+      "DELETE",
+      `/api/wiki/page?path=${encodeURIComponent(path)}`,
+    ),
+  wikiHistory: (path: string) =>
+    request<WikiRevision[]>(
+      "GET",
+      `/api/wiki/history?path=${encodeURIComponent(path)}`,
+    ),
+  wikiRevision: (id: number) =>
+    request<WikiRevision>("GET", `/api/wiki/revisions/${id}`),
+  revertWiki: (id: number) =>
+    request<WikiRevision>("POST", `/api/wiki/revisions/${id}/revert`),
+  searchWiki: (q: string) =>
+    request<{ path: string; snippet: string }[]>(
+      "GET",
+      `/api/wiki/search?q=${encodeURIComponent(q)}`,
+    ),
+  wikiStatus: () => request<WikiStatus>("GET", "/api/wiki/status"),
+  setLibrarian: (agentId: string) =>
+    request<void>("PUT", "/api/wiki/librarian", { agent_id: agentId }),
+  ingestWiki: () => request<void>("POST", "/api/wiki/ingest"),
   slack: () => request<SlackStatus>("GET", "/api/slack"),
   slackUnlink: (channel: string) =>
     request<void>("DELETE", `/api/slack/links/${channel}`),

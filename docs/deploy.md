@@ -49,7 +49,8 @@ The server marks replies that were running during a restart as failed;
    `botd install` again after installing a new CLI elsewhere.
 5. `botd status` shows the pairing and whether the job is loaded;
    `botd uninstall` removes the job.
-6. Install Google Chrome, then click "Open browser" on the computer card in
+6. In Settings, under Memory, pick the agent that should act as librarian.
+7. Install Google Chrome, then click "Open browser" on the computer card in
    Settings and sign in to the sites agents should use. For agy agents, run
    `botd agy-browser on` once.
 

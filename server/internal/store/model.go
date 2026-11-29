@@ -90,19 +90,20 @@ type Room struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Archived  bool      `json:"archived"`
+	Memory    bool      `json:"memory"` // the librarian reads this room
 	CreatedAt time.Time `json:"created_at"`
 }
 
 // CreateRoom inserts a room.
 func (s *Store) CreateRoom(ctx context.Context, name string) (Room, error) {
-	r := Room{ID: ids.New("room"), Name: name, CreatedAt: time.Now().UTC()}
+	r := Room{ID: ids.New("room"), Name: name, Memory: true, CreatedAt: time.Now().UTC()}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO rooms (id, name, created_at) VALUES (?, ?, ?)`, r.ID, r.Name, formatTime(r.CreatedAt))
 	return r, err
 }
 
 // ListRooms returns all rooms, newest first.
 func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, archived, created_at FROM rooms ORDER BY created_at DESC`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, archived, memory, created_at FROM rooms ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +112,7 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 	for rows.Next() {
 		var r Room
 		var created string
-		if err := rows.Scan(&r.ID, &r.Name, &r.Archived, &created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Archived, &r.Memory, &created); err != nil {
 			return nil, err
 		}
 		r.CreatedAt = parseTime(created)
@@ -124,14 +125,14 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 func (s *Store) GetRoom(ctx context.Context, id string) (Room, error) {
 	var r Room
 	var created string
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, archived, created_at FROM rooms WHERE id = ?`, id).Scan(&r.ID, &r.Name, &r.Archived, &created)
+	err := s.DB.QueryRowContext(ctx, `SELECT id, name, archived, memory, created_at FROM rooms WHERE id = ?`, id).Scan(&r.ID, &r.Name, &r.Archived, &r.Memory, &created)
 	r.CreatedAt = parseTime(created)
 	return r, notFound(err)
 }
 
 // UpdateRoom changes a room's name and archived flag.
 func (s *Store) UpdateRoom(ctx context.Context, r Room) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE rooms SET name = ?, archived = ? WHERE id = ?`, r.Name, r.Archived, r.ID))
+	return affected(s.DB.ExecContext(ctx, `UPDATE rooms SET name = ?, archived = ?, memory = ? WHERE id = ?`, r.Name, r.Archived, r.Memory, r.ID))
 }
 
 // ---- Computers ----
@@ -388,16 +389,17 @@ type Message struct {
 	TurnID     string    `json:"turn_id,omitempty"`
 	Files      []string  `json:"files"`
 	Source     string    `json:"source"` // web or slack, for owner messages
+	Memory     bool      `json:"memory"` // false: the librarian skips it
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, source, created_at, updated_at`
+const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, source, memory, created_at, updated_at`
 
 func scanMessage(scan func(...any) error) (Message, error) {
 	var m Message
 	var files, created, updated string
-	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &m.Source, &created, &updated); err != nil {
+	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &m.Source, &m.Memory, &created, &updated); err != nil {
 		return Message{}, notFound(err)
 	}
 	m.CreatedAt, m.UpdatedAt = parseTime(created), parseTime(updated)
@@ -444,6 +446,7 @@ func (s *Store) InsertMessage(ctx context.Context, m Message) (Message, error) {
 	if m.Source == "" {
 		m.Source = "web"
 	}
+	m.Memory = true
 	files, _ := json.Marshal(m.Files)
 	m.CreatedAt = time.Now().UTC()
 	m.UpdatedAt = m.CreatedAt
@@ -578,6 +581,28 @@ func (s *Store) FailInterruptedTurns(ctx context.Context) error {
 	if _, err := s.DB.ExecContext(ctx, `UPDATE messages SET status = 'failed', error = 'The server restarted during this reply.', updated_at = ? WHERE status = 'streaming'`, now()); err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE turns SET status = 'failed', finished_at = ? WHERE status = 'running'`, now())
+	if _, err := s.DB.ExecContext(ctx, `UPDATE turns SET status = 'failed', finished_at = ? WHERE status = 'running'`, now()); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE wiki_jobs SET status = 'failed', error = 'The server restarted during this job.', finished_at = ? WHERE status = 'running'`, now())
 	return err
+}
+
+// MessagesFrom returns up to limit complete messages after afterSeq, oldest
+// first: the next batch for the librarian.
+func (s *Store) MessagesFrom(ctx context.Context, roomID string, afterSeq int64, limit int) ([]Message, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE room_id = ? AND seq > ? AND status = 'complete' ORDER BY seq LIMIT ?`, roomID, afterSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Message
+	for rows.Next() {
+		m, err := scanMessage(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }

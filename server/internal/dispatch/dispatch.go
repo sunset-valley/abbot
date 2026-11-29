@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/ids"
@@ -55,6 +56,11 @@ type Dispatcher struct {
 	pending map[string]int   // agent|room -> hop of a mention that arrived while running
 
 	browserWaits map[string]browserWait // browser request ID -> waiter
+
+	wikiTurn     *turn                // the running librarian job, if any
+	wikiFailedAt map[string]time.Time // room ID -> last failed job
+	wikiCfg      WikiConfig
+	wikiForce    bool // the owner asked to ingest everything now
 }
 
 type turn struct {
@@ -67,6 +73,12 @@ type turn struct {
 	upToSeq    int64  // last message the prompt included
 	session    string // provider session, once known
 	hop        int    // position in a chain of mentions; 1 for the owner's
+
+	// A librarian job instead of a room reply.
+	wikiJob string
+	fromSeq int64
+	toSeq   int64
+	started time.Time
 }
 
 // New returns a dispatcher.
@@ -75,6 +87,7 @@ func New(st *store.Store, h *hub.Hub, logger *slog.Logger) *Dispatcher {
 		store: st, hub: h, logger: logger,
 		conns:        map[string]Conn{},
 		browserWaits: map[string]browserWait{},
+		wikiFailedAt: map[string]time.Time{},
 		running:      map[string]*turn{},
 		byID:         map[string]*turn{},
 		pending:      map[string]int{},
@@ -356,7 +369,7 @@ func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
 			return
 		}
 		t := d.turnFor(computerID, m.TurnID)
-		if t == nil {
+		if t == nil || t.messageID == "" {
 			return
 		}
 		if err := d.store.AppendMessageBody(ctx, t.messageID, m.Delta); err != nil {
@@ -370,7 +383,7 @@ func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
 		if json.Unmarshal(env.Data, &m) != nil {
 			return
 		}
-		if t := d.turnFor(computerID, m.TurnID); t != nil {
+		if t := d.turnFor(computerID, m.TurnID); t != nil && t.messageID != "" {
 			d.hub.Publish(hub.Event{Type: EventTurnTool, Data: map[string]string{"message_id": t.messageID, "room_id": t.roomID, "name": m.Name, "state": m.State}})
 		}
 
@@ -418,6 +431,10 @@ func (d *Dispatcher) turnFor(computerID, turnID string) *turn {
 }
 
 func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
+	if t.wikiJob != "" {
+		d.wikiComplete(t, m)
+		return
+	}
 	ctx := context.Background()
 	var body *string
 	if m.Text != "" {
@@ -476,6 +493,10 @@ func (d *Dispatcher) NotifyFilesChanged(roomID string) {
 // is kept so the conversation can continue; the unseen messages are resent
 // next time.
 func (d *Dispatcher) fail(t *turn, status, reason string) {
+	if t.wikiJob != "" {
+		d.wikiFail(t, status, reason)
+		return
+	}
 	ctx := context.Background()
 	if t.messageID != "" {
 		if msg, err := d.store.FinishMessage(ctx, t.messageID, status, reason, nil); err == nil {
@@ -505,6 +526,11 @@ func (d *Dispatcher) release(t *turn) {
 		return
 	}
 	delete(d.byID, t.id)
+	if t.wikiJob != "" {
+		d.wikiTurn = nil
+		d.mu.Unlock()
+		return
+	}
 	delete(d.running, t.key)
 	hop := d.pending[t.key]
 	delete(d.pending, t.key)

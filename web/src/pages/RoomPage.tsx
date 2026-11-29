@@ -117,6 +117,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setRooms((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));
   }
 
+  async function toggleMemory() {
+    if (!room) return;
+    const updated = await api.updateRoom(room.id, { memory: !room.memory });
+    setRooms((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));
+  }
+
   if (!room) {
     return <p className="center muted">{error || "Room not found."}</p>;
   }
@@ -126,6 +132,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <header className="room-head">
         <h2>{room.name}</h2>
         <div className="actions">
+          <button
+            className="link"
+            onClick={() => void toggleMemory()}
+            title={
+              room.memory
+                ? "The librarian adds what is said here to the wiki"
+                : "The librarian skips this room"
+            }
+          >
+            {room.memory ? "Memory on" : "Memory off"}
+          </button>
           <button className="link" onClick={() => void rename()}>
             Rename
           </button>

@@ -4,6 +4,7 @@ import { DataProvider } from "./data";
 import { Login } from "./pages/Login";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { WikiPage } from "./pages/WikiPage";
 import { Sidebar } from "./components/Sidebar";
 import { useRoute } from "./router";
 
@@ -45,6 +46,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
       <main className="main">
         {route.name === "room" && <RoomPage key={route.id} roomId={route.id} />}
         {route.name === "settings" && <SettingsPage />}
+        {route.name === "wiki" && <WikiPage path={route.path} />}
         {route.name === "home" && <Home />}
       </main>
     </div>

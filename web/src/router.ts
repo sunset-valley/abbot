@@ -1,14 +1,22 @@
 import { useSyncExternalStore } from "react";
 
-// A minimal path router: the app has three screens and needs nothing more.
+// A minimal path router: the app has a few screens and needs nothing more.
 
 export type Route =
-  { name: "home" } | { name: "room"; id: string } | { name: "settings" };
+  | { name: "home" }
+  | { name: "room"; id: string }
+  | { name: "settings" }
+  | { name: "wiki"; path: string };
 
 export function parseRoute(path: string): Route {
   const room = /^\/rooms\/([^/]+)$/.exec(path);
   if (room) return { name: "room", id: decodeURIComponent(room[1]) };
   if (path === "/settings") return { name: "settings" };
+  if (path === "/wiki" || path.startsWith("/wiki/"))
+    return {
+      name: "wiki",
+      path: decodeURIComponent(path.slice("/wiki/".length)),
+    };
   return { name: "home" };
 }
 

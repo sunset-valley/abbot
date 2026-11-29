@@ -48,6 +48,30 @@ export function MessageView({
       <header>
         <span className="author">{isOwner ? "You" : m.author_name}</span>
         <time dateTime={m.created_at}>{time(m.created_at)}</time>
+        {m.source === "slack" && isOwner && (
+          <span className="muted small">via Slack</span>
+        )}
+        {m.memory === false && (
+          <span
+            className="muted small"
+            title="The librarian skips this message"
+          >
+            not remembered
+          </span>
+        )}
+        {m.status !== "streaming" && (
+          <button
+            className="link small memory-toggle"
+            onClick={() => void api.setMessageMemory(m.id, m.memory === false)}
+            title={
+              m.memory === false
+                ? "Let the librarian remember this message"
+                : "Keep this message out of the wiki"
+            }
+          >
+            {m.memory === false ? "Remember" : "Forget"}
+          </button>
+        )}
       </header>
       {isOwner ? (
         <div className="body plain">{m.body}</div>

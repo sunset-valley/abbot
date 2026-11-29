@@ -183,40 +183,49 @@ message.
 The server turns conversations into a wiki that serves as the bot's
 long-term memory, shared by all agents in all rooms.
 
-**Storage.** One global wiki on the server: Markdown files under
-`data/wiki/`, with every revision kept in SQLite (author, time, source
-messages). `index.md` lists every page with a one-line summary. Pages are
-about durable things: people, projects, decisions, preferences, facts, how-to
-notes. Each claim links back to the messages it came from.
+**Storage.** One global wiki in SQLite: every revision of every page
+(`wiki_revisions`: path, body, author, note, source messages, job), the
+current page being a path's newest revision. `index.md` lists every page with
+a one-line summary. Pages are about durable things: people, projects,
+decisions, preferences, facts, how-to notes. Each claim cites the room and
+message numbers it came from.
 
-**Ingest.** The server schedules an ingest job for a room when it goes quiet
-(no message for 10 minutes) or after 50 new messages, whichever is first. The
-job hands the librarian the room's new messages since that room's checkpoint,
-plus `index.md` and the pages it asks for. The librarian creates or updates
-pages, merges duplicates, and records contradictions instead of silently
-overwriting. On success the room's checkpoint moves forward; on failure it
-stays, so the next job retries the same messages. Jobs for one wiki run one at
-a time, so two ingests never edit the same page concurrently.
+**Ingest.** Every 30 seconds the server checks rooms with memory on for
+complete messages after the room's checkpoint. A room is due when it has been
+quiet for 10 minutes (`BOT_WIKI_IDLE`) or has 50 new messages, and no reply is
+streaming. The job hands the librarian up to 200 of those messages (minus
+ones the owner excluded), the rule set, and the list of pages the owner last
+edited. The librarian creates or updates pages, merges duplicates, and
+records contradictions instead of silently overwriting. On success the
+room's checkpoint moves forward; on failure it stays, and the room is retried
+after 5 minutes. One job runs at a time; one that runs over 30 minutes is
+failed. "Remember now" in Settings starts jobs at once, room after room,
+until nothing is left.
 
-**Who writes it (the librarian).** A system agent that runs like any other
-agent: on a chosen computer and provider, through `botd`. The server never
-calls an LLM itself: all model use goes through the owner's subscription CLIs
-on their own computers, because those subscriptions may not be re-exposed as
-an API from a server. If that computer is offline, ingest jobs wait and catch up
-later; memory is not on the critical path of a reply.
+**Who writes it (the librarian).** An ordinary agent the owner picks in
+Settings, run through `botd` like any other turn but with a fresh session per
+job. The server never calls an LLM itself: all model use goes through the
+owner's subscription CLIs on their own computers, because those subscriptions
+may not be re-exposed as an API from a server. botd syncs the wiki into
+`~/.bot/wiki-work/`, runs the librarian there, and uploads what changed
+through `/api/daemon/wiki/jobs/<job>/files`, which only accepts writes from
+the computer running that job while it runs. If the librarian's computer is
+offline, jobs wait and catch up later; memory is not on the critical path of
+a reply.
 
-**Recall.** `botd` keeps a read-only copy of the wiki at `~/.bot/wiki/`,
-synced incrementally before each turn. Agents get it as an extra readable
-directory (Claude `--add-dir`, Codex writable roots exclude it) and a system
-prompt line: "Your long-term memory is in the wiki; start at index.md." Agents
-read pages on demand with their file tools, so nothing is stuffed into every
-prompt. Only the librarian writes; an ordinary agent that learns something
-says it in the room, and the next ingest picks it up.
+**Recall.** Before every room turn `botd` refreshes a read-only copy of the
+wiki at `~/.bot/wiki/`. Claude and agy get it with `--add-dir`; Codex already
+reads anywhere in its sandbox, so it is not added as a writable root. botd
+adds one line to the prompt naming the folder and saying to start at
+`index.md`. Agents read pages on demand with their file tools, so nothing is
+stuffed into every prompt. Only the librarian writes; an agent that learns
+something says it in the room, and the next ingest picks it up.
 
-**Owner control.** The web app has a Wiki view: browse, search, edit, see a
-page's history and its source messages, revert a revision. Owner edits are
-marked as such and the librarian must not undo them. A message or room can be
-excluded from memory.
+**Owner control.** The Wiki view in the web app browses, searches, edits and
+deletes pages, shows a page's history with each revision's author and source
+messages, shows an old revision and restores it. Owner edits are marked as
+such and listed to the librarian as text to keep. A room's "Memory on/off"
+switch and a message's "Forget" action keep them out of the wiki.
 
 ## Slack
 

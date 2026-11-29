@@ -80,6 +80,16 @@ export function Sidebar({
       )}
       <div className="sidebar-foot">
         <a
+          href="/wiki"
+          className={route.name === "wiki" ? "active" : ""}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/wiki");
+          }}
+        >
+          Wiki
+        </a>
+        <a
           href="/settings"
           className={route.name === "settings" ? "active" : ""}
           onClick={(e) => {
