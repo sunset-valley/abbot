@@ -17,6 +17,8 @@ type Config struct {
 	// WebDir holds the built web assets. Empty disables static serving, which
 	// is how `make dev` runs (Vite serves the web app and proxies the API).
 	WebDir string
+	// OwnerPassword is the single owner's login password. Required.
+	OwnerPassword string
 }
 
 // DatabasePath is the SQLite file inside DataDir.
@@ -34,6 +36,11 @@ func load(getenv func(string) string) (Config, error) {
 		Addr:    getenv("BOT_ADDR"),
 		DataDir: getenv("BOT_DATA_DIR"),
 		WebDir:  getenv("BOT_WEB_DIR"),
+
+		OwnerPassword: getenv("BOT_OWNER_PASSWORD"),
+	}
+	if cfg.OwnerPassword == "" {
+		return Config{}, fmt.Errorf("BOT_OWNER_PASSWORD is required")
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":8091"

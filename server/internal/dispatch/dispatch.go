@@ -1,0 +1,455 @@
+// Package dispatch routes room messages to agents and runs their turns on
+// the botd daemons connected for each computer.
+package dispatch
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/sunset-valley/abbot/server/internal/hub"
+	"github.com/sunset-valley/abbot/server/internal/ids"
+	"github.com/sunset-valley/abbot/server/internal/protocol"
+	"github.com/sunset-valley/abbot/server/internal/store"
+)
+
+// Event types published to the hub.
+const (
+	EventMessageCreated  = "message.created"
+	EventMessageDelta    = "message.delta"
+	EventMessageUpdated  = "message.updated"
+	EventTurnTool        = "turn.tool"
+	EventComputerUpdated = "computer.updated"
+)
+
+// Limits on how much history a turn prompt carries.
+const (
+	freshHistory  = 50  // messages given to an agent with no provider session
+	resumeHistory = 200 // new messages given to an agent resuming a session
+)
+
+// Conn sends frames to one connected daemon.
+type Conn interface {
+	Send(typ string, data any) error
+}
+
+// Dispatcher owns the live state: which daemons are connected and which
+// turns are running. Persistent state lives in the store.
+type Dispatcher struct {
+	store  *store.Store
+	hub    *hub.Hub
+	logger *slog.Logger
+
+	mu      sync.Mutex
+	conns   map[string]Conn  // computer ID -> daemon connection
+	running map[string]*turn // agent|room -> running turn
+	byID    map[string]*turn // turn ID -> running turn
+	pending map[string]bool  // agent|room -> new mention arrived while running
+}
+
+type turn struct {
+	id         string
+	key        string
+	agentID    string
+	roomID     string
+	computerID string
+	messageID  string
+	upToSeq    int64  // last message the prompt included
+	session    string // provider session, once known
+}
+
+// New returns a dispatcher.
+func New(st *store.Store, h *hub.Hub, logger *slog.Logger) *Dispatcher {
+	return &Dispatcher{
+		store: st, hub: h, logger: logger,
+		conns:   map[string]Conn{},
+		running: map[string]*turn{},
+		byID:    map[string]*turn{},
+		pending: map[string]bool{},
+	}
+}
+
+func key(agentID, roomID string) string { return agentID + "|" + roomID }
+
+// Online reports whether a computer's daemon is connected.
+func (d *Dispatcher) Online(computerID string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, ok := d.conns[computerID]
+	return ok
+}
+
+// Connect registers a daemon connection for a computer, replacing any older
+// one (whose running turns are failed).
+func (d *Dispatcher) Connect(computerID string, c Conn) {
+	d.mu.Lock()
+	_, replaced := d.conns[computerID]
+	d.conns[computerID] = c
+	d.mu.Unlock()
+	if replaced {
+		d.failComputerTurns(computerID, "The computer reconnected during this reply.")
+	}
+	d.hub.Publish(hub.Event{Type: EventComputerUpdated, Data: map[string]any{"id": computerID, "online": true}})
+}
+
+// Disconnect unregisters c if it is still the computer's connection and fails
+// the turns that were running there.
+func (d *Dispatcher) Disconnect(computerID string, c Conn) {
+	d.mu.Lock()
+	if d.conns[computerID] != c {
+		d.mu.Unlock()
+		return
+	}
+	delete(d.conns, computerID)
+	d.mu.Unlock()
+	d.failComputerTurns(computerID, "The computer disconnected during this reply.")
+	d.hub.Publish(hub.Event{Type: EventComputerUpdated, Data: map[string]any{"id": computerID, "online": false}})
+}
+
+func (d *Dispatcher) failComputerTurns(computerID, reason string) {
+	d.mu.Lock()
+	var lost []*turn
+	for _, t := range d.byID {
+		if t.computerID == computerID {
+			lost = append(lost, t)
+		}
+	}
+	d.mu.Unlock()
+	for _, t := range lost {
+		d.fail(t, store.StatusFailed, reason)
+	}
+}
+
+var mentionRE = regexp.MustCompile(`(?:^|[^\w@])@([A-Za-z0-9][A-Za-z0-9_-]*)`)
+
+// Mentions returns the agents named with @name in body, in first-mention
+// order, matching names case-insensitively.
+func Mentions(body string, agents []store.Agent) []store.Agent {
+	byName := map[string]store.Agent{}
+	for _, a := range agents {
+		byName[strings.ToLower(a.Name)] = a
+	}
+	var out []store.Agent
+	seen := map[string]bool{}
+	for _, m := range mentionRE.FindAllStringSubmatch(body, -1) {
+		a, ok := byName[strings.ToLower(m[1])]
+		if ok && !seen[a.ID] {
+			seen[a.ID] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// PostOwnerMessage stores an owner message and starts turns for the agents it
+// mentions. A message without mentions wakes no agent.
+func (d *Dispatcher) PostOwnerMessage(ctx context.Context, roomID, body string) (store.Message, error) {
+	m, err := d.store.InsertMessage(ctx, store.Message{
+		RoomID: roomID, AuthorKind: "owner", AuthorName: "owner", Body: body, Status: store.StatusComplete,
+	})
+	if err != nil {
+		return store.Message{}, err
+	}
+	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: m})
+	agents, err := d.store.RoomAgents(ctx, roomID)
+	if err != nil {
+		return m, err
+	}
+	for _, a := range Mentions(body, agents) {
+		d.request(a.ID, roomID)
+	}
+	return m, nil
+}
+
+// request runs a turn for the agent in the room now, or right after its
+// running turn there finishes.
+func (d *Dispatcher) request(agentID, roomID string) {
+	k := key(agentID, roomID)
+	d.mu.Lock()
+	if _, busy := d.running[k]; busy {
+		d.pending[k] = true
+		d.mu.Unlock()
+		return
+	}
+	t := &turn{id: ids.New("turn"), key: k, agentID: agentID, roomID: roomID}
+	d.running[k] = t
+	d.byID[t.id] = t
+	d.mu.Unlock()
+	d.start(t)
+}
+
+func (d *Dispatcher) start(t *turn) {
+	ctx := context.Background()
+	agent, err := d.store.GetAgent(ctx, t.agentID)
+	if err != nil {
+		d.logger.Error("dispatch.turn_agent_missing", "turn_id", t.id, "agent_id", t.agentID, "error", err)
+		d.release(t)
+		return
+	}
+	t.computerID = agent.ComputerID
+	room, err := d.store.GetRoom(ctx, t.roomID)
+	if err != nil {
+		d.release(t)
+		return
+	}
+	state, err := d.store.GetAgentRoomState(ctx, agent.ID, room.ID)
+	if err != nil {
+		d.release(t)
+		return
+	}
+	fresh := state.ProviderSession == ""
+	var history []store.Message
+	if fresh {
+		history, err = d.store.MessagesAfter(ctx, room.ID, 0, freshHistory)
+	} else {
+		history, err = d.store.MessagesAfter(ctx, room.ID, state.LastSeenSeq, resumeHistory)
+	}
+	if err != nil {
+		d.release(t)
+		return
+	}
+	t.upToSeq = state.LastSeenSeq
+	if n := len(history); n > 0 {
+		t.upToSeq = history[n-1].Seq
+	}
+	t.session = state.ProviderSession
+
+	msg, err := d.store.InsertMessage(ctx, store.Message{
+		RoomID: room.ID, AuthorKind: "agent", AgentID: agent.ID, AuthorName: agent.Name,
+		Status: store.StatusStreaming, TurnID: t.id,
+	})
+	if err != nil {
+		d.release(t)
+		return
+	}
+	t.messageID = msg.ID
+	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: msg})
+	if err := d.store.CreateTurn(ctx, t.id, room.ID, agent.ID, msg.ID); err != nil {
+		d.fail(t, store.StatusFailed, "Could not record the turn.")
+		return
+	}
+
+	d.mu.Lock()
+	conn := d.conns[agent.ComputerID]
+	d.mu.Unlock()
+	if conn == nil {
+		d.fail(t, store.StatusFailed, "This agent's computer is offline.")
+		return
+	}
+	err = conn.Send(protocol.TypeTurnStart, protocol.TurnStart{
+		TurnID:  t.id,
+		RoomID:  room.ID,
+		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model},
+		Session: state.ProviderSession,
+		Prompt:  BuildPrompt(agent, room, history, fresh),
+	})
+	if err != nil {
+		d.fail(t, store.StatusFailed, "Could not reach this agent's computer.")
+	}
+}
+
+// BuildPrompt formats the room messages an agent has not seen. A fresh
+// session also gets its role and the agent's own instructions.
+func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fresh bool) string {
+	var b strings.Builder
+	if fresh {
+		b.WriteString("You are " + agent.Name + ", an AI agent in the chat room \"" + room.Name + "\". ")
+		b.WriteString("The room is a group chat between the owner and AI agents. ")
+		b.WriteString("Each message below is shown as \"name: text\". ")
+		b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
+		b.WriteString("in the language the owner writes in. Other agents can be addressed with @name.\n")
+		if p := strings.TrimSpace(agent.SystemPrompt); p != "" {
+			b.WriteString("\nYour instructions:\n" + p + "\n")
+		}
+		b.WriteString("\nRecent messages in the room:\n")
+	} else {
+		b.WriteString("New messages in the room since your last reply:\n")
+	}
+	for _, m := range history {
+		if !fresh && m.AgentID == agent.ID {
+			continue // a resumed session already holds the agent's own replies
+		}
+		b.WriteString("\n" + m.AuthorName + ": " + m.Body + "\n")
+	}
+	return b.String()
+}
+
+// Cancel asks the daemon to stop a running turn. It returns false if the turn
+// is not running.
+func (d *Dispatcher) Cancel(turnID string) bool {
+	d.mu.Lock()
+	t, ok := d.byID[turnID]
+	var conn Conn
+	if ok {
+		conn = d.conns[t.computerID]
+	}
+	d.mu.Unlock()
+	if !ok {
+		return false
+	}
+	if conn == nil || conn.Send(protocol.TypeTurnCancel, protocol.TurnCancel{TurnID: turnID}) != nil {
+		d.fail(t, store.StatusCancelled, "")
+	}
+	return true
+}
+
+// HandleFrame processes one frame from a computer's daemon.
+func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
+	ctx := context.Background()
+	switch env.Type {
+	case protocol.TypeHello:
+		var h protocol.Hello
+		if json.Unmarshal(env.Data, &h) != nil {
+			return
+		}
+		if err := d.store.ReportComputer(ctx, computerID, h.Version, h.Providers); err != nil {
+			d.logger.Error("dispatch.report_failed", "computer_id", computerID, "error", err)
+		}
+		d.hub.Publish(hub.Event{Type: EventComputerUpdated, Data: map[string]any{"id": computerID, "online": true}})
+
+	case protocol.TypeTurnSession:
+		var m protocol.TurnSession
+		if json.Unmarshal(env.Data, &m) != nil {
+			return
+		}
+		if t := d.turnFor(computerID, m.TurnID); t != nil {
+			d.mu.Lock()
+			t.session = m.Session
+			d.mu.Unlock()
+		}
+
+	case protocol.TypeTurnText:
+		var m protocol.TurnText
+		if json.Unmarshal(env.Data, &m) != nil || m.Delta == "" {
+			return
+		}
+		t := d.turnFor(computerID, m.TurnID)
+		if t == nil {
+			return
+		}
+		if err := d.store.AppendMessageBody(ctx, t.messageID, m.Delta); err != nil {
+			d.logger.Error("dispatch.append_failed", "turn_id", t.id, "error", err)
+			return
+		}
+		d.hub.Publish(hub.Event{Type: EventMessageDelta, Data: map[string]string{"id": t.messageID, "room_id": t.roomID, "delta": m.Delta}})
+
+	case protocol.TypeTurnTool:
+		var m protocol.TurnTool
+		if json.Unmarshal(env.Data, &m) != nil {
+			return
+		}
+		if t := d.turnFor(computerID, m.TurnID); t != nil {
+			d.hub.Publish(hub.Event{Type: EventTurnTool, Data: map[string]string{"message_id": t.messageID, "room_id": t.roomID, "name": m.Name, "state": m.State}})
+		}
+
+	case protocol.TypeTurnDone:
+		var m protocol.TurnDone
+		if json.Unmarshal(env.Data, &m) != nil {
+			return
+		}
+		t := d.turnFor(computerID, m.TurnID)
+		if t == nil {
+			return
+		}
+		d.complete(t, m)
+
+	case protocol.TypeTurnFailed:
+		var m protocol.TurnFailed
+		if json.Unmarshal(env.Data, &m) != nil {
+			return
+		}
+		t := d.turnFor(computerID, m.TurnID)
+		if t == nil {
+			return
+		}
+		if m.Code == protocol.CodeCancelled {
+			d.fail(t, store.StatusCancelled, "")
+		} else {
+			d.fail(t, store.StatusFailed, m.Message)
+		}
+	}
+}
+
+// turnFor returns the running turn only if it belongs to that computer, so a
+// daemon cannot touch another computer's turns.
+func (d *Dispatcher) turnFor(computerID, turnID string) *turn {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t := d.byID[turnID]
+	if t == nil || t.computerID != computerID {
+		return nil
+	}
+	return t
+}
+
+func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
+	ctx := context.Background()
+	var body *string
+	if m.Text != "" {
+		text := strings.TrimSpace(m.Text)
+		body = &text
+	}
+	msg, err := d.store.FinishMessage(ctx, t.messageID, store.StatusComplete, "", body)
+	if err != nil {
+		d.logger.Error("dispatch.finish_failed", "turn_id", t.id, "error", err)
+	}
+	d.store.FinishTurn(ctx, t.id, "complete", m.Usage)
+	session := m.Session
+	if session == "" {
+		d.mu.Lock()
+		session = t.session
+		d.mu.Unlock()
+	}
+	if err := d.store.SaveAgentRoomState(ctx, t.agentID, t.roomID, store.AgentRoomState{ProviderSession: session, LastSeenSeq: t.upToSeq}); err != nil {
+		d.logger.Error("dispatch.state_failed", "turn_id", t.id, "error", err)
+	}
+	if err == nil {
+		d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: msg})
+	}
+	d.release(t)
+}
+
+// fail ends a turn as failed or cancelled. A provider session that started
+// is kept so the conversation can continue; the unseen messages are resent
+// next time.
+func (d *Dispatcher) fail(t *turn, status, reason string) {
+	ctx := context.Background()
+	if t.messageID != "" {
+		if msg, err := d.store.FinishMessage(ctx, t.messageID, status, reason, nil); err == nil {
+			d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: msg})
+		}
+		d.store.FinishTurn(ctx, t.id, status, nil)
+	}
+	d.mu.Lock()
+	session := t.session
+	d.mu.Unlock()
+	if session != "" {
+		state, err := d.store.GetAgentRoomState(ctx, t.agentID, t.roomID)
+		if err == nil && state.ProviderSession != session {
+			state.ProviderSession = session
+			d.store.SaveAgentRoomState(ctx, t.agentID, t.roomID, state)
+		}
+	}
+	d.release(t)
+}
+
+// release forgets a finished turn and starts the next one if a mention
+// arrived meanwhile.
+func (d *Dispatcher) release(t *turn) {
+	d.mu.Lock()
+	if d.byID[t.id] != t {
+		d.mu.Unlock()
+		return
+	}
+	delete(d.byID, t.id)
+	delete(d.running, t.key)
+	again := d.pending[t.key]
+	delete(d.pending, t.key)
+	d.mu.Unlock()
+	if again {
+		d.request(t.agentID, t.roomID)
+	}
+}

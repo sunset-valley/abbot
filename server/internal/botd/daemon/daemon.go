@@ -1,0 +1,255 @@
+// Package daemon is botd's connection to the server: it keeps the WebSocket
+// up, reports providers, and runs the turns the server sends.
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/sunset-valley/abbot/server/internal/botd/config"
+	"github.com/sunset-valley/abbot/server/internal/botd/provider"
+	"github.com/sunset-valley/abbot/server/internal/protocol"
+)
+
+// ErrUnpaired means the server no longer accepts this computer's token.
+var ErrUnpaired = errors.New("the server rejected this computer's token; pair it again with `botd pair`")
+
+// redetectEvery is how often provider status is refreshed while connected,
+// so a CLI installed or signed in later shows up without a restart.
+const redetectEvery = 10 * time.Minute
+
+// Daemon runs turns for one paired computer.
+type Daemon struct {
+	Pairing   config.Pairing
+	Home      string
+	Version   string
+	Providers []provider.Provider
+	Logger    *slog.Logger
+
+	mu      sync.Mutex
+	conn    *websocket.Conn
+	running map[string]context.CancelFunc
+}
+
+// Run connects and reconnects with backoff until ctx ends or the token is
+// rejected.
+func (d *Daemon) Run(ctx context.Context) error {
+	backoff := time.Second
+	for {
+		started := time.Now()
+		err := d.session(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, ErrUnpaired) {
+			return err
+		}
+		if time.Since(started) > time.Minute {
+			backoff = time.Second // the connection was healthy; retry fast
+		}
+		d.Logger.Warn("botd.disconnected", "error", err, "retry_in_s", backoff.Seconds())
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 30*time.Second)
+	}
+}
+
+func connectURL(server string) string {
+	u := strings.TrimRight(server, "/")
+	u = strings.Replace(u, "https://", "wss://", 1)
+	u = strings.Replace(u, "http://", "ws://", 1)
+	return u + "/api/daemon/connect"
+}
+
+func (d *Daemon) session(ctx context.Context) error {
+	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	conn, res, err := websocket.Dial(dialCtx, connectURL(d.Pairing.ServerURL), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + d.Pairing.Token}},
+	})
+	cancel()
+	if err != nil {
+		if res != nil && res.StatusCode == http.StatusUnauthorized {
+			return ErrUnpaired
+		}
+		return err
+	}
+	conn.SetReadLimit(4 << 20)
+	d.mu.Lock()
+	d.conn = conn
+	d.running = map[string]context.CancelFunc{}
+	d.mu.Unlock()
+	d.Logger.Info("botd.connected", "server", d.Pairing.ServerURL)
+
+	sessCtx, sessCancel := context.WithCancel(ctx)
+	defer func() {
+		sessCancel()
+		d.mu.Lock()
+		// The server fails these turns when the connection drops, so stop them.
+		for _, stop := range d.running {
+			stop()
+		}
+		d.conn = nil
+		d.mu.Unlock()
+		conn.Close(websocket.StatusNormalClosure, "")
+	}()
+
+	go d.reportLoop(sessCtx)
+	for {
+		_, data, err := conn.Read(sessCtx)
+		if err != nil {
+			return err
+		}
+		var env protocol.Envelope
+		if json.Unmarshal(data, &env) != nil {
+			continue
+		}
+		switch env.Type {
+		case protocol.TypeTurnStart:
+			var m protocol.TurnStart
+			if json.Unmarshal(env.Data, &m) == nil {
+				d.startTurn(sessCtx, m)
+			}
+		case protocol.TypeTurnCancel:
+			var m protocol.TurnCancel
+			if json.Unmarshal(env.Data, &m) == nil {
+				d.mu.Lock()
+				if stop := d.running[m.TurnID]; stop != nil {
+					stop()
+				}
+				d.mu.Unlock()
+			}
+		}
+	}
+}
+
+func (d *Daemon) reportLoop(ctx context.Context) {
+	for {
+		d.send(protocol.TypeHello, protocol.Hello{Version: d.Version, Providers: d.detect(ctx)})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(redetectEvery):
+		}
+	}
+}
+
+func (d *Daemon) detect(ctx context.Context) []protocol.ProviderStatus {
+	out := make([]protocol.ProviderStatus, len(d.Providers))
+	var wg sync.WaitGroup
+	for i, p := range d.Providers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = p.Detect(ctx)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+func (d *Daemon) send(typ string, data any) {
+	frame, err := protocol.Encode(typ, data)
+	if err != nil {
+		return
+	}
+	d.mu.Lock()
+	conn := d.conn
+	d.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := conn.Write(ctx, websocket.MessageText, frame); err != nil {
+		d.Logger.Warn("botd.send_failed", "type", typ, "error", err)
+	}
+}
+
+func (d *Daemon) provider(name string) provider.Provider {
+	for _, p := range d.Providers {
+		if p.Name() == name {
+			return p
+		}
+	}
+	return nil
+}
+
+var safeID = regexp.MustCompile(`^[a-z]+_[0-9a-f]{32}$`)
+
+// RoomDir is the local working directory for a room's turns.
+func RoomDir(home, roomID string) (string, error) {
+	if !safeID.MatchString(roomID) {
+		return "", fmt.Errorf("invalid room id %q", roomID)
+	}
+	return filepath.Join(home, "rooms", roomID), nil
+}
+
+func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
+	fail := func(code, msg string) {
+		d.send(protocol.TypeTurnFailed, protocol.TurnFailed{TurnID: m.TurnID, Code: code, Message: msg})
+	}
+	p := d.provider(m.Agent.Provider)
+	if p == nil {
+		fail(protocol.CodeProviderMissing, fmt.Sprintf("botd on this computer does not support the %s provider", m.Agent.Provider))
+		return
+	}
+	dir, err := RoomDir(d.Home, m.RoomID)
+	if err == nil {
+		err = os.MkdirAll(dir, 0o755)
+	}
+	if err != nil {
+		fail(protocol.CodeProviderError, "could not prepare the room folder: "+err.Error())
+		return
+	}
+	turnCtx, cancel := context.WithCancel(ctx)
+	d.mu.Lock()
+	d.running[m.TurnID] = cancel
+	d.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			d.mu.Lock()
+			delete(d.running, m.TurnID)
+			d.mu.Unlock()
+		}()
+		log := d.Logger.With("turn_id", m.TurnID, "agent", m.Agent.Name, "provider", p.Name())
+		log.Info("botd.turn_started")
+		res, err := p.Run(turnCtx, provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Dir: dir}, func(e provider.Event) {
+			switch {
+			case e.Session != "":
+				d.send(protocol.TypeTurnSession, protocol.TurnSession{TurnID: m.TurnID, Session: e.Session})
+			case e.Tool != nil:
+				d.send(protocol.TypeTurnTool, protocol.TurnTool{TurnID: m.TurnID, Name: e.Tool.Name, State: e.Tool.State})
+			case e.Text != "":
+				d.send(protocol.TypeTurnText, protocol.TurnText{TurnID: m.TurnID, Delta: e.Text})
+			}
+		})
+		switch {
+		case errors.Is(err, provider.ErrCancelled):
+			log.Info("botd.turn_cancelled")
+			fail(protocol.CodeCancelled, "")
+		case err != nil:
+			log.Warn("botd.turn_failed", "error", err)
+			fail(protocol.CodeProviderError, err.Error())
+		default:
+			log.Info("botd.turn_done")
+			d.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: m.TurnID, Session: res.Session, Text: res.Text, Usage: res.Usage})
+		}
+	}()
+}

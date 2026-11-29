@@ -3,7 +3,12 @@ package config
 import "testing"
 
 func TestLoadDefaults(t *testing.T) {
-	cfg, err := load(func(string) string { return "" })
+	cfg, err := load(func(k string) string {
+		if k == "BOT_OWNER_PASSWORD" {
+			return "pw"
+		}
+		return ""
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -13,8 +18,14 @@ func TestLoadDefaults(t *testing.T) {
 }
 
 func TestLoadRejectsMissingWebDir(t *testing.T) {
-	env := map[string]string{"BOT_WEB_DIR": t.TempDir() + "/missing"}
+	env := map[string]string{"BOT_WEB_DIR": t.TempDir() + "/missing", "BOT_OWNER_PASSWORD": "pw"}
 	if _, err := load(func(k string) string { return env[k] }); err == nil {
 		t.Fatal("expected an error for a missing web dir")
+	}
+}
+
+func TestLoadRequiresOwnerPassword(t *testing.T) {
+	if _, err := load(func(string) string { return "" }); err == nil {
+		t.Fatal("expected an error without BOT_OWNER_PASSWORD")
 	}
 }

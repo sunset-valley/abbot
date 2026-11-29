@@ -17,7 +17,10 @@ daemon; the server keeps rooms, messages, files and the wiki memory.
 Requires Go (version in `server/go.mod`), Node 24+ and pnpm.
 
 - `make dev`: Go server on `:8091` and Vite on `:5173`; open
-  <http://localhost:5173>. Data goes to `data/`.
+  <http://localhost:5173> and sign in with the password `dev`. Data goes to
+  `data/`.
+- Agents need a paired `botd`: in Settings, generate a pairing code, then run
+  `make dev-botd-pair CODE=<code>` once and `make dev-botd` to start it.
 - `make check`: format, lint and unit tests for both sides (CI runs this).
 - `make build`: `bin/bot`, `bin/botd` and `web/dist`.
 
@@ -28,3 +31,14 @@ Requires Go (version in `server/go.mod`), Node 24+ and pnpm.
 | `BOT_ADDR` | `:8091` | HTTP listen address |
 | `BOT_DATA_DIR` | `data` | SQLite database and, later, room files and wiki |
 | `BOT_WEB_DIR` | empty | Built web app to serve; empty when Vite serves it |
+| `BOT_OWNER_PASSWORD` | required | The owner's sign-in password |
+
+## botd
+
+`botd` runs on each computer that hosts agents. It keeps its pairing and room
+folders in `~/.bot` (override with `BOTD_HOME`).
+
+- `botd pair <server-url> <code> [--name NAME]`: pair with a code from Settings.
+- `botd run`: connect and run agent turns; reconnects on its own.
+
+Supported providers: `agy` (Antigravity CLI, signed in on that computer).

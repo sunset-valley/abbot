@@ -1,0 +1,313 @@
+import { useState } from "react";
+import { api, errorMessage, type Agent, type Computer } from "../api";
+import { useData } from "../data";
+
+export function SettingsPage() {
+  const { computers, agents } = useData();
+  return (
+    <div className="settings">
+      <h2>Settings</h2>
+      <PairComputer />
+      {computers.length === 0 && (
+        <p className="muted">
+          No computers yet. Pair one to create agents on it.
+        </p>
+      )}
+      {computers.map((c) => (
+        <ComputerCard
+          key={c.id}
+          computer={c}
+          agents={agents.filter((a) => a.computer_id === c.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function PairComputer() {
+  const [code, setCode] = useState<{ code: string; expires_at: string } | null>(
+    null,
+  );
+  const [error, setError] = useState("");
+  const origin = window.location.origin;
+
+  async function create() {
+    try {
+      setCode(await api.pairingCode());
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <section className="card">
+      <h3>Pair a computer</h3>
+      <p className="muted small">
+        Agents run on your computers through botd. Generate a code, then run the
+        command on the computer.
+      </p>
+      {code ? (
+        <>
+          <pre className="command">{`botd pair ${origin} ${code.code}`}</pre>
+          <p className="muted small">
+            The code works once and expires at{" "}
+            {new Date(code.expires_at).toLocaleTimeString()}. Then start it with{" "}
+            <code>botd run</code>.
+          </p>
+        </>
+      ) : (
+        <button onClick={() => void create()}>Generate pairing code</button>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}
+
+function ComputerCard({
+  computer: c,
+  agents,
+}: {
+  computer: Computer;
+  agents: Agent[];
+}) {
+  const { refresh } = useData();
+  const [creating, setCreating] = useState(false);
+
+  async function rename() {
+    const name = window.prompt("Computer name", c.name)?.trim();
+    if (!name || name === c.name) return;
+    await api.renameComputer(c.id, name);
+    await refresh();
+  }
+
+  async function remove() {
+    if (
+      !window.confirm(
+        `Remove ${c.name}? Its ${agents.length} agent(s) are deleted and botd there must pair again.`,
+      )
+    )
+      return;
+    await api.deleteComputer(c.id);
+    await refresh();
+  }
+
+  return (
+    <section className="card">
+      <header className="card-head">
+        <h3>
+          <span className={`presence ${c.online ? "online" : "offline"}`} />{" "}
+          {c.name}
+        </h3>
+        <div className="actions">
+          <button className="link small" onClick={() => void rename()}>
+            Rename
+          </button>
+          <button className="link small danger" onClick={() => void remove()}>
+            Remove
+          </button>
+        </div>
+      </header>
+      <p className="muted small">
+        {c.online
+          ? "Online"
+          : c.last_seen_at
+            ? `Offline · last seen ${new Date(c.last_seen_at).toLocaleString()}`
+            : "Never connected"}
+        {c.daemon_version && ` · botd ${c.daemon_version}`}
+      </p>
+      <ul className="providers">
+        {c.providers.map((p) => (
+          <li key={p.name}>
+            <strong>{p.name}</strong>{" "}
+            <span className="muted small">
+              {!p.installed
+                ? "not installed"
+                : p.logged_in
+                  ? `${p.version ?? ""} · ${p.models.length} models`
+                  : (p.error ?? "not signed in")}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <h4>Agents</h4>
+      {agents.length === 0 && !creating && (
+        <p className="muted small">No agents on this computer.</p>
+      )}
+      <ul className="agent-list">
+        {agents.map((a) => (
+          <AgentRow key={a.id} agent={a} computer={c} />
+        ))}
+      </ul>
+      {creating ? (
+        <AgentForm computer={c} onDone={() => setCreating(false)} />
+      ) : (
+        <button onClick={() => setCreating(true)}>New agent</button>
+      )}
+    </section>
+  );
+}
+
+function AgentRow({ agent, computer }: { agent: Agent; computer: Computer }) {
+  const { refresh } = useData();
+  const [editing, setEditing] = useState(false);
+  if (editing)
+    return (
+      <AgentForm
+        computer={computer}
+        agent={agent}
+        onDone={() => setEditing(false)}
+      />
+    );
+  return (
+    <li className="agent-row">
+      <div>
+        <strong>
+          {agent.avatar && <span className="avatar">{agent.avatar}</span>}
+          {agent.name}
+        </strong>{" "}
+        <span className="muted small">
+          {agent.provider}
+          {agent.model && ` · ${agent.model}`}
+        </span>
+      </div>
+      <div className="actions">
+        <button className="link small" onClick={() => setEditing(true)}>
+          Edit
+        </button>
+        <button
+          className="link small danger"
+          onClick={() => {
+            if (
+              window.confirm(`Delete ${agent.name}? Its past messages stay.`)
+            ) {
+              void api.deleteAgent(agent.id).then(refresh);
+            }
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function AgentForm({
+  computer,
+  agent,
+  onDone,
+}: {
+  computer: Computer;
+  agent?: Agent;
+  onDone: () => void;
+}) {
+  const { refresh } = useData();
+  const usable = computer.providers.filter((p) => p.installed);
+  const [name, setName] = useState(agent?.name ?? "");
+  const [avatar, setAvatar] = useState(agent?.avatar ?? "");
+  const [provider, setProvider] = useState(
+    agent?.provider ?? usable[0]?.name ?? "agy",
+  );
+  const [model, setModel] = useState(agent?.model ?? "");
+  const [prompt, setPrompt] = useState(agent?.system_prompt ?? "");
+  const [error, setError] = useState("");
+  const models =
+    computer.providers.find((p) => p.name === provider)?.models ?? [];
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name)) {
+      setError(
+        "Names are 1 to 32 letters, digits, - or _, starting with a letter or digit.",
+      );
+      return;
+    }
+    const input = { name, avatar, provider, model, system_prompt: prompt };
+    try {
+      if (agent) await api.updateAgent(agent.id, input);
+      else await api.createAgent({ ...input, computer_id: computer.id });
+      await refresh();
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <form className="agent-form" onSubmit={save}>
+      <div className="row">
+        <label>
+          Name
+          <input
+            value={name}
+            onChange={(e) => (setName(e.target.value), setError(""))}
+            placeholder="Ada"
+            autoFocus
+          />
+        </label>
+        <label className="narrow">
+          Avatar
+          <input
+            value={avatar}
+            onChange={(e) => setAvatar(e.target.value)}
+            placeholder="🤖"
+            maxLength={8}
+          />
+        </label>
+      </div>
+      <div className="row">
+        <label>
+          Provider
+          <select
+            value={provider}
+            onChange={(e) => (setProvider(e.target.value), setModel(""))}
+          >
+            {["agy", "claude", "codex"].map((p) => {
+              const st = computer.providers.find((x) => x.name === p);
+              return (
+                <option key={p} value={p}>
+                  {p}
+                  {!st?.installed
+                    ? " (not installed)"
+                    : !st.logged_in
+                      ? " (not signed in)"
+                      : ""}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <label>
+          Model
+          <select value={model} onChange={(e) => setModel(e.target.value)}>
+            <option value="">Provider default</option>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label || m.id}
+              </option>
+            ))}
+            {model && !models.some((m) => m.id === model) && (
+              <option value={model}>{model}</option>
+            )}
+          </select>
+        </label>
+      </div>
+      <label>
+        Instructions
+        <textarea
+          rows={4}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="What this agent is for and how it should behave."
+        />
+      </label>
+      {error && <p className="error small">{error}</p>}
+      <div className="actions">
+        <button type="submit">{agent ? "Save" : "Create agent"}</button>
+        <button type="button" className="link" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

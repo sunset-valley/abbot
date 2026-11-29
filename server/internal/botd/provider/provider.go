@@ -1,0 +1,108 @@
+// Package provider runs agent CLIs (agy, claude, codex) for botd and turns
+// their output into protocol events.
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/sunset-valley/abbot/server/internal/protocol"
+)
+
+// ErrCancelled reports a turn stopped by the owner.
+var ErrCancelled = errors.New("cancelled")
+
+// Request is one turn for a provider.
+type Request struct {
+	Prompt  string
+	Session string // provider session to resume; empty starts a new one
+	Model   string
+	Dir     string // working directory
+}
+
+// Event is streamed while a turn runs. Exactly one field is set.
+type Event struct {
+	Session string
+	Text    string
+	Tool    *Tool
+}
+
+// Tool is tool activity; State is "start" or "done".
+type Tool struct {
+	Name  string
+	State string
+}
+
+// Result is a finished turn.
+type Result struct {
+	Session string
+	Text    string
+	Usage   json.RawMessage
+}
+
+// Provider is one agent CLI.
+type Provider interface {
+	Name() string
+	Detect(ctx context.Context) protocol.ProviderStatus
+	Run(ctx context.Context, req Request, emit func(Event)) (Result, error)
+}
+
+// lookPath finds a CLI on PATH or in the usual per-user install directories,
+// which launchd's minimal PATH leaves out.
+func lookPath(name string) (string, error) {
+	if p, err := exec.LookPath(name); err == nil {
+		return p, nil
+	}
+	home, _ := os.UserHomeDir()
+	for _, dir := range []string{filepath.Join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".npm-global", "bin")} {
+		p := filepath.Join(dir, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
+// command builds a CLI process in its own process group, so cancelling a
+// turn also stops anything the CLI started.
+func command(ctx context.Context, bin string, args []string, dir string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	}
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
+
+// tailBuffer keeps the last n bytes written, for error messages from stderr.
+type tailBuffer struct {
+	n   int
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.n {
+		t.buf = t.buf[len(t.buf)-t.n:]
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string { return strings.TrimSpace(string(t.buf)) }
+
+// runOutput runs a short command and returns its stdout.
+func runOutput(ctx context.Context, timeout time.Duration, bin string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, args...).Output()
+	return string(out), err
+}

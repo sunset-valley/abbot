@@ -1,0 +1,550 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/sunset-valley/abbot/server/internal/ids"
+	"github.com/sunset-valley/abbot/server/internal/protocol"
+)
+
+// ErrNotFound reports a missing row.
+var ErrNotFound = errors.New("not found")
+
+// ErrConflict reports a uniqueness violation, such as a duplicate agent name.
+var ErrConflict = errors.New("conflict")
+
+func now() string { return formatTime(time.Now()) }
+
+func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+func parseTime(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, s)
+	return t
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+func conflict(err error) error {
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		return ErrConflict
+	}
+	return err
+}
+
+func affected(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ---- Sessions ----
+
+// CreateSession stores an owner session token (by hash) valid for ttl.
+func (s *Store) CreateSession(ctx context.Context, token string, ttl time.Duration) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)`,
+		ids.Hash(token), now(), formatTime(time.Now().Add(ttl)))
+	return err
+}
+
+// ValidSession reports whether token names an unexpired session.
+func (s *Store) ValidSession(ctx context.Context, token string) (bool, error) {
+	var expires string
+	err := s.DB.QueryRowContext(ctx, `SELECT expires_at FROM sessions WHERE token_hash = ?`, ids.Hash(token)).Scan(&expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return time.Now().Before(parseTime(expires)), nil
+}
+
+// DeleteSession removes a session.
+func (s *Store) DeleteSession(ctx context.Context, token string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, ids.Hash(token))
+	return err
+}
+
+// ---- Rooms ----
+
+// Room is a conversation.
+type Room struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Archived  bool      `json:"archived"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// CreateRoom inserts a room.
+func (s *Store) CreateRoom(ctx context.Context, name string) (Room, error) {
+	r := Room{ID: ids.New("room"), Name: name, CreatedAt: time.Now().UTC()}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO rooms (id, name, created_at) VALUES (?, ?, ?)`, r.ID, r.Name, formatTime(r.CreatedAt))
+	return r, err
+}
+
+// ListRooms returns all rooms, newest first.
+func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, archived, created_at FROM rooms ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Room{}
+	for rows.Next() {
+		var r Room
+		var created string
+		if err := rows.Scan(&r.ID, &r.Name, &r.Archived, &created); err != nil {
+			return nil, err
+		}
+		r.CreatedAt = parseTime(created)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// GetRoom returns one room.
+func (s *Store) GetRoom(ctx context.Context, id string) (Room, error) {
+	var r Room
+	var created string
+	err := s.DB.QueryRowContext(ctx, `SELECT id, name, archived, created_at FROM rooms WHERE id = ?`, id).Scan(&r.ID, &r.Name, &r.Archived, &created)
+	r.CreatedAt = parseTime(created)
+	return r, notFound(err)
+}
+
+// UpdateRoom changes a room's name and archived flag.
+func (s *Store) UpdateRoom(ctx context.Context, r Room) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE rooms SET name = ?, archived = ? WHERE id = ?`, r.Name, r.Archived, r.ID))
+}
+
+// ---- Computers ----
+
+// ProviderStatus is what botd reports about one provider CLI.
+type ProviderStatus = protocol.ProviderStatus
+
+// Computer is a machine running botd.
+type Computer struct {
+	ID            string           `json:"id"`
+	Name          string           `json:"name"`
+	Providers     []ProviderStatus `json:"providers"`
+	DaemonVersion string           `json:"daemon_version"`
+	CreatedAt     time.Time        `json:"created_at"`
+	LastSeenAt    *time.Time       `json:"last_seen_at"`
+}
+
+// CreatePairingCode stores a single-use pairing code valid for ttl.
+func (s *Store) CreatePairingCode(ctx context.Context, ttl time.Duration) (string, time.Time, error) {
+	code := ids.Code(8)
+	expires := time.Now().Add(ttl).UTC()
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO pairing_codes (code, expires_at) VALUES (?, ?)`, code, formatTime(expires))
+	return code, expires, err
+}
+
+// RedeemPairingCode consumes a code and creates a computer with a new token.
+// It returns ErrNotFound for unknown or expired codes.
+func (s *Store) RedeemPairingCode(ctx context.Context, code, name string) (Computer, string, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Computer{}, "", err
+	}
+	defer tx.Rollback()
+	var expires string
+	if err := tx.QueryRowContext(ctx, `SELECT expires_at FROM pairing_codes WHERE code = ?`, strings.ToUpper(code)).Scan(&expires); err != nil {
+		return Computer{}, "", notFound(err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM pairing_codes WHERE code = ?`, strings.ToUpper(code)); err != nil {
+		return Computer{}, "", err
+	}
+	if time.Now().After(parseTime(expires)) {
+		tx.Commit()
+		return Computer{}, "", ErrNotFound
+	}
+	c := Computer{ID: ids.New("cmp"), Name: name, Providers: []ProviderStatus{}, CreatedAt: time.Now().UTC()}
+	token := ids.Secret(32)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO computers (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)`,
+		c.ID, c.Name, ids.Hash(token), formatTime(c.CreatedAt)); err != nil {
+		return Computer{}, "", err
+	}
+	return c, token, tx.Commit()
+}
+
+// ComputerByToken finds the computer a daemon token belongs to.
+func (s *Store) ComputerByToken(ctx context.Context, token string) (Computer, error) {
+	return s.getComputer(ctx, `token_hash = ?`, ids.Hash(token))
+}
+
+// GetComputer returns one computer.
+func (s *Store) GetComputer(ctx context.Context, id string) (Computer, error) {
+	return s.getComputer(ctx, `id = ?`, id)
+}
+
+func (s *Store) getComputer(ctx context.Context, where string, arg any) (Computer, error) {
+	row := s.DB.QueryRowContext(ctx, `SELECT id, name, providers, daemon_version, created_at, last_seen_at FROM computers WHERE `+where, arg)
+	return scanComputer(row.Scan)
+}
+
+func scanComputer(scan func(...any) error) (Computer, error) {
+	var c Computer
+	var providers, created string
+	var lastSeen sql.NullString
+	if err := scan(&c.ID, &c.Name, &providers, &c.DaemonVersion, &created, &lastSeen); err != nil {
+		return Computer{}, notFound(err)
+	}
+	c.CreatedAt = parseTime(created)
+	if lastSeen.Valid {
+		t := parseTime(lastSeen.String)
+		c.LastSeenAt = &t
+	}
+	if err := json.Unmarshal([]byte(providers), &c.Providers); err != nil || c.Providers == nil {
+		c.Providers = []ProviderStatus{}
+	}
+	return c, nil
+}
+
+// ListComputers returns all computers, oldest first.
+func (s *Store) ListComputers(ctx context.Context) ([]Computer, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, providers, daemon_version, created_at, last_seen_at FROM computers ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Computer{}
+	for rows.Next() {
+		c, err := scanComputer(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ReportComputer records what a connected daemon reported.
+func (s *Store) ReportComputer(ctx context.Context, id, daemonVersion string, providers []ProviderStatus) error {
+	if providers == nil {
+		providers = []ProviderStatus{}
+	}
+	b, err := json.Marshal(providers)
+	if err != nil {
+		return err
+	}
+	return affected(s.DB.ExecContext(ctx, `UPDATE computers SET providers = ?, daemon_version = ?, last_seen_at = ? WHERE id = ?`,
+		string(b), daemonVersion, now(), id))
+}
+
+// TouchComputer updates last_seen_at.
+func (s *Store) TouchComputer(ctx context.Context, id string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE computers SET last_seen_at = ? WHERE id = ?`, now(), id)
+	return err
+}
+
+// RenameComputer changes a computer's display name.
+func (s *Store) RenameComputer(ctx context.Context, id, name string) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE computers SET name = ? WHERE id = ?`, name, id))
+}
+
+// DeleteComputer removes a computer, its token and its agents.
+func (s *Store) DeleteComputer(ctx context.Context, id string) error {
+	return affected(s.DB.ExecContext(ctx, `DELETE FROM computers WHERE id = ?`, id))
+}
+
+// ---- Agents ----
+
+// Agent is a persona bound to one provider on one computer.
+type Agent struct {
+	ID           string    `json:"id"`
+	ComputerID   string    `json:"computer_id"`
+	Name         string    `json:"name"`
+	Avatar       string    `json:"avatar"`
+	SystemPrompt string    `json:"system_prompt"`
+	Provider     string    `json:"provider"`
+	Model        string    `json:"model"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+const agentColumns = `id, computer_id, name, avatar, system_prompt, provider, model, created_at`
+
+func scanAgent(scan func(...any) error) (Agent, error) {
+	var a Agent
+	var created string
+	if err := scan(&a.ID, &a.ComputerID, &a.Name, &a.Avatar, &a.SystemPrompt, &a.Provider, &a.Model, &created); err != nil {
+		return Agent{}, notFound(err)
+	}
+	a.CreatedAt = parseTime(created)
+	return a, nil
+}
+
+// CreateAgent inserts an agent; a duplicate name returns ErrConflict.
+func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
+	a.ID = ids.New("agt")
+	a.CreatedAt = time.Now().UTC()
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.ComputerID, a.Name, a.Avatar, a.SystemPrompt, a.Provider, a.Model, formatTime(a.CreatedAt))
+	return a, conflict(err)
+}
+
+// UpdateAgent saves an agent's editable fields.
+func (s *Store) UpdateAgent(ctx context.Context, a Agent) error {
+	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, system_prompt = ?, provider = ?, model = ? WHERE id = ?`,
+		a.Name, a.Avatar, a.SystemPrompt, a.Provider, a.Model, a.ID))
+	return conflict(err)
+}
+
+// DeleteAgent removes an agent; its past messages stay.
+func (s *Store) DeleteAgent(ctx context.Context, id string) error {
+	return affected(s.DB.ExecContext(ctx, `DELETE FROM agents WHERE id = ?`, id))
+}
+
+// GetAgent returns one agent.
+func (s *Store) GetAgent(ctx context.Context, id string) (Agent, error) {
+	return scanAgent(s.DB.QueryRowContext(ctx, `SELECT `+agentColumns+` FROM agents WHERE id = ?`, id).Scan)
+}
+
+// ListAgents returns all agents by name.
+func (s *Store) ListAgents(ctx context.Context) ([]Agent, error) {
+	return s.queryAgents(ctx, `SELECT `+agentColumns+` FROM agents ORDER BY name`)
+}
+
+// RoomAgents returns the agents in a room by name.
+func (s *Store) RoomAgents(ctx context.Context, roomID string) ([]Agent, error) {
+	return s.queryAgents(ctx, `SELECT `+prefixed("a.", agentColumns)+` FROM agents a JOIN room_agents ra ON ra.agent_id = a.id WHERE ra.room_id = ? ORDER BY a.name`, roomID)
+}
+
+func prefixed(p, cols string) string {
+	parts := strings.Split(cols, ", ")
+	for i := range parts {
+		parts[i] = p + parts[i]
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (s *Store) queryAgents(ctx context.Context, q string, args ...any) ([]Agent, error) {
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		a, err := scanAgent(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AddRoomAgent puts an agent in a room; adding twice is a no-op.
+func (s *Store) AddRoomAgent(ctx context.Context, roomID, agentID string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO room_agents (room_id, agent_id) VALUES (?, ?)`, roomID, agentID)
+	return err
+}
+
+// RemoveRoomAgent takes an agent out of a room.
+func (s *Store) RemoveRoomAgent(ctx context.Context, roomID, agentID string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM room_agents WHERE room_id = ? AND agent_id = ?`, roomID, agentID)
+	return err
+}
+
+// ---- Messages ----
+
+// Message statuses.
+const (
+	StatusComplete  = "complete"
+	StatusStreaming = "streaming"
+	StatusFailed    = "failed"
+	StatusCancelled = "cancelled"
+)
+
+// Message is one chat message.
+type Message struct {
+	Seq        int64     `json:"seq"`
+	ID         string    `json:"id"`
+	RoomID     string    `json:"room_id"`
+	AuthorKind string    `json:"author_kind"`
+	AgentID    string    `json:"agent_id,omitempty"`
+	AuthorName string    `json:"author_name"`
+	Body       string    `json:"body"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error,omitempty"`
+	TurnID     string    `json:"turn_id,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), created_at, updated_at`
+
+func scanMessage(scan func(...any) error) (Message, error) {
+	var m Message
+	var created, updated string
+	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &created, &updated); err != nil {
+		return Message{}, notFound(err)
+	}
+	m.CreatedAt, m.UpdatedAt = parseTime(created), parseTime(updated)
+	return m, nil
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// InsertMessage stores a message and fills in ID, Seq and times.
+func (s *Store) InsertMessage(ctx context.Context, m Message) (Message, error) {
+	m.ID = ids.New("msg")
+	m.CreatedAt = time.Now().UTC()
+	m.UpdatedAt = m.CreatedAt
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO messages (id, room_id, author_kind, agent_id, author_name, body, status, error, turn_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.RoomID, m.AuthorKind, nullable(m.AgentID), m.AuthorName, m.Body, m.Status, m.Error, nullable(m.TurnID), formatTime(m.CreatedAt), formatTime(m.UpdatedAt))
+	if err != nil {
+		return Message{}, err
+	}
+	m.Seq, err = res.LastInsertId()
+	return m, err
+}
+
+// AppendMessageBody appends streamed text to a message.
+func (s *Store) AppendMessageBody(ctx context.Context, id, delta string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE messages SET body = body || ?, updated_at = ? WHERE id = ?`, delta, now(), id)
+	return err
+}
+
+// FinishMessage sets a message's final status and error, and, when body is
+// non-nil, replaces its body.
+func (s *Store) FinishMessage(ctx context.Context, id, status, errText string, body *string) (Message, error) {
+	if body != nil {
+		if _, err := s.DB.ExecContext(ctx, `UPDATE messages SET body = ? WHERE id = ?`, *body, id); err != nil {
+			return Message{}, err
+		}
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE messages SET status = ?, error = ?, updated_at = ? WHERE id = ?`, status, errText, now(), id); err != nil {
+		return Message{}, err
+	}
+	return s.GetMessage(ctx, id)
+}
+
+// GetMessage returns one message.
+func (s *Store) GetMessage(ctx context.Context, id string) (Message, error) {
+	return scanMessage(s.DB.QueryRowContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE id = ?`, id).Scan)
+}
+
+// ListMessages returns up to limit messages before seq beforeSeq (0 means
+// latest), in ascending order.
+func (s *Store) ListMessages(ctx context.Context, roomID string, beforeSeq int64, limit int) ([]Message, error) {
+	if beforeSeq <= 0 {
+		beforeSeq = 1<<62 - 1
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE room_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?`, roomID, beforeSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Message{}
+	for rows.Next() {
+		m, err := scanMessage(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
+// MessagesAfter returns completed messages in a room with seq > afterSeq, in
+// ascending order, capped at the newest limit.
+func (s *Store) MessagesAfter(ctx context.Context, roomID string, afterSeq int64, limit int) ([]Message, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE room_id = ? AND seq > ? AND status = 'complete' ORDER BY seq DESC LIMIT ?`, roomID, afterSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Message
+	for rows.Next() {
+		m, err := scanMessage(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
+// ---- Agent state and turns ----
+
+// AgentRoomState is what an agent has seen in a room.
+type AgentRoomState struct {
+	ProviderSession string
+	LastSeenSeq     int64
+}
+
+// GetAgentRoomState returns the state, or the zero value if none.
+func (s *Store) GetAgentRoomState(ctx context.Context, agentID, roomID string) (AgentRoomState, error) {
+	var st AgentRoomState
+	err := s.DB.QueryRowContext(ctx, `SELECT provider_session, last_seen_seq FROM agent_room_state WHERE agent_id = ? AND room_id = ?`, agentID, roomID).
+		Scan(&st.ProviderSession, &st.LastSeenSeq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AgentRoomState{}, nil
+	}
+	return st, err
+}
+
+// SaveAgentRoomState upserts the state.
+func (s *Store) SaveAgentRoomState(ctx context.Context, agentID, roomID string, st AgentRoomState) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO agent_room_state (agent_id, room_id, provider_session, last_seen_seq) VALUES (?, ?, ?, ?)
+		ON CONFLICT (agent_id, room_id) DO UPDATE SET provider_session = excluded.provider_session, last_seen_seq = excluded.last_seen_seq`,
+		agentID, roomID, st.ProviderSession, st.LastSeenSeq)
+	return err
+}
+
+// CreateTurn records a running turn.
+func (s *Store) CreateTurn(ctx context.Context, id, roomID, agentID, messageID string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO turns (id, room_id, agent_id, message_id, status, created_at) VALUES (?, ?, ?, ?, 'running', ?)`,
+		id, roomID, agentID, messageID, now())
+	return err
+}
+
+// FinishTurn records a turn's outcome and usage.
+func (s *Store) FinishTurn(ctx context.Context, id, status string, usage json.RawMessage) error {
+	if len(usage) == 0 {
+		usage = json.RawMessage(`{}`)
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE turns SET status = ?, usage = ?, finished_at = ? WHERE id = ?`, status, string(usage), now(), id)
+	return err
+}
+
+// FailInterruptedTurns marks turns and messages still running from a
+// previous server process as failed; their daemons lost the connection.
+func (s *Store) FailInterruptedTurns(ctx context.Context) error {
+	if _, err := s.DB.ExecContext(ctx, `UPDATE messages SET status = 'failed', error = 'The server restarted during this reply.', updated_at = ? WHERE status = 'streaming'`, now()); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE turns SET status = 'failed', finished_at = ? WHERE status = 'running'`, now())
+	return err
+}

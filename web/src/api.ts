@@ -1,0 +1,156 @@
+// Typed client for the server's owner API.
+
+export interface Room {
+  id: string;
+  name: string;
+  archived: boolean;
+  created_at: string;
+}
+
+export interface Model {
+  id: string;
+  label: string;
+}
+
+export interface ProviderStatus {
+  name: string;
+  installed: boolean;
+  version?: string;
+  logged_in: boolean;
+  models: Model[];
+  error?: string;
+}
+
+export interface Computer {
+  id: string;
+  name: string;
+  providers: ProviderStatus[];
+  daemon_version: string;
+  created_at: string;
+  last_seen_at: string | null;
+  online: boolean;
+}
+
+export interface Agent {
+  id: string;
+  computer_id: string;
+  name: string;
+  avatar: string;
+  system_prompt: string;
+  provider: string;
+  model: string;
+  created_at: string;
+}
+
+export type MessageStatus = "complete" | "streaming" | "failed" | "cancelled";
+
+export interface Message {
+  seq: number;
+  id: string;
+  room_id: string;
+  author_kind: "owner" | "agent" | "system";
+  agent_id?: string;
+  author_name: string;
+  body: string;
+  status: MessageStatus;
+  error?: string;
+  turn_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers:
+      body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  if (res.status === 204 || res.status === 202) {
+    return undefined as T;
+  }
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = (data as { error?: { code?: string; message?: string } }).error;
+    throw new ApiError(
+      res.status,
+      err?.code ?? "UNKNOWN",
+      err?.message ?? res.statusText,
+    );
+  }
+  return data as T;
+}
+
+export interface AgentInput {
+  computer_id?: string;
+  name?: string;
+  avatar?: string;
+  system_prompt?: string;
+  provider?: string;
+  model?: string;
+}
+
+export const api = {
+  session: () => request<{ signed_in: boolean }>("GET", "/api/session"),
+  login: (password: string) =>
+    request<{ signed_in: boolean }>("POST", "/api/session", { password }),
+  logout: () => request<void>("DELETE", "/api/session"),
+
+  rooms: () => request<Room[]>("GET", "/api/rooms"),
+  createRoom: (name: string) => request<Room>("POST", "/api/rooms", { name }),
+  updateRoom: (id: string, patch: { name?: string; archived?: boolean }) =>
+    request<Room>("PATCH", `/api/rooms/${id}`, patch),
+  messages: (roomId: string, beforeSeq?: number) =>
+    request<Message[]>(
+      "GET",
+      `/api/rooms/${roomId}/messages${beforeSeq ? `?before_seq=${beforeSeq}` : ""}`,
+    ),
+  postMessage: (roomId: string, body: string) =>
+    request<Message>("POST", `/api/rooms/${roomId}/messages`, { body }),
+  roomAgents: (roomId: string) =>
+    request<Agent[]>("GET", `/api/rooms/${roomId}/agents`),
+  addRoomAgent: (roomId: string, agentId: string) =>
+    request<void>("PUT", `/api/rooms/${roomId}/agents/${agentId}`),
+  removeRoomAgent: (roomId: string, agentId: string) =>
+    request<void>("DELETE", `/api/rooms/${roomId}/agents/${agentId}`),
+
+  computers: () => request<Computer[]>("GET", "/api/computers"),
+  pairingCode: () =>
+    request<{ code: string; expires_at: string }>(
+      "POST",
+      "/api/computers/pairing-codes",
+    ),
+  renameComputer: (id: string, name: string) =>
+    request<void>("PATCH", `/api/computers/${id}`, { name }),
+  deleteComputer: (id: string) =>
+    request<void>("DELETE", `/api/computers/${id}`),
+
+  agents: () => request<Agent[]>("GET", "/api/agents"),
+  createAgent: (input: AgentInput) =>
+    request<Agent>("POST", "/api/agents", input),
+  updateAgent: (id: string, input: AgentInput) =>
+    request<Agent>("PATCH", `/api/agents/${id}`, input),
+  deleteAgent: (id: string) => request<void>("DELETE", `/api/agents/${id}`),
+
+  cancelTurn: (turnId: string) =>
+    request<void>("POST", `/api/turns/${turnId}/cancel`),
+};
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

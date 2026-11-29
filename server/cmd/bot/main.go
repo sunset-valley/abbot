@@ -14,6 +14,8 @@ import (
 
 	"github.com/sunset-valley/abbot/server/internal/api"
 	"github.com/sunset-valley/abbot/server/internal/config"
+	"github.com/sunset-valley/abbot/server/internal/dispatch"
+	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/store"
 	"github.com/sunset-valley/abbot/server/internal/version"
 )
@@ -39,10 +41,20 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	// Daemon connections did not survive the restart, so neither did the
+	// turns they were running.
+	if err := db.FailInterruptedTurns(ctx); err != nil {
+		return err
+	}
 
+	events := hub.New()
+	dispatcher := dispatch.New(db, events, logger)
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           api.New(api.Options{DB: db, WebDir: cfg.WebDir, Logger: logger}),
+		Addr: cfg.Addr,
+		Handler: api.New(api.Options{
+			Store: db, Hub: events, Dispatcher: dispatcher,
+			OwnerPassword: cfg.OwnerPassword, WebDir: cfg.WebDir, Logger: logger,
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

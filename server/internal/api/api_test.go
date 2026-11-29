@@ -1,54 +1,115 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/sunset-valley/abbot/server/internal/dispatch"
+	"github.com/sunset-valley/abbot/server/internal/hub"
+	"github.com/sunset-valley/abbot/server/internal/protocol"
+	"github.com/sunset-valley/abbot/server/internal/store"
 )
 
-type fakeDB struct{ err error }
+const testPassword = "secret"
 
-func (f fakeDB) Ping(context.Context) error { return f.err }
+type env struct {
+	t      *testing.T
+	srv    *httptest.Server
+	client *http.Client
+	store  *store.Store
+}
 
-func newTestHandler(t *testing.T, db Pinger, webDir string) http.Handler {
+func newEnv(t *testing.T, webDir string) *env {
 	t.Helper()
-	return New(Options{DB: db, WebDir: webDir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-}
-
-func get(h http.Handler, path string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-	return rec
-}
-
-func TestHealthz(t *testing.T) {
-	rec := get(newTestHandler(t, fakeDB{}, ""), "/healthz")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d", rec.Code)
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "bot.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.Close() })
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := hub.New()
+	handler := New(Options{
+		Store: st, Hub: h, Dispatcher: dispatch.New(st, h, logger),
+		OwnerPassword: testPassword, WebDir: webDir, Logger: logger,
+	})
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	jar, _ := cookiejar.New(nil)
+	return &env{t: t, srv: srv, client: &http.Client{Jar: jar}, store: st}
+}
+
+// do sends a JSON request and decodes a JSON response into out (if non-nil),
+// returning the status code.
+func (e *env) do(method, path string, body any, out any) int {
+	e.t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		r = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, e.srv.URL+path, r)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := e.client.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if out != nil {
+		json.NewDecoder(res.Body).Decode(out)
+	}
+	return res.StatusCode
+}
+
+func (e *env) login() {
+	e.t.Helper()
+	if code := e.do("POST", "/api/session", map[string]string{"password": testPassword}, nil); code != http.StatusOK {
+		e.t.Fatalf("login: %d", code)
+	}
+}
+
+func TestHealthzAndUnknownAPI(t *testing.T) {
+	e := newEnv(t, "")
 	var body map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["status"] != "ok" {
-		t.Fatalf("body %s, err %v", rec.Body, err)
+	if code := e.do("GET", "/healthz", nil, &body); code != 200 || body["status"] != "ok" {
+		t.Fatalf("healthz %d %v", code, body)
 	}
-
-	rec = get(newTestHandler(t, fakeDB{err: errors.New("down")}, ""), "/healthz")
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status %d with a failing database", rec.Code)
+	var errBody struct {
+		Error struct{ Code string } `json:"error"`
+	}
+	e.login()
+	if code := e.do("GET", "/api/nope", nil, &errBody); code != 404 || errBody.Error.Code != "NOT_FOUND" {
+		t.Fatalf("unknown api: %d %+v", code, errBody)
 	}
 }
 
-func TestUnknownAPIUsesErrorEnvelope(t *testing.T) {
-	rec := get(newTestHandler(t, fakeDB{}, ""), "/api/nope")
-	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"NOT_FOUND"`) {
-		t.Fatalf("got %d %s", rec.Code, rec.Body)
+func TestOwnerAuth(t *testing.T) {
+	e := newEnv(t, "")
+	if code := e.do("GET", "/api/rooms", nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated rooms: %d", code)
+	}
+	if code := e.do("POST", "/api/session", map[string]string{"password": "wrong"}, nil); code != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", code)
+	}
+	e.login()
+	if code := e.do("GET", "/api/rooms", nil, nil); code != http.StatusOK {
+		t.Fatalf("rooms after login: %d", code)
+	}
+	e.do("DELETE", "/api/session", nil, nil)
+	if code := e.do("GET", "/api/rooms", nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("rooms after logout: %d", code)
 	}
 }
 
@@ -57,16 +118,198 @@ func TestSPAFallsBackToIndex(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<p>app</p>"), 0o644)
 	os.MkdirAll(filepath.Join(dir, "assets"), 0o755)
 	os.WriteFile(filepath.Join(dir, "assets", "a.js"), []byte("js"), 0o644)
-	h := newTestHandler(t, fakeDB{}, dir)
+	e := newEnv(t, dir)
 
-	if rec := get(h, "/rooms/123"); !strings.Contains(rec.Body.String(), "app") {
-		t.Fatalf("client route did not get index.html: %s", rec.Body)
+	res, _ := http.Get(e.srv.URL + "/rooms/123")
+	b, _ := io.ReadAll(res.Body)
+	if !strings.Contains(string(b), "app") {
+		t.Fatalf("client route did not get index.html: %s", b)
 	}
-	rec := get(h, "/assets/a.js")
-	if rec.Body.String() != "js" || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
-		t.Fatalf("asset served wrong: %q %q", rec.Body, rec.Header().Get("Cache-Control"))
+	res, _ = http.Get(e.srv.URL + "/assets/a.js")
+	b, _ = io.ReadAll(res.Body)
+	if string(b) != "js" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("asset served wrong: %q %q", b, res.Header.Get("Cache-Control"))
 	}
-	if rec := get(h, "/api/nope"); rec.Code != http.StatusNotFound {
-		t.Fatalf("API path fell through to the SPA: %d", rec.Code)
+}
+
+// fakeDaemon is a botd stand-in on a real WebSocket.
+type fakeDaemon struct {
+	t    *testing.T
+	conn *websocket.Conn
+}
+
+func (e *env) pairAndConnect() (string, *fakeDaemon) {
+	e.t.Helper()
+	var code struct{ Code string }
+	e.do("POST", "/api/computers/pairing-codes", nil, &code)
+	var paired struct {
+		ComputerID string `json:"computer_id"`
+		Token      string `json:"token"`
+	}
+	// Pairing needs no owner session; use a fresh client to prove it.
+	b, _ := json.Marshal(map[string]string{"code": strings.ToLower(code.Code), "name": "mini"})
+	res, err := http.Post(e.srv.URL+"/api/daemon/pair", "application/json", bytes.NewReader(b))
+	if err != nil || res.StatusCode != http.StatusCreated {
+		e.t.Fatalf("pair: %v %d", err, res.StatusCode)
+	}
+	json.NewDecoder(res.Body).Decode(&paired)
+
+	// A code is single-use.
+	res, _ = http.Post(e.srv.URL+"/api/daemon/pair", "application/json", bytes.NewReader(b))
+	if res.StatusCode != http.StatusUnauthorized {
+		e.t.Fatalf("reused pairing code: %d", res.StatusCode)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(e.srv.URL, "http") + "/api/daemon/connect"
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + paired.Token}}})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { conn.Close(websocket.StatusNormalClosure, "") })
+	d := &fakeDaemon{t: e.t, conn: conn}
+	d.send(protocol.TypeHello, protocol.Hello{Version: "test", Providers: []protocol.ProviderStatus{{Name: "agy", Installed: true, LoggedIn: true}}})
+	return paired.ComputerID, d
+}
+
+func (d *fakeDaemon) send(typ string, data any) {
+	d.t.Helper()
+	frame, _ := protocol.Encode(typ, data)
+	if err := d.conn.Write(context.Background(), websocket.MessageText, frame); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func (d *fakeDaemon) expectStart() protocol.TurnStart {
+	d.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, data, err := d.conn.Read(ctx)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	var env protocol.Envelope
+	json.Unmarshal(data, &env)
+	if env.Type != protocol.TypeTurnStart {
+		d.t.Fatalf("got %s, want turn.start", env.Type)
+	}
+	var s protocol.TurnStart
+	json.Unmarshal(env.Data, &s)
+	return s
+}
+
+func (e *env) waitMessage(roomID string, ok func([]store.Message) bool) []store.Message {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var msgs []store.Message
+		e.do("GET", "/api/rooms/"+roomID+"/messages", nil, &msgs)
+		if ok(msgs) {
+			return msgs
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("condition not met; messages: %+v", msgs)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestTurnLoop(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+
+	var computers []computerView
+	e.do("GET", "/api/computers", nil, &computers)
+	if len(computers) != 1 || !computers[0].Online || len(computers[0].Providers) != 1 {
+		t.Fatalf("computers: %+v", computers)
+	}
+
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Plans"}, &room)
+	var agent store.Agent
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent); code != 201 {
+		t.Fatalf("create agent: %d", code)
+	}
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "ada", "provider": "agy"}, nil); code != http.StatusConflict {
+		t.Fatalf("duplicate name: %d", code)
+	}
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+agent.ID, nil, nil)
+
+	// No mention: no turn.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "just a note"}, nil)
+
+	// First turn: fresh session, full history.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada hello"}, nil)
+	start := daemon.expectStart()
+	if start.Session != "" || start.Agent.Provider != "agy" || !strings.Contains(start.Prompt, "just a note") || !strings.Contains(start.Prompt, "@ada hello") {
+		t.Fatalf("first start: %+v", start)
+	}
+	daemon.send(protocol.TypeTurnSession, protocol.TurnSession{TurnID: start.TurnID, Session: "conv-1"})
+	daemon.send(protocol.TypeTurnText, protocol.TurnText{TurnID: start.TurnID, Delta: "Hi "})
+	daemon.send(protocol.TypeTurnText, protocol.TurnText{TurnID: start.TurnID, Delta: "there"})
+	e.waitMessage(room.ID, func(m []store.Message) bool {
+		return len(m) == 3 && m[2].Body == "Hi there" && m[2].Status == "streaming"
+	})
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "Hi there!"})
+	e.waitMessage(room.ID, func(m []store.Message) bool { return m[2].Status == "complete" && m[2].Body == "Hi there!" })
+
+	// Second turn resumes the session with only the new message.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@Ada again"}, nil)
+	start = daemon.expectStart()
+	if start.Session != "conv-1" || strings.Contains(start.Prompt, "just a note") || !strings.Contains(start.Prompt, "@Ada again") {
+		t.Fatalf("second start: %+v", start)
+	}
+
+	// A mention while busy queues one more turn after this one.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada and this"}, nil)
+	daemon.send(protocol.TypeTurnFailed, protocol.TurnFailed{TurnID: start.TurnID, Code: "provider_error", Message: "boom"})
+	next := daemon.expectStart()
+	if !strings.Contains(next.Prompt, "@Ada again") || !strings.Contains(next.Prompt, "@ada and this") {
+		t.Fatalf("queued turn should resend unseen messages: %q", next.Prompt)
+	}
+
+	// Cancel goes to the daemon, which confirms.
+	if code := e.do("POST", "/api/turns/"+next.TurnID+"/cancel", nil, nil); code != http.StatusAccepted {
+		t.Fatalf("cancel: %d", code)
+	}
+	daemon.send(protocol.TypeTurnFailed, protocol.TurnFailed{TurnID: next.TurnID, Code: protocol.CodeCancelled})
+	msgs := e.waitMessage(room.ID, func(m []store.Message) bool { return m[len(m)-1].Status == "cancelled" })
+	var failed *store.Message
+	for i := range msgs {
+		if msgs[i].Status == "failed" {
+			failed = &msgs[i]
+		}
+	}
+	if failed == nil || failed.Error != "boom" {
+		t.Fatalf("failed turn not recorded: %+v", msgs)
+	}
+
+	// Offline computer: the turn fails at once.
+	daemon.conn.Close(websocket.StatusNormalClosure, "")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		e.do("GET", "/api/computers", nil, &computers)
+		if !computers[0].Online || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada you there?"}, nil)
+	e.waitMessage(room.ID, func(m []store.Message) bool {
+		last := m[len(m)-1]
+		return last.AuthorKind == "agent" && last.Status == "failed" && strings.Contains(last.Error, "offline")
+	})
+}
+
+func TestDaemonRejectsBadToken(t *testing.T) {
+	e := newEnv(t, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(e.srv.URL, "http") + "/api/daemon/connect"
+	_, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer nope"}}})
+	if err == nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %v %v", err, res)
 	}
 }

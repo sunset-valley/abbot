@@ -2,15 +2,26 @@
 VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/sunset-valley/abbot/server/internal/version.Version=$(VERSION)
 
-.PHONY: dev dev-server dev-web build test check web-deps
+.PHONY: dev dev-server dev-web dev-botd dev-botd-pair build test check web-deps
 
 # Runs the Go server on :8091 and Vite on :5173 (open http://localhost:5173).
 # Vite proxies /api and /healthz to the server.
 dev: web-deps
 	@$(MAKE) -j2 dev-server dev-web
 
+# The owner password for local development; set BOT_OWNER_PASSWORD to override.
+BOT_OWNER_PASSWORD ?= dev
+
 dev-server:
-	cd server && BOT_DATA_DIR=../data go run ./cmd/bot
+	cd server && BOT_DATA_DIR=../data BOT_OWNER_PASSWORD=$(BOT_OWNER_PASSWORD) go run ./cmd/bot
+
+# Runs a botd paired with the dev server, keeping its state in data/botd.
+# Pair it once: make dev-botd-pair CODE=<code from Settings>.
+dev-botd:
+	cd server && BOTD_HOME=../data/botd go run ./cmd/botd run
+
+dev-botd-pair:
+	cd server && BOTD_HOME=../data/botd go run ./cmd/botd pair http://localhost:8091 $(CODE) --name dev
 
 dev-web:
 	cd web && pnpm dev

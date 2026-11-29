@@ -1,36 +1,64 @@
 import { useEffect, useState } from "react";
-import { fetchHealth, type Health } from "./health";
+import { ApiError, api, errorMessage } from "./api";
+import { DataProvider } from "./data";
+import { Login } from "./pages/Login";
+import { RoomPage } from "./pages/RoomPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { Sidebar } from "./components/Sidebar";
+import { useRoute } from "./router";
 
-type State =
-  | { kind: "loading" }
-  | { kind: "ok"; health: Health }
-  | { kind: "error"; message: string };
+type Auth = "checking" | "signed_out" | "signed_in" | { error: string };
 
 export function App() {
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const [auth, setAuth] = useState<Auth>("checking");
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchHealth(controller.signal)
-      .then((health) => setState({ kind: "ok", health }))
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setState({
-          kind: "error",
-          message: err instanceof Error ? err.message : String(err),
-        });
-      });
-    return () => controller.abort();
+    api
+      .session()
+      .then(() => setAuth("signed_in"))
+      .catch((err: unknown) =>
+        setAuth(
+          err instanceof ApiError && err.status === 401
+            ? "signed_out"
+            : { error: errorMessage(err) },
+        ),
+      );
   }, []);
 
+  if (auth === "checking") return <p className="center muted">Loading…</p>;
+  if (typeof auth === "object")
+    return <p className="center error">Server unavailable: {auth.error}</p>;
+  if (auth === "signed_out")
+    return <Login onSignedIn={() => setAuth("signed_in")} />;
   return (
-    <main className="shell">
-      <h1>Bot</h1>
-      <p className="status" data-state={state.kind} role="status">
-        {state.kind === "loading" && "Checking server…"}
-        {state.kind === "ok" && `Server healthy · ${state.health.version}`}
-        {state.kind === "error" && `Server unavailable: ${state.message}`}
+    <DataProvider>
+      <Shell onSignedOut={() => setAuth("signed_out")} />
+    </DataProvider>
+  );
+}
+
+function Shell({ onSignedOut }: { onSignedOut: () => void }) {
+  const route = useRoute();
+  return (
+    <div className="shell">
+      <Sidebar route={route} onSignedOut={onSignedOut} />
+      <main className="main">
+        {route.name === "room" && <RoomPage key={route.id} roomId={route.id} />}
+        {route.name === "settings" && <SettingsPage />}
+        {route.name === "home" && <Home />}
+      </main>
+    </div>
+  );
+}
+
+function Home() {
+  return (
+    <div className="empty">
+      <h2>Pick a room</h2>
+      <p className="muted">
+        Create a room in the sidebar, add agents to it, and @mention an agent to
+        get a reply. Pair a computer and create agents in Settings.
       </p>
-    </main>
+    </div>
   );
 }

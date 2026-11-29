@@ -1,0 +1,59 @@
+// One shared EventSource for server events. Listeners get every event; the
+// "ready" event fires on each (re)connect so views can refetch what they may
+// have missed while disconnected.
+
+export type ServerEvent =
+  | { type: "ready" }
+  | { type: "message.created"; data: import("./api").Message }
+  | { type: "message.updated"; data: import("./api").Message }
+  | {
+      type: "message.delta";
+      data: { id: string; room_id: string; delta: string };
+    }
+  | {
+      type: "turn.tool";
+      data: {
+        message_id: string;
+        room_id: string;
+        name: string;
+        state: string;
+      };
+    }
+  | { type: "computer.updated"; data: { id: string; online: boolean } };
+
+type Listener = (e: ServerEvent) => void;
+
+const listeners = new Set<Listener>();
+let source: EventSource | null = null;
+
+const types = [
+  "ready",
+  "message.created",
+  "message.updated",
+  "message.delta",
+  "turn.tool",
+  "computer.updated",
+] as const;
+
+function connect() {
+  source = new EventSource("/api/events");
+  for (const type of types) {
+    source.addEventListener(type, (ev) => {
+      const data: unknown = JSON.parse((ev as MessageEvent<string>).data);
+      const event = { type, data } as ServerEvent;
+      for (const l of listeners) l(event);
+    });
+  }
+}
+
+export function subscribe(listener: Listener): () => void {
+  listeners.add(listener);
+  if (!source) connect();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0 && source) {
+      source.close();
+      source = null;
+    }
+  };
+}

@@ -1,0 +1,128 @@
+// Package protocol defines the JSON messages exchanged between the server
+// and botd over the daemon WebSocket. Every frame is one Envelope.
+//
+// Compatibility: new fields must be optional, and both sides ignore message
+// types they do not know, so a newer botd works with an older server and the
+// reverse.
+package protocol
+
+import "encoding/json"
+
+// Message types sent by botd.
+const (
+	TypeHello       = "hello"        // Hello
+	TypeTurnSession = "turn.session" // TurnSession
+	TypeTurnText    = "turn.text"    // TurnText
+	TypeTurnTool    = "turn.tool"    // TurnTool
+	TypeTurnDone    = "turn.done"    // TurnDone
+	TypeTurnFailed  = "turn.failed"  // TurnFailed
+)
+
+// Message types sent by the server.
+const (
+	TypeTurnStart  = "turn.start"  // TurnStart
+	TypeTurnCancel = "turn.cancel" // TurnCancel
+)
+
+// Failure codes in TurnFailed.Code.
+const (
+	CodeCancelled       = "cancelled"
+	CodeProviderMissing = "provider_missing"
+	CodeProviderError   = "provider_error"
+	CodeBusy            = "busy"
+)
+
+// Envelope wraps every frame: Type selects how Data decodes.
+type Envelope struct {
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+// Encode builds an envelope frame.
+func Encode(typ string, data any) ([]byte, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(Envelope{Type: typ, Data: raw})
+}
+
+// Hello is botd's first frame after connecting, and is resent whenever its
+// provider status changes.
+type Hello struct {
+	Version   string           `json:"version"`
+	Providers []ProviderStatus `json:"providers"`
+}
+
+// ProviderStatus describes one provider CLI on the computer.
+type ProviderStatus struct {
+	Name      string  `json:"name"`
+	Installed bool    `json:"installed"`
+	Version   string  `json:"version,omitempty"`
+	LoggedIn  bool    `json:"logged_in"`
+	Models    []Model `json:"models"`
+	Error     string  `json:"error,omitempty"`
+}
+
+// Model is one model a provider offers.
+type Model struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// TurnStart asks botd to run one agent turn.
+type TurnStart struct {
+	TurnID  string    `json:"turn_id"`
+	RoomID  string    `json:"room_id"`
+	Agent   TurnAgent `json:"agent"`
+	Session string    `json:"session,omitempty"` // provider session to resume
+	Prompt  string    `json:"prompt"`
+}
+
+// TurnAgent is the agent configuration a turn needs.
+type TurnAgent struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+	Model    string `json:"model,omitempty"`
+}
+
+// TurnCancel stops a running turn.
+type TurnCancel struct {
+	TurnID string `json:"turn_id"`
+}
+
+// TurnSession reports the provider session ID as soon as it is known.
+type TurnSession struct {
+	TurnID  string `json:"turn_id"`
+	Session string `json:"session"`
+}
+
+// TurnText streams reply text.
+type TurnText struct {
+	TurnID string `json:"turn_id"`
+	Delta  string `json:"delta"`
+}
+
+// TurnTool reports tool activity; State is "start" or "done".
+type TurnTool struct {
+	TurnID string `json:"turn_id"`
+	Name   string `json:"name"`
+	State  string `json:"state"`
+}
+
+// TurnDone reports a successful turn. Text, when set, is the provider's final
+// reply and replaces the streamed text.
+type TurnDone struct {
+	TurnID  string          `json:"turn_id"`
+	Session string          `json:"session,omitempty"`
+	Text    string          `json:"text,omitempty"`
+	Usage   json.RawMessage `json:"usage,omitempty"`
+}
+
+// TurnFailed reports a failed or cancelled turn.
+type TurnFailed struct {
+	TurnID  string `json:"turn_id"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
