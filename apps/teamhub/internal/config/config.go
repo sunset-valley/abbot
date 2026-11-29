@@ -126,11 +126,6 @@ type VoiceConfig struct {
 	// off whatever keys exist; without LINGER_SECRET_SEED or ffmpeg the App
 	// runs with voice off too.
 	MediaEnabled bool
-	// LocalSpeechEnabled is LINGER_LOCAL_SPEECH: whether transcription may run
-	// on an owner's Computer (or VOICE_LOCAL_ASR_URL). Off, the default for
-	// release builds, transcription is cloud Soniox alone whatever a saved
-	// voice setting asks for, and the local speech routes answer unavailable.
-	LocalSpeechEnabled bool
 	// MediaToolsBin is TEAMHUB_VOICE_TOOLS_BIN: an optional pre-reserved
 	// absolute directory where ffmpeg and ffprobe appear asynchronously
 	// during native installation so TeamHub can enable voice media before
@@ -143,10 +138,6 @@ type VoiceConfig struct {
 	// Recording, Voice Mode dictation and Pocket Notes dictation, with archive
 	// recovery for recordings. It wins over a key saved in the product.
 	SonioxAPIKey string
-	// LocalASRURL is VOICE_LOCAL_ASR_URL: an optional direct OpenAI-compatible
-	// speech transcription base URL for headless deployments without an
-	// enrolled Computer.
-	LocalASRURL string
 	// LiveKitURL is the ws(s) origin browsers dial. LiveKitAPIURL is where
 	// TeamHub calls the LiveKit API: LIVEKIT_API_URL when TeamHub reaches
 	// LiveKit at another address (the root docker-compose.yml), otherwise the
@@ -172,9 +163,6 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if err := applyVoiceMedia(&cfg); err != nil {
-		return Config{}, err
-	}
-	if err := applyLocalSpeech(&cfg); err != nil {
 		return Config{}, err
 	}
 	if err := applyDerivedCredentials(&cfg); err != nil {
@@ -334,7 +322,6 @@ func applyEnvironment(cfg *Config) {
 	setNonemptyEnvironment(&cfg.LocalIdentityKey, "TEAMHUB_LOCAL_IDENTITY_KEY")
 	setNonemptyEnvironment(&cfg.Voice.SonioxAPIKey, "SONIOX_API_KEY")
 	setNonemptyEnvironment(&cfg.Voice.XaiAPIKey, "XAI_API_KEY")
-	setNonemptyEnvironment(&cfg.Voice.LocalASRURL, "VOICE_LOCAL_ASR_URL")
 	setNonemptyEnvironment(&cfg.Voice.LiveKitURL, "LIVEKIT_URL")
 	setNonemptyEnvironment(&cfg.Voice.LiveKitAPIURL, "LIVEKIT_API_URL")
 	setNonemptyEnvironment(&cfg.Voice.LiveKitAPIKey, "LIVEKIT_API_KEY")
@@ -505,19 +492,6 @@ func applyVoiceMedia(cfg *Config) error {
 			return errors.New("TEAMHUB_VOICE_TOOLS_BIN must be an absolute path")
 		}
 		cfg.Voice.MediaToolsBin = value
-	}
-	return nil
-}
-
-// applyLocalSpeech reads LINGER_LOCAL_SPEECH; unset keeps local speech off.
-func applyLocalSpeech(cfg *Config) error {
-	switch strings.TrimSpace(os.Getenv("LINGER_LOCAL_SPEECH")) {
-	case "", "off":
-		cfg.Voice.LocalSpeechEnabled = false
-	case "on":
-		cfg.Voice.LocalSpeechEnabled = true
-	default:
-		return errors.New("LINGER_LOCAL_SPEECH must be on or off")
 	}
 	return nil
 }

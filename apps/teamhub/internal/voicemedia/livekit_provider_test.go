@@ -57,14 +57,14 @@ func TestLiveKitDictationCommitUsesReliableServerData(t *testing.T) {
 	if metadata["voice_purpose"] != PurposeChatDictation || metadata["voice_session_created_at"] != "1970-01-01T00:01:40Z" {
 		t.Fatalf("dictation dispatch metadata=%v", metadata)
 	}
-	withSpeech := voiceRuntimeDispatchMetadata(time.Unix(100, 0), PurposeChatDictation, json.RawMessage(`{"provider":"local","model_id":"sensevoice-small"}`))
+	withSpeech := voiceRuntimeDispatchMetadata(time.Unix(100, 0), PurposeChatDictation, json.RawMessage(`{"provider":"cloud","language":"ja"}`))
 	var speechMeta struct {
 		Speech SpeechDispatchConfig `json:"speech"`
 	}
 	if err := json.Unmarshal([]byte(withSpeech), &speechMeta); err != nil {
 		t.Fatal(err)
 	}
-	if speechMeta.Speech.Provider != "local" || speechMeta.Speech.ModelID != "sensevoice-small" {
+	if speechMeta.Speech.Provider != "cloud" || speechMeta.Speech.Language != "ja" {
 		t.Fatalf("dictation speech dispatch metadata=%+v", speechMeta.Speech)
 	}
 }

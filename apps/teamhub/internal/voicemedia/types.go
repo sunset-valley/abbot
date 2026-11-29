@@ -47,15 +47,11 @@ type VoiceSession struct {
 
 // SpeechDispatchConfig is embedded in LiveKit job dispatch metadata so
 // voice-runtime selects the resolved transcription provider and parameters.
+// Sessions persisted while local speech existed may carry provider "local"
+// and extra fields; voice-runtime transcribes those with cloud Soniox.
 type SpeechDispatchConfig struct {
-	Provider          string `json:"provider"`
-	ComputerID        string `json:"computer_id,omitempty"`
-	ModelID           string `json:"model_id,omitempty"`
-	Language          string `json:"language,omitempty"`
-	UseGPU            *bool  `json:"use_gpu,omitempty"`
-	KeepLoadedSeconds *int   `json:"keep_loaded_seconds,omitempty"`
-	TenantID          string `json:"tenant_id,omitempty"`
-	OwnerActorID      string `json:"owner_actor_id,omitempty"`
+	Provider string `json:"provider"`
+	Language string `json:"language,omitempty"`
 }
 
 type CreateVoiceSessionRequest struct {

@@ -22,8 +22,7 @@ import { DictationASRStream } from "./dictation-asr.js";
 import { asError } from "@linger/service-kit";
 import { VoiceFailure } from "./voice-failure.js";
 
-const defaultAsrFlushTimeoutMs = 5_000;
-export const localAsrFlushTimeoutMs = 20_000;
+const asrFlushTimeoutMs = 5_000;
 const teamHubCallbackBudgetMs = 8_000;
 export const teamHubCallbackRetryDelaysMs = [
   100, 250, 500, 1_000, 2_000, 4_000,
@@ -64,19 +63,13 @@ export class VoiceTrackWorker {
   private poisonedGeneration = -1;
   private readonly dictationCommitIds = new Set<string>();
 
-  private readonly asrFlushTimeoutMs: number;
-
   constructor(
     private readonly client: TeamHubVoiceRuntimeClient,
     private readonly asr: ASRProvider,
     private readonly onUnconfirmedShutdown: () => never = () => {
       throw new Error("Voice Runtime shutdown has unconfirmed transcript");
     },
-    options?: { readonly asrFlushTimeoutMs?: number },
-  ) {
-    this.asrFlushTimeoutMs =
-      options?.asrFlushTimeoutMs ?? defaultAsrFlushTimeoutMs;
-  }
+  ) {}
 
   async run(ctx: JobContext): Promise<void> {
     const roomName = ctx.job.room?.name;
@@ -381,7 +374,7 @@ export class VoiceTrackWorker {
       await waitForASRFlush(
         opened,
         eventTask,
-        this.dictation ? 20_000 : this.asrFlushTimeoutMs,
+        this.dictation ? 20_000 : asrFlushTimeoutMs,
         30_000,
       );
       await this.reportTrackEnded(
@@ -1155,15 +1148,9 @@ export function voicePurposeFromMetadata(
   throw new Error("Voice Runtime dispatch purpose is invalid");
 }
 
+/** Speech settings TeamHub put on the dispatch; every session uses Soniox. */
 export interface VoiceSpeechDispatchMetadata {
-  readonly provider: "local" | "cloud";
-  readonly computerId?: string;
-  readonly modelId?: string;
   readonly language?: string;
-  readonly useGpu?: boolean;
-  readonly keepLoadedSeconds?: number;
-  readonly tenantId?: string;
-  readonly ownerActorId?: string;
 }
 
 export function voiceSpeechFromMetadata(
@@ -1179,29 +1166,12 @@ export function voiceSpeechFromMetadata(
   if (typeof speech !== "object" || Array.isArray(speech)) {
     throw new Error("Voice Runtime dispatch speech metadata is invalid");
   }
-  const record = speech as Record<string, unknown>;
-  if (record.provider !== "local" && record.provider !== "cloud") {
-    throw new Error("Voice Runtime dispatch speech provider is invalid");
-  }
-  const optionalString = (value: unknown): string | undefined =>
-    typeof value === "string" && value.trim().length > 0
-      ? value.trim()
-      : undefined;
-  const keepLoadedSeconds =
-    typeof record.keep_loaded_seconds === "number" &&
-    Number.isSafeInteger(record.keep_loaded_seconds)
-      ? record.keep_loaded_seconds
-      : undefined;
-  return {
-    provider: record.provider,
-    computerId: optionalString(record.computer_id),
-    modelId: optionalString(record.model_id),
-    language: optionalString(record.language),
-    useGpu: typeof record.use_gpu === "boolean" ? record.use_gpu : undefined,
-    keepLoadedSeconds,
-    tenantId: optionalString(record.tenant_id),
-    ownerActorId: optionalString(record.owner_actor_id),
-  };
+  // A dispatch persisted by an older TeamHub may name another provider or
+  // carry its settings; only the language still applies.
+  const { language } = speech as Record<string, unknown>;
+  return typeof language === "string" && language.trim().length > 0
+    ? { language: language.trim() }
+    : {};
 }
 
 export function serverDictationCommitRequest(

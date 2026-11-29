@@ -121,7 +121,6 @@ export async function startAgentService(
                 }
               : {}),
             computerRegistry: localComputerRegistry,
-            localSpeech: config.localSpeech,
             recordRunOperation: async (record) => {
               await runtimeStateClient.recordRunOperation({
                 context_key: record.contextKey,
