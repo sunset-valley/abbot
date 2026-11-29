@@ -7,8 +7,11 @@ third_party/licenses/.
 
 1. (Removed) The original Linger web frontend (apps/web), including its integration
    logos, agent avatars, avatar animations, scene images and brand files, is
-   not part of this repository. The Abbot web client (apps/abbot-web) was
-   written independently and ships none of those assets.
+   not part of this repository. The Abbot web client (apps/abbot-web) ships
+   none of those assets. Its user interface is new code. Its build and
+   serving infrastructure (static-host.mjs, Dockerfile and the development
+   proxy in vite.config.ts) is adapted from the corresponding Linger files
+   under the Apache License 2.0 terms of this repository.
 
 2. (Reserved)
 

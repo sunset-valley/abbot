@@ -20,7 +20,10 @@ export function useTheme() {
     () =>
       (localStorage.getItem(STORAGE_KEY) as ThemePreference | null) ?? "system",
   );
-  useEffect(() => apply(pref), [pref]);
+  useEffect(() => {
+    apply(pref);
+    localStorage.setItem(STORAGE_KEY, pref);
+  }, [pref]);
   const cycle = useCallback(() => {
     setPref((current) => {
       const next: ThemePreference =
@@ -29,7 +32,6 @@ export function useTheme() {
           : current === "light"
             ? "dark"
             : "system";
-      localStorage.setItem(STORAGE_KEY, next);
       return next;
     });
   }, []);

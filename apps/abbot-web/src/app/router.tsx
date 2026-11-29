@@ -10,6 +10,7 @@ import { primaryTenantId, useSession } from "@/features/auth/session";
 import { LibraryHome, WikiHome } from "@/features/library/library-home";
 import { ChatHome } from "@/features/rooms/chat-home";
 import { AppShell } from "./app-shell";
+import { RouteError } from "./route-error";
 
 function FullPageSpinner() {
   return (
@@ -43,26 +44,31 @@ function HomeRedirect() {
         此账号没有可用的团队
       </div>
     );
-  return <Navigate to={`/t/${tenantId}/chat`} replace />;
+  return <Navigate to={`/t/${tenantId}/rooms`} replace />;
 }
 
 export const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
+  { path: "/login", element: <LoginPage />, errorElement: <RouteError /> },
   {
     element: <RequireSession />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: <HomeRedirect /> },
       {
         path: "/t/:tenantId",
         element: <AppShell />,
         children: [
-          { index: true, element: <Navigate to="chat" replace /> },
-          { path: "chat", element: <ChatHome /> },
+          { index: true, element: <Navigate to="rooms" replace /> },
+          { path: "rooms", element: <ChatHome /> },
           { path: "library", element: <LibraryHome /> },
           { path: "wiki", element: <WikiHome /> },
         ],
       },
     ],
   },
-  { path: "*", element: <Navigate to="/" replace /> },
+  {
+    path: "*",
+    element: <Navigate to="/" replace />,
+    errorElement: <RouteError />,
+  },
 ]);

@@ -59,7 +59,7 @@ export function AppShell() {
           <Logo />
         </div>
         <nav className="flex flex-col gap-0.5 px-2">
-          <NavItem to={`${base}/chat`} icon={<MessagesSquare />}>
+          <NavItem to={`${base}/rooms`} icon={<MessagesSquare />}>
             对话
           </NavItem>
           <NavItem to={`${base}/library`} icon={<LibraryBig />}>
