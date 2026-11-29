@@ -2732,6 +2732,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v0/documents/{documentId}/read-position": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        documentId: string;
+      };
+      cookie?: never;
+    };
+    /** Read the signed-in Human's last read position in a Document they can read. */
+    get: operations["getDocumentReadPosition"];
+    /**
+     * Save the signed-in Human's read position in a Document they can read.
+     * @description Clients call this while the reader scrolls, throttled to at most once every few seconds, and once more when the Document closes. Any reader may save their own position; it never changes the Document.
+     */
+    put: operations["updateDocumentReadPosition"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v0/rooms/{roomId}/history-shares": {
     parameters: {
       query?: never;
@@ -7995,6 +8018,38 @@ export interface components {
     RevokeDocumentLinkShare: {
       /** Format: int64 */
       expected_version: number;
+    };
+    /** @description Where the signed-in Human last stopped reading a Document. Each Human has their own position; it follows them across devices. Last write wins, so scrolling back moves it back. */
+    DocumentReadPosition: {
+      document_id: string;
+      /** @description Opaque client anchor, such as a BlockNote block id. Null when the client only knows overall progress. The anchor may no longer exist after the Document changes; clients then fall back to progress. */
+      anchor: string | null;
+      /**
+       * Format: double
+       * @description How far into the anchor the reader was, from 0 (its start) to 1 (its end).
+       */
+      anchor_offset: number;
+      /**
+       * Format: double
+       * @description Fraction of the whole Document above the reading line.
+       */
+      progress: number;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    DocumentReadPositionState: {
+      /** @description Null when the Human has never saved a position for this Document. */
+      read_position: components["schemas"]["DocumentReadPosition"] | null;
+    };
+    DocumentReadPositionUpdateRequest: {
+      anchor?: string | null;
+      /**
+       * Format: double
+       * @default 0
+       */
+      anchor_offset: number;
+      /** Format: double */
+      progress: number;
     };
     RoomHistoryShare: {
       id: string;
@@ -13676,6 +13731,59 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  getDocumentReadPosition: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        documentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Saved position, or null when none was saved. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentReadPositionState"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  updateDocumentReadPosition: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        documentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentReadPositionUpdateRequest"];
+      };
+    };
+    responses: {
+      /** @description Saved position. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentReadPosition"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
     };
   };
   listRoomHistoryShares: {

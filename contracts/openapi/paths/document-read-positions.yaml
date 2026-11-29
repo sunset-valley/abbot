@@ -1,0 +1,58 @@
+position:
+  parameters:
+    - name: documentId
+      in: path
+      required: true
+      schema: { type: string }
+  get:
+    tags: [Documents]
+    operationId: getDocumentReadPosition
+    summary: Read the signed-in Human's last read position in a Document they can read.
+    responses:
+      "200":
+        description: Saved position, or null when none was saved.
+        content:
+          application/json:
+            schema:
+              {
+                $ref: "../components/document-read-positions.yaml#/components/schemas/DocumentReadPositionState",
+              }
+      "401":
+        {
+          $ref: "../components/common.yaml#/components/responses/Unauthenticated",
+        }
+      "404":
+        { $ref: "../components/common.yaml#/components/responses/NotFound" }
+  put:
+    tags: [Documents]
+    operationId: updateDocumentReadPosition
+    summary: Save the signed-in Human's read position in a Document they can read.
+    description: >-
+      Clients call this while the reader scrolls, throttled to at most once
+      every few seconds, and once more when the Document closes. Any reader may
+      save their own position; it never changes the Document.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            {
+              $ref: "../components/document-read-positions.yaml#/components/schemas/DocumentReadPositionUpdateRequest",
+            }
+    responses:
+      "200":
+        description: Saved position.
+        content:
+          application/json:
+            schema:
+              {
+                $ref: "../components/document-read-positions.yaml#/components/schemas/DocumentReadPosition",
+              }
+      "400":
+        { $ref: "../components/common.yaml#/components/responses/BadRequest" }
+      "401":
+        {
+          $ref: "../components/common.yaml#/components/responses/Unauthenticated",
+        }
+      "404":
+        { $ref: "../components/common.yaml#/components/responses/NotFound" }

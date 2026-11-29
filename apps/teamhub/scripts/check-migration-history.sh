@@ -144,6 +144,22 @@ for filename, digest in target_files.items():
     if filename in candidate_files and candidate_files[filename] != digest and not corrected(filename, candidate_files[filename]):
         raise SystemExit(f"modified target migration: {filename}; restore it and use a new forward migration")
 
+# Abbot keeps its own migrations at or above ABBOT_MINIMUM so they never collide
+# with upstream Linger's sequence, and the runner applies late upstream
+# migrations out of order. Each range must grow on its own: a new upstream
+# migration only has to beat the target's upstream maximum, and a new Abbot
+# migration the target's Abbot maximum.
+ABBOT_MINIMUM = 10_000_000
+
+
+def range_maximum(version):
+    same_range = [
+        candidate for candidate in target_versions
+        if (candidate >= ABBOT_MINIMUM) == (version >= ABBOT_MINIMUM)
+    ]
+    return max(same_range, default=ABBOT_MINIMUM - 1 if version >= ABBOT_MINIMUM else 0)
+
+
 target_maximum = max(target_versions)
 # SQL unchanged since merge-base is not new: a branch that forked before the
 # baseline still carries the files it replaced, and the merge deletes them.
@@ -154,8 +170,9 @@ new_files = {
     if filename not in target_files and published_files.get(filename) != digest and filename != baseline_file
 }
 for version, filename in versions(new_files).items():
-    if version <= target_maximum:
-        raise SystemExit(f"new migration version must exceed target maximum {target_maximum}: {filename}; renumber unpublished SQL and update its references")
+    maximum = range_maximum(version)
+    if version <= maximum:
+        raise SystemExit(f"new migration version must exceed target maximum {maximum}: {filename}; renumber unpublished SQL and update its references")
 
 print(f"migration history verified: target={target_ref} merge-base={published_ref} latest={target_maximum} new={len(new_files)}")
 PY

@@ -3466,6 +3466,8 @@ paths:
           $ref: '../components/common.yaml#/components/responses/Conflict'
   /v0/documents/{documentId}/link-share:
     $ref: '../paths/document-link-shares.yaml#/manage'
+  /v0/documents/{documentId}/read-position:
+    $ref: '../paths/document-read-positions.yaml#/position'
   /v0/rooms/{roomId}/history-shares:
     $ref: '../paths/room-history-shares.yaml#/manage'
   /v0/rooms/{roomId}/history-shares/create:
