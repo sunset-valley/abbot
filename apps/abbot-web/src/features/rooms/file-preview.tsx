@@ -256,12 +256,13 @@ export function FilePreviewPanel({
   const roomRect = () =>
     panelRef.current?.parentElement?.getBoundingClientRect();
 
-  const resizeTo = (next: number) => {
+  // Each step builds on the latest width, so held or quick keys all count.
+  const resizeTo = (next: (current: number) => number) => {
     const width = roomRect()?.width ?? 0;
-    const clamped = clampPreviewShare(next, width);
-    setShare(clamped);
-    saveShare(clamped);
+    setShare((current) => clampPreviewShare(next(current), width));
   };
+
+  useEffect(() => saveShare(share), [share]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -273,7 +274,7 @@ export function FilePreviewPanel({
     if (!dragging) return;
     const rect = roomRect();
     if (!rect || rect.width === 0) return;
-    resizeTo((rect.right - event.clientX) / rect.width);
+    resizeTo(() => (rect.right - event.clientX) / rect.width);
   };
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.currentTarget.releasePointerCapture(event.pointerId);
@@ -281,8 +282,9 @@ export function FilePreviewPanel({
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     // The handle sits on the panel's left edge: left grows it, right shrinks it.
-    if (event.key === "ArrowLeft") resizeTo(share + KEY_STEP);
-    else if (event.key === "ArrowRight") resizeTo(share - KEY_STEP);
+    if (event.key === "ArrowLeft") resizeTo((current) => current + KEY_STEP);
+    else if (event.key === "ArrowRight")
+      resizeTo((current) => current - KEY_STEP);
     else return;
     event.preventDefault();
   };

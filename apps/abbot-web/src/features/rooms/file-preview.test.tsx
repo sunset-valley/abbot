@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import {
   clampPreviewShare,
@@ -128,8 +128,11 @@ it("resizes from the keyboard and remembers the width", () => {
   // Already at the cap: growing does nothing; shrinking narrows the panel.
   fireEvent.keyDown(handle, { key: "ArrowLeft" });
   expect(handle).toHaveAttribute("aria-valuenow", "62");
-  fireEvent.keyDown(handle, { key: "ArrowRight" });
-  fireEvent.keyDown(handle, { key: "ArrowRight" });
+  // Quick presses in one tick all count.
+  act(() => {
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+  });
   expect(handle).toHaveAttribute("aria-valuenow", "58");
   expect(Number(stored.get("abbot.previewShare"))).toBeCloseTo(0.578);
 });
