@@ -29,8 +29,9 @@ runtime and model. When an agent is still working, the switch asks first and
 ends that work only if you confirm.
 
 A Computer set up with the retired local model source still reports it until
-its owner switches it to BYOK or Subscription; until then its agents on Pi
-cannot reach a model.
+its owner switches it to BYOK or Subscription. Until then its runtimes run on
+their own sign-in and configuration, as on Subscription, so an agent on Pi
+reaches a model only if Pi has one configured of its own.
 
 ## Web search
 

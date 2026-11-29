@@ -145,7 +145,7 @@ func (t Tool) EnsurePi(ctx context.Context, environment map[string]string, harne
 func (t Tool) runHarness(ctx context.Context, environment map[string]string, args []string) ([]byte, int, error) {
 	stdout, stderrBytes, exitCode, err := t.runBuffered(ctx, environment, "", "localmodels-harness", maxHarnessOutput, args, nil)
 	if exitCode != 0 && len(stderrBytes) > 0 {
-		slog.Debug("local_models.harness_stderr", "stderr", string(stderrBytes))
+		slog.Debug("localmodels.harness_stderr", "stderr", string(stderrBytes))
 	}
 	return stdout, exitCode, err
 }

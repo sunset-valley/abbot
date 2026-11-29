@@ -88,13 +88,16 @@ func (p *PiProvisioner) Executable() string {
 	return p.executable
 }
 
-// Failed reports whether automatic Pi setup has failed and not yet recovered,
-// so Runtime diagnostics can surface an error instead of leaving Pi in
-// not_installed indefinitely.
+// Failed reports whether automatic Pi setup has failed and not yet recovered
+// while Pi is still wanted, so Runtime diagnostics can surface an error instead
+// of leaving Pi in not_installed indefinitely. A Computer whose model source
+// moved off Pi reports no failure.
 func (p *PiProvisioner) Failed() bool {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.executable == "" && !p.ensuring && p.failures > 0
+	failed := p.executable == "" && !p.ensuring && p.failures > 0
+	p.mu.Unlock()
+	// Wanted reads the model-source file; keep it outside the lock.
+	return failed && p.wanted()
 }
 
 // SetHarnessDirectory names the harness directory Pi is installed under; an

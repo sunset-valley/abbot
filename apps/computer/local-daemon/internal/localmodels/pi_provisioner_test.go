@@ -104,6 +104,24 @@ func TestPiProvisionerReportsFailureAndRetriesAfterBackoff(t *testing.T) {
 	})
 }
 
+func TestPiProvisionerReportsNoFailureOncePiIsNoLongerWanted(t *testing.T) {
+	fake := newFakeTool(t)
+	if err := os.WriteFile(filepath.Join(fake.state, "harness-plan-fail"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var wanted atomic.Bool
+	wanted.Store(true)
+	var changes atomic.Int32
+	provisioner := newTestPiProvisioner(t, fake, "", &wanted, &changes)
+
+	provisioner.SetHarnessDirectory(filepath.Join(filepath.Dir(fake.state), "harness"))
+	waitFor(t, "first failure reported", provisioner.Failed)
+	wanted.Store(false)
+	if provisioner.Failed() {
+		t.Fatal("a provisioner whose Pi is no longer wanted still reported a failure")
+	}
+}
+
 func TestPiProvisionerWithoutTheToolDoesNothing(t *testing.T) {
 	provisioner := NewPiProvisioner(PiProvisionerOptions{})
 	provisioner.SetHarnessDirectory(t.TempDir())
