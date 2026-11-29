@@ -471,7 +471,7 @@ func TestShapeDiscoveredResultReappliesByokOverlayAcrossPeriodicRefreshes(t *tes
 		}
 		unshaped.Installations = provider.InstallationsFromDiagnostics(unshaped.Diagnostics)
 
-		shaped := shapeDiscoveredResult(unshaped, stateDir, false, nil, nil)
+		shaped := shapeDiscoveredResult(unshaped, stateDir, false)
 		nextProviders, nextRuntimes := providerInstallations(shaped, env, stateDir)
 		providerCatalog.Replace(nextProviders)
 		controller.UpdateDiagnostics(shaped.Diagnostics)
@@ -596,7 +596,7 @@ done
 		}
 	}
 	shape := func(result provider.DiscoveryResult) provider.DiscoveryResult {
-		return shapeDiscoveredResult(result, stateDir, false, nil, nil)
+		return shapeDiscoveredResult(result, stateDir, false)
 	}
 	wantModels := []provider.RuntimeModel{{
 		ID:                     "localmodels/localmodels-byok",
@@ -768,32 +768,6 @@ func TestRuntimeRefreshAllowedPausesInTerminalGatewayStates(t *testing.T) {
 		if got := runtimeRefreshAllowed(tc.state); got != tc.want {
 			t.Fatalf("runtimeRefreshAllowed(%q) = %v, want %v", tc.state, got, tc.want)
 		}
-	}
-}
-
-// The first discovery runs before the Library exists; the hello it feeds
-// still lists the local model a quit unloaded, from the remembered entries.
-func TestTheFirstDiscoveryListsRememberedLocalModels(t *testing.T) {
-	directory := t.TempDir()
-	piModel := "localmodels-library/localmodels-lib-qwen3-4b-q4-k-m/Qwen3-4B-Q4_K_M"
-	remembered := fmt.Sprintf(`{"schema":"linger.local-models-pi-catalog/v1","models":{%q:{"id":%q,"label":"Qwen3 4B","allowed_reasoning_effort":["high"],"default_reasoning_effort":"high"}}}`, piModel, piModel)
-	if err := os.WriteFile(filepath.Join(directory, "pi-catalog.json"), []byte(remembered), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	raw := provider.DiscoveryResult{Diagnostics: []provider.RuntimeDiagnostic{{
-		Type: "pi", Status: "authentication_required", Protocol: "rpc", ExecutablePath: filepath.Join(directory, "pi"),
-		Models: []provider.RuntimeModel{}, Error: &provider.DiagnosticError{Code: "RUNTIME_AUTHENTICATION_REQUIRED", Message: "sign in"},
-	}}}
-	shaped := shapeDiscoveredResult(raw, t.TempDir(), false, localmodels.NewPiCatalog(directory), nil)
-	pi := shaped.Diagnostics[0]
-	if pi.Status != "ready" || pi.Error != nil || len(pi.Models) != 1 || pi.Models[0].ID != piModel || pi.Models[0].DefaultReasoningEffort != "high" {
-		t.Fatalf("pi = %+v", pi)
-	}
-	if _, ok := shaped.Installations["pi"]; !ok {
-		t.Fatalf("installations = %+v", shaped.Installations)
-	}
-	if raw.Diagnostics[0].Status != "authentication_required" {
-		t.Fatal("shaping changed the raw result")
 	}
 }
 
@@ -2033,11 +2007,11 @@ fi
 	}
 }
 
-func TestDeferredPiBackfillReconcilesLocalModelsHarness(t *testing.T) {
+func TestDeferredPiBackfillReconcilesPiHarness(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses a POSIX shell")
 	}
-	newFakeLocalModelsLibrary := func(t *testing.T, initialHarnessDir string) (library *localmodels.Library, stateDir, harnessDir, callsLog string, runtimeChanged chan struct{}) {
+	newFakePiProvisioner := func(t *testing.T) (provisioner *localmodels.PiProvisioner, stateDir, harnessDir, callsLog string, runtimeChanged chan struct{}) {
 		t.Helper()
 		root, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
@@ -2059,11 +2033,6 @@ func TestDeferredPiBackfillReconcilesLocalModelsHarness(t *testing.T) {
 		script := fmt.Sprintf(`#!/bin/sh
 printf '%%s\n' "$*" >> "$CALLS_LOG"
 case " $* " in
-  *" library status "*)
-    cat <<'EOF'
-{"schema":"localmodels.library-status/v1","tool_version":"0.9.0","observed_at":"2026-11-13T08:00:00+00:00","host":{"platform":"linux","arch":"x86_64","os_label":"Linux","engine_label":"llama.cpp","ram_total_bytes":68719476736,"disk_free_bytes":536870912000,"gpus":[]},"pools":[],"models":[{"id":"qwen3-4b:Q4_K_M","name":"Qwen3 4B","description":"test","quant":"Q4_K_M","context_tokens":32768,"vision":false,"download_bytes":3221225472,"memory_bytes":4294967296,"fit":"gpu","recommended":false,"availability":{"downloadable":true},"pool":"gpu:0","state":"loaded","pi_model":"localmodels-library/qwen3-4b","endpoint":{"base_url":"http://127.0.0.1:18100/v1","gateway_model":"localmodels-library/qwen3-4b"}}]}
-EOF
-    exit 0 ;;
   *" harness status "*)
     printf '{"schema":"localmodels.harness-status/v1","runtimes":[{"runtime":"pi","installed":true,"executable":"%s","argvPrefix":[]}]}\n'
     exit 0 ;;
@@ -2074,7 +2043,7 @@ exit 1
 			t.Fatal(err)
 		}
 		runtimeChanged = make(chan struct{}, 4)
-		library = localmodels.New(localmodels.Options{
+		provisioner = localmodels.NewPiProvisioner(localmodels.PiProvisionerOptions{
 			Tool: &localmodels.Tool{
 				Python:          fakePython,
 				ModuleDirectory: moduleDir,
@@ -2086,24 +2055,21 @@ exit 1
 				"PATH":      "/usr/bin:/bin",
 				"CALLS_LOG": callsLog,
 			},
-			JobDirectory:     jobDir,
-			HarnessDirectory: initialHarnessDir,
-			RuntimeChanged: func() {
+			Changed: func() {
 				select {
 				case runtimeChanged <- struct{}{}:
 				default:
 				}
 			},
 		})
-		t.Cleanup(library.Close)
-		return library, stateDir, harnessDir, callsLog, runtimeChanged
+		t.Cleanup(provisioner.Close)
+		return provisioner, stateDir, harnessDir, callsLog, runtimeChanged
 	}
 
 	t.Run("missing_or_broken_pi_on_backfill_enables_harness_provisioning", func(t *testing.T) {
-		library, stateDir, harnessDir, callsLog, runtimeChanged := newFakeLocalModelsLibrary(t, "")
-		// Refresh observes a loaded model while Pi is still deferred: must not
-		// provision before backfill reports Pi's diagnostic.
-		library.Refresh(t.Context())
+		library, stateDir, harnessDir, callsLog, runtimeChanged := newFakePiProvisioner(t)
+		// Pi is still deferred: nothing is provisioned before backfill reports
+		// Pi's diagnostic.
 		phase1 := provider.DiscoveryResult{
 			Diagnostics: []provider.RuntimeDiagnostic{
 				{Type: "codex", Status: "ready", Protocol: "app-server", ExecutablePath: "/usr/bin/codex"},
@@ -2112,9 +2078,9 @@ exit 1
 				"codex": {Type: "codex", Status: "ready", Protocol: "app-server", ExecutablePath: "/usr/bin/codex"},
 			},
 		}
-		reconcileLocalModelsHarness(library, true, stateDir, phase1)
-		if got := library.PiExecutable(); got != "" {
-			t.Fatalf("PiExecutable before Pi backfill = %q, want empty", got)
+		reconcilePiHarness(library, true, stateDir, phase1)
+		if got := library.Executable(); got != "" {
+			t.Fatalf("Executable before Pi backfill = %q, want empty", got)
 		}
 		rawCalls, _ := os.ReadFile(callsLog)
 		if strings.Contains(string(rawCalls), "harness ") {
@@ -2131,12 +2097,12 @@ exit 1
 				"codex": {Type: "codex", Status: "ready", Protocol: "app-server", ExecutablePath: "/usr/bin/codex"},
 			},
 		}
-		reconcileLocalModelsHarness(library, true, stateDir, backfillBroken)
+		reconcilePiHarness(library, true, stateDir, backfillBroken)
 
 		wantPi := filepath.Join(harnessDir, "tools", "pi", "1.5.2", "pi")
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if library.PiExecutable() == wantPi {
+			if library.Executable() == wantPi {
 				break
 			}
 			select {
@@ -2144,13 +2110,13 @@ exit 1
 			case <-time.After(10 * time.Millisecond):
 			}
 		}
-		if got := library.PiExecutable(); got != wantPi {
-			t.Fatalf("PiExecutable after broken Pi backfill = %q, want %q", got, wantPi)
+		if got := library.Executable(); got != wantPi {
+			t.Fatalf("Executable after broken Pi backfill = %q, want %q", got, wantPi)
 		}
 	})
 
 	t.Run("found_pi_on_backfill_clears_harness_provisioning", func(t *testing.T) {
-		library, stateDir, _, callsLog, _ := newFakeLocalModelsLibrary(t, localmodels.HarnessRoot(filepath.Join(t.TempDir(), "local-models", "state")))
+		library, stateDir, _, callsLog, _ := newFakePiProvisioner(t)
 		backfillFound := provider.DiscoveryResult{
 			Diagnostics: []provider.RuntimeDiagnostic{
 				{Type: "codex", Status: "ready", Protocol: "app-server", ExecutablePath: "/usr/bin/codex"},
@@ -2161,10 +2127,9 @@ exit 1
 				"pi":    {Type: "pi", Status: "ready", Protocol: "rpc", ExecutablePath: "/usr/local/bin/pi"},
 			},
 		}
-		reconcileLocalModelsHarness(library, true, stateDir, backfillFound)
-		library.Refresh(t.Context())
-		if got := library.PiExecutable(); got != "" {
-			t.Fatalf("PiExecutable after finding Pi on backfill = %q, want empty", got)
+		reconcilePiHarness(library, true, stateDir, backfillFound)
+		if got := library.Executable(); got != "" {
+			t.Fatalf("Executable after finding Pi on backfill = %q, want empty", got)
 		}
 		rawCalls, _ := os.ReadFile(callsLog)
 		if strings.Contains(string(rawCalls), "harness ") {

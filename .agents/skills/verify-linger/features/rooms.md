@@ -173,7 +173,7 @@ credential only in private recovery storage and report the unresolved state.
 **Pass:** The account identity and tenant scope remain unchanged. Saved fields survive reload.
 Invalid input does not replace saved state. A signed-out/expired session cannot reuse cached private content.
 A return URL cannot send the user to an unrelated external site.
-Settings exposes `Account` (`/settings/account`: the profile card, password and API keys; `/settings/security` redirects there), `Computers` (`/settings/computers`), and `Models` (`/settings/models`, with `/settings/local-models` redirecting). For local model management, BYOK configuration, and `Runtime settings` links to `Settings › Models`, see [Local Models and BYOK](local-models-and-byok.md).
+Settings exposes `Account` (`/settings/account`: the profile card, password and API keys; `/settings/security` redirects there), `Computers` (`/settings/computers`), and `Models` (`/settings/models`, with `/settings/local-models` redirecting). For BYOK configuration and `Runtime settings` links to `Settings › Models`, see [BYOK and Model Source](byok.md).
 **Evidence:** Save screenshots and sanitized status/identity reads; never retain entered passwords or session cookies.
 **Reuse:** `room-login-chain.spec.ts` (login, return target, wrong password, logout), `apps/teamhub/tests/integration/account_password_change_test.go` (real PostgreSQL password-change persistence, `INVALID_CURRENT_PASSWORD`, session revocation, and rate limiting), and the Settings unit tests; browser E2E does not yet cover password change.
 

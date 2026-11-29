@@ -12,7 +12,7 @@
 // running while processes are stopped, so every timer fires at once on thaw,
 // and the GPU, network links and the OS clock do not sleep. The real lid
 // close, Windows sleep, hibernate and Modern Standby cases are manual; see
-// features/local-models-and-byok.md#sleep-wake-and-quit.
+// features/byok.md#sleep-wake-and-quit.
 
 import { spawn, spawnSync } from "node:child_process";
 import {

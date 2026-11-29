@@ -23,11 +23,20 @@ components:
           ByokProtocolAnthropic,
         ]
     ModelSourceMode:
-      description: Active model source mode on a Local Computer.
+      description: >-
+        Active model source mode on a Local Computer. local is the retired
+        local model source, reported only by a Computer whose kit still
+        records it; switch such a Computer to subscription or byok.
       type: string
       enum: [local, subscription, byok]
       x-enum-varnames:
         [ModelSourceModeLocal, ModelSourceModeSubscription, ModelSourceModeByok]
+    ModelSourceTargetMode:
+      description: Model source mode a switch can select on a Local Computer.
+      type: string
+      enum: [subscription, byok]
+      x-enum-varnames:
+        [ModelSourceTargetModeSubscription, ModelSourceTargetModeByok]
     ModelSourceRuntime:
       description: Agent runtime harness driving turns on the Computer.
       type: string
@@ -230,17 +239,15 @@ components:
       required: [mode]
       properties:
         mode:
-          $ref: "#/components/schemas/ModelSourceMode"
+          $ref: "#/components/schemas/ModelSourceTargetMode"
         runtime:
           $ref: "#/components/schemas/ModelSourceRuntime"
-        local_model_id:
-          $ref: "./local-models.yaml#/components/schemas/LocalModelId"
         byok:
           $ref: "#/components/schemas/ByokInput"
     ModelSourceSwitchRequest:
       description: >-
-        Owner request to switch a Computer between local models, native
-        subscriptions, and BYOK on Bifrost. When active Runs exist on the
+        Owner request to switch a Computer between native subscriptions and
+        BYOK on Bifrost. When active Runs exist on the
         Computer's affected Agents and force_terminate is false, TeamHub
         refuses with 409 AGENT_HAS_ACTIVE_RUNS; retrying with force_terminate
         true terminates those Runs and applies the switch.
@@ -249,11 +256,9 @@ components:
       required: [mode]
       properties:
         mode:
-          $ref: "#/components/schemas/ModelSourceMode"
+          $ref: "#/components/schemas/ModelSourceTargetMode"
         runtime:
           $ref: "#/components/schemas/ModelSourceRuntime"
-        local_model_id:
-          $ref: "./local-models.yaml#/components/schemas/LocalModelId"
         byok:
           $ref: "#/components/schemas/ByokInput"
         force_terminate:
@@ -288,8 +293,8 @@ components:
         localmodels tool or cannot switch model sources. AGENT_HAS_ACTIVE_RUNS:
         Agents on the Computer have running work and force_terminate was
         false; details carries one entry per such Agent, with field "agent"
-        and the Agent's display name as reason. RUNTIME_NOT_ENABLED,
-        LOCAL_MODEL_NO_ROOM, LOCAL_MODEL_UNKNOWN, and the BYOK endpoint
+        and the Agent's display name as reason. RUNTIME_NOT_ENABLED and the
+        BYOK endpoint
         refusals (BYOK_INVALID_CONFIG, BYOK_AUTH_FAILED, BYOK_NOT_FOUND,
         BYOK_UNREACHABLE, BYOK_UPSTREAM_REJECTED) are the Computer's refusals
         (409); for BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE and
@@ -310,8 +315,6 @@ components:
         - MODEL_SOURCE_UNAVAILABLE
         - AGENT_HAS_ACTIVE_RUNS
         - RUNTIME_NOT_ENABLED
-        - LOCAL_MODEL_NO_ROOM
-        - LOCAL_MODEL_UNKNOWN
         - BYOK_INVALID_CONFIG
         - BYOK_AUTH_FAILED
         - BYOK_NOT_FOUND
@@ -327,8 +330,6 @@ components:
         - ModelSourceErrorCodeModelSourceUnavailable
         - ModelSourceErrorCodeAgentHasActiveRuns
         - ModelSourceErrorCodeRuntimeNotEnabled
-        - ModelSourceErrorCodeLocalModelNoRoom
-        - ModelSourceErrorCodeLocalModelUnknown
         - ModelSourceErrorCodeByokInvalidConfig
         - ModelSourceErrorCodeByokAuthFailed
         - ModelSourceErrorCodeByokNotFound

@@ -34,7 +34,6 @@ import {
   createContextViewContent,
   type ContextViewContent,
 } from "./context-view-content.js";
-import { renderStaticPrefixBundle } from "../prompt/static-prefixes.js";
 import { RunnerDebugInspection } from "./runner-debug-inspection.js";
 import type {
   AgentCliCredentialEnsure,
@@ -55,11 +54,6 @@ import {
 } from "./runner-gateway-context.js";
 import { type RunnerGatewayPrincipal } from "./runner-gateway-principal.js";
 import { RunnerLocalCapabilities } from "./runner-local-capabilities.js";
-import {
-  RunnerLocalModels,
-  type LocalModelActionAck,
-  type LocalModelActionCommand,
-} from "./runner-local-models.js";
 import { RunnerOperationPreparation } from "./runner-operation-preparation.js";
 import type {
   RunnerCapacityPermit,
@@ -150,7 +144,6 @@ export class RunnerGateway
   readonly #modelInvocation: RunnerModelInvocation;
   readonly #queue: ModelQueue;
   readonly #computerTools: RunnerComputerTools;
-  readonly #localModels: RunnerLocalModels;
   constructor(options: RunnerGatewayOptions) {
     const context = createRunnerGatewayContext(options);
     const owners: RunnerGatewayControllers = {
@@ -165,7 +158,6 @@ export class RunnerGateway
       modelInvocation: () => this.#modelInvocation,
       queue: () => this.#queue,
       computerTools: () => this.#computerTools,
-      localModels: () => this.#localModels,
       contextViewContent: () => this.contextViewContent,
     };
     this.#connections = new RunnerConnections(context, owners);
@@ -178,19 +170,10 @@ export class RunnerGateway
     this.#compaction = new RunnerSessionCompaction(context, owners);
     this.#modelInvocation = new RunnerModelInvocation(context, owners);
     this.#queue = new ModelQueue(
-      (endpoint) => {
-        const connection = this.#connections.getConnection(endpoint.computerId);
-        return endpointConcurrency(
+      (endpoint) =>
+        endpointConcurrency(
           this.runtimeModels(endpoint.computerId, endpoint.runtimeType),
-          endpoint.runtimeType === "pi" &&
-            connection?.connected &&
-            this.#connections.supportsLocalModelsConcurrencyProbe(
-              endpoint.computerId,
-            )
-            ? connection.localModelsSnapshot
-            : undefined,
-        );
-      },
+        ),
       Date.now,
       // A background model call is below every Run, so it is swapped out first.
       (endpoint, priority, count) => {
@@ -217,15 +200,12 @@ export class RunnerGateway
       },
     );
     this.#computerTools = new RunnerComputerTools(context, owners);
-    this.#localModels = new RunnerLocalModels(context, owners);
     validateRunnerGatewayContext(context);
     if (options.contextContent) {
       this.contextViewContent = createContextViewContent({
         ...options.contextContent,
         isCurrentConnection: (computerId, connectionEpoch) =>
           this.#connections.isCurrentConnection(computerId, connectionEpoch),
-        staticPrefixes: () =>
-          renderStaticPrefixBundle(context.deploymentFeatures),
       });
     }
   }
@@ -364,12 +344,6 @@ export class RunnerGateway
     return this.#capabilities.scanLocalSkills(command);
   }
 
-  async actOnLocalModels(
-    command: LocalModelActionCommand,
-  ): Promise<LocalModelActionAck> {
-    return this.#localModels.act(command);
-  }
-
   async modelSource(command: LocalModelSourceCommand) {
     return this.#capabilities.modelSource(command);
   }
@@ -409,31 +383,7 @@ export class RunnerGateway
   ): readonly LocalRuntimeModelDefinition[] | undefined {
     const connection = this.#connections.getConnection(computerId);
     if (!connection?.connected) return undefined;
-    const models =
-      this.#preparation.runtimeModelsForComputer(computerId)[runtimeType];
-    if (runtimeType !== "pi") return models;
-    if (!this.#connections.supportsLocalModelsConcurrencyProbe(computerId)) {
-      return models;
-    }
-    const snapshot = connection.localModelsSnapshot;
-    if (!snapshot?.available) return models;
-    const loadedConcurrency = new Map<string, number>();
-    for (const row of snapshot.models) {
-      if (
-        row.state === "loaded" &&
-        row.pi_model &&
-        typeof row.concurrency === "number" &&
-        Number.isSafeInteger(row.concurrency) &&
-        row.concurrency >= 1
-      ) {
-        loadedConcurrency.set(row.pi_model, row.concurrency);
-      }
-    }
-    if (loadedConcurrency.size === 0) return models;
-    return models.map((model) => {
-      const concurrency = loadedConcurrency.get(model.id);
-      return concurrency === undefined ? model : { ...model, concurrency };
-    });
+    return this.#preparation.runtimeModelsForComputer(computerId)[runtimeType];
   }
 
   supportsDurableCodexSession(runnerId: string): boolean {

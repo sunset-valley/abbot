@@ -27,7 +27,6 @@ import {
   createLocalComputerRouteHandlers,
   LocalComputerHttpError,
   registerLocalComputerCompatibilityRoutes,
-  registerLocalComputerModelRoutes,
   registerLocalComputerModelSourceRoutes,
   registerLocalComputerPermissionRoutes,
 } from "./local-computer-http.js";
@@ -659,7 +658,6 @@ const createAgentManagerHttpApp = <TRuntimeSettings>(
   app.post("/v1/local-computer-tools:call", handlers.callLocalComputerTool);
   registerLocalComputerCompatibilityRoutes(app, handlers);
   registerLocalComputerPermissionRoutes(app, handlers);
-  registerLocalComputerModelRoutes(app, handlers);
   registerLocalComputerModelSourceRoutes(app, handlers);
 
   app.notFound((context) =>

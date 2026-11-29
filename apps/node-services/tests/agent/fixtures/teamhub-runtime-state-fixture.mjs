@@ -18,7 +18,6 @@ export const createTeamHubRuntimeStateFixture = ({
   const runtimeRegistrations = new Map();
   const runtimeAssignments = new Map();
   const reconciliations = new Map();
-  const localModels = new Map();
   const runOperations = new Map();
   const runStartedAtMs = new Map();
   const receipts = [];
@@ -1138,21 +1137,7 @@ export const createTeamHubRuntimeStateFixture = ({
         }
         computers.delete(body.computer_id);
         daemonIdentities.delete(body.computer_id);
-        localModels.delete(body.computer_id);
         writeJson(response, 200, { status: "removed" });
-        return true;
-      }
-      if (
-        request.method === "POST" &&
-        route === "local-computers/local-models"
-      ) {
-        const body = await readJson(request);
-        if (!computers.has(body.computer_id)) {
-          writeJson(response, 404, { error: "not_found" });
-          return true;
-        }
-        localModels.set(body.computer_id, body.snapshot);
-        response.writeHead(204).end();
         return true;
       }
       if (

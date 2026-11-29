@@ -4,7 +4,7 @@ Verify installation, packaging, first-run setup, lifecycle, auto-updates, permis
 
 Use the [shared execution and evidence rules](README.md).
 Standalone CLI Computer installation (`linger-computer.sh` / `linger-computer.ps1`), Docker Compose self-hosting, Runner smokes, and detailed desktop/browser MCP tool probes live in [Local Computer](local-computer.md).
-Local model hardware planning, downloads, library actions, and BYOK model-source configuration live in [Local Models and BYOK](local-models-and-byok.md).
+BYOK model-source configuration lives in [BYOK and Model Source](byok.md).
 
 Authoritative references:
 
@@ -88,7 +88,7 @@ Never run live verification against a developer's real `~/.simplexai`, `<appData
 **Journey:**
 
 1. Launch the packaged app (`Linger.app`, `./linger`, or installed `Linger.exe`). On macOS, the notarized app opens without a Gatekeeper warning. On Windows, record SmartScreen separately.
-2. On **Welcome**, open **Customize**, verify the install location picker and free-space check, select a model source (Local model, Subscription, or BYOK — see [Local Models and BYOK](local-models-and-byok.md)), and run **Quick Install**.
+2. On **Welcome**, open **Customize**, verify the install location picker and free-space check, select a model source (Local model, Subscription, or BYOK — see [BYOK and Model Source](byok.md)), and run **Quick Install**.
 3. Observe installation stage progression (`prepare` → `download` → `services`/`workspace` → optional `signin` → `connect` → `agents`).
 4. On **Ready**, confirm the generated owner email appears, verify password **Show** / **Copy** (and that the clipboard clears after 60 seconds if untouched), click **Open account file location** to confirm `local-account.json` is owner-private, and click **Open Linger**.
 5. Confirm the main window opens signed in, `Another Me` (`Linger`) and `Getting Started` exist, and this machine's Computer shows **Online** in both the tray menu and Settings → Computers.
@@ -112,8 +112,8 @@ Never run live verification against a developer's real `~/.simplexai`, `<appData
 
 1. Confirm OS-specific window chrome: macOS native traffic lights (`data-desktop-chrome="inset"`), Windows `titleBarOverlay`, Linux custom `titlebar.html` controls.
 2. Close the main window: verify the app remains alive in the tray (or Dock on macOS) and relaunching the executable focuses the single existing instance instead of starting a second one.
-3. Click **Quit** from tray/menu: verify the app exits and detached `installer.js --stop-local-models` runs while core collaboration services stay running (see [Local Models and BYOK](local-models-and-byok.md#quit-reopen-resume-and-uninstall-teardown)).
-4. Relaunch Desktop: verify `--resume` reconnects to the existing instance without re-entering setup. For sleep and wake, force quit and quitting mid-Run or mid-download, run [Sleep, wake and quit](local-models-and-byok.md#sleep-wake-and-quit).
+3. Click **Quit** from tray/menu: verify the app exits and detached `installer.js --stop-local-models` runs while core collaboration services stay running (see [BYOK and Model Source](byok.md#quit-reopen-and-resume-with-byok)).
+4. Relaunch Desktop: verify `--resume` reconnects to the existing instance without re-entering setup. For sleep and wake, force quit and quitting mid-Run or mid-download, run [Sleep, wake and quit](byok.md#sleep-wake-and-quit).
 5. Simulate an unavailable local server so `offline.html?failed=...` appears; test **Try Again**, **Show Logs**, **Save Diagnostics**, and **Set Up Again**. Confirm **Set Up Again** returns to Welcome while preserving instance data and `savedEnrollments` (and renews the holding Computer without leaving an orphan — see [Login and account switching](local-computer.md#login-and-account-switching)).
 
 ### Auto-updater and in-place upgrade

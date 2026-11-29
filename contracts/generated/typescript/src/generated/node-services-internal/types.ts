@@ -103,30 +103,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/tenants/{tenantId}/owners/{ownerActorId}/local-computers/{computerId}/local-model-actions": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        tenantId: components["parameters"]["TenantId"];
-        ownerActorId: components["parameters"]["OwnerActorId"];
-        computerId: components["parameters"]["ComputerId"];
-      };
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Send one local-models action to an owned Local Computer
-     * @description Agent Service sends execute with kind local_models and returns the Computer's immediate accepted or refused answer. The Computer supervises the job and reports progress only through runner.local_models snapshots, which Agent Service records in TeamHub.
-     */
-    post: operations["actOnLocalComputerModels"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v1/tenants/{tenantId}/owners/{ownerActorId}/local-computers/{computerId}/model-source": {
     parameters: {
       query?: never;
@@ -1512,85 +1488,7 @@ export interface components {
       items: components["schemas"]["LocalSkillCandidate"][];
     };
     /**
-     * @description refresh asks the Computer to reread its library and send a snapshot; it names no model.
-     * @enum {string}
-     */
-    LocalModelActionKind:
-      | "download"
-      | "cancel"
-      | "load"
-      | "unload"
-      | "remove"
-      | "refresh";
-    /** @description Stable localmodels library id: catalog id and variant, such as qwen3-4b:Q4_K_M. */
-    LocalModelId: string;
-    /** @description TeamHub asks Agent Service to send one execute local_models frame to an owned Computer. model_id is required except for refresh; unload_first and force only with load. */
-    LocalModelActionCommand: {
-      request_id: components["schemas"]["Id"];
-      action: components["schemas"]["LocalModelActionKind"];
-      model_id?: components["schemas"]["LocalModelId"];
-      unload_first?: components["schemas"]["LocalModelId"][];
-      /** @description Only with load. Override the memory safety guard when the Computer allows forced loading. */
-      force?: boolean;
-      expires_at: components["schemas"]["Timestamp"];
-    };
-    /**
-     * @description Why the Computer refused an action before starting it: a localmodels library error or a reason the library is unavailable.
-     * @enum {string}
-     */
-    LocalModelActionRefusalCode:
-      | "MODEL_UNKNOWN"
-      | "INVALID_STATE"
-      | "JOB_RUNNING"
-      | "MEMORY_INSUFFICIENT"
-      | "DISK_INSUFFICIENT"
-      | "PLATFORM_UNSUPPORTED"
-      | "GPU_UNSUPPORTED"
-      | "DRIVER_UPDATE_REQUIRED"
-      | "RUNTIME_DEPENDENCY_MISSING"
-      | "LOAD_NO_ROOM"
-      | "DOWNLOAD_FAILED"
-      | "CHECKSUM_MISMATCH"
-      | "NETWORK_UNAVAILABLE"
-      | "ENGINE_START_FAILED"
-      | "HEALTH_CHECK_FAILED"
-      | "OUT_OF_MEMORY"
-      | "MODEL_FILES_MISSING"
-      | "GATEWAY_REGISTRATION_FAILED"
-      | "CANCELLED"
-      | "UNKNOWN_ERROR"
-      | "TOOL_NOT_INSTALLED"
-      | "TOOL_FAILED";
-    /** @description A place a model can live: gpu:<index>, system (RAM beside GPUs), or unified (RAM of a host without discrete GPUs). */
-    LocalModelPoolId: string;
-    LocalModelActionRefusal: {
-      code: components["schemas"]["LocalModelActionRefusalCode"];
-      /** @description Diagnostic text for display; never matched on. */
-      detail?: string;
-      /** @description With LOAD_NO_ROOM. */
-      pool?: components["schemas"]["LocalModelPoolId"];
-      /** Format: int64 */
-      need_bytes?: number;
-      /** Format: int64 */
-      free_bytes?: number;
-      /**
-       * Format: int64
-       * @description Minimum additional free memory needed to load even at the lowest posture rung.
-       */
-      shortfall_bytes?: number;
-      /** @description True when the owner may override admission with Load Anyway (--force). */
-      can_force?: boolean;
-    };
-    /** @description The Computer's immediate answer. accepted means the job started (or a snapshot is coming for refresh); refused means nothing changed. Progress and outcomes arrive only as snapshots. */
-    LocalModelActionAck: {
-      request_id: components["schemas"]["Id"];
-      /** @enum {string} */
-      outcome: "accepted" | "refused";
-      /** @description Present only when refused. */
-      refusal?: components["schemas"]["LocalModelActionRefusal"];
-    };
-    /**
-     * @description Active model source mode on a Local Computer.
+     * @description Active model source mode on a Local Computer. local is the retired local model source, reported only by a Computer whose kit still records it; switch such a Computer to subscription or byok.
      * @enum {string}
      */
     ModelSourceMode: "local" | "subscription" | "byok";
@@ -1628,6 +1526,11 @@ export interface components {
       gateway_url?: string;
       byok: components["schemas"]["ByokSummary"];
     };
+    /**
+     * @description Model source mode a switch can select on a Local Computer.
+     * @enum {string}
+     */
+    ModelSourceTargetMode: "subscription" | "byok";
     /** @description Upstream endpoint configuration supplied by the Computer owner. Requests go to base_url + path + endpoint in protocol, and models are listed at base_url + path + /models. The API key is never persisted in TeamHub or Agent Service; only the Local Computer stores it in a private 0600 file. */
     ByokInput: {
       base_url: string;
@@ -1641,9 +1544,8 @@ export interface components {
     };
     /** @description Internal command sent from TeamHub to Agent Service to switch a Computer's model source. */
     ModelSourceApplyCommand: {
-      mode: components["schemas"]["ModelSourceMode"];
+      mode: components["schemas"]["ModelSourceTargetMode"];
       runtime?: components["schemas"]["ModelSourceRuntime"];
-      local_model_id?: components["schemas"]["LocalModelId"];
       byok?: components["schemas"]["ByokInput"];
     };
     /** @description A BYOK endpoint address and key, enough to list its models at base_url + path + /models with protocol's key header. The API key is never persisted in TeamHub or Agent Service. */
@@ -2383,40 +2285,6 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
-      503: components["responses"]["ServiceUnavailable"];
-    };
-  };
-  actOnLocalComputerModels: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        tenantId: components["parameters"]["TenantId"];
-        ownerActorId: components["parameters"]["OwnerActorId"];
-        computerId: components["parameters"]["ComputerId"];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["LocalModelActionCommand"];
-      };
-    };
-    responses: {
-      /** @description The Computer's answer. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["LocalModelActionAck"];
-        };
-      };
-      400: components["responses"]["BadRequest"];
-      401: components["responses"]["Unauthenticated"];
-      404: components["responses"]["NotFound"];
-      409: components["responses"]["Conflict"];
-      502: components["responses"]["BadGateway"];
       503: components["responses"]["ServiceUnavailable"];
     };
   };

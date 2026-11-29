@@ -525,7 +525,7 @@ if (!smokeOnly) {
         "./internal/daemon",
         "./internal/computerconfig",
         "-run",
-        "Test(Refresh|Download|Load|Unload|Cancel|Job|Answer|Following|AFailed|Restarted|PiModel|ChangeOf|ToolCommand|InitialRefresh|FailedPi|EnsurePi|Overlay|ModelSource|AgentRuntimeModel|MapStatus|LocalModels|HandleModelSource|LocalModelsConfig)",
+        "Test(PiProvisioner|ToolCommand|EnsurePi|Overlay|ModelSource|AgentRuntimeModel|HandleModelSource|LocalModelsConfig)",
       ],
       { cwd: path.join(repoRoot, "apps", "computer", "local-daemon") },
     ),
@@ -587,7 +587,7 @@ const proof = {
   skippedOs,
   limitations: [
     "Does not launch Electron GUI, download multi-GB local model weights, invoke a real GPU/Metal/CUDA engine, or call an external BYOK provider.",
-    "Run platform-specific GUI, auto-updater, hardware model deployment, and uninstall recipes in features/desktop-and-installer.md and features/local-models-and-byok.md on each target OS.",
+    "Run platform-specific GUI, auto-updater, hardware model deployment, and uninstall recipes in features/desktop-and-installer.md and features/byok.md on each target OS.",
   ],
   status: exitCode === 0 ? "passed" : "failed",
 };

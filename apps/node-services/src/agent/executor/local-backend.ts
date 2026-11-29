@@ -40,7 +40,9 @@ import type {
   ContextRuntimeSkillDescriptor,
 } from "./activation.js";
 import type { RuntimeViewPlan } from "./workspace.js";
-import { COMPACT_INSTRUCTIONS_MAX_CONTEXT_WINDOW } from "../prompt/index.js";
+// Models with at most a 128K-token context window get the compact
+// instructions.
+const COMPACT_INSTRUCTIONS_MAX_CONTEXT_WINDOW = 128 * 1024;
 
 type CliRunContextScope = CliRunContext["scope"];
 

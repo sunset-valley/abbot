@@ -93,12 +93,6 @@ const WindowsHostEnvironmentGuide = "Windows environment: prefer `python` or `py
 // and removed by assembleResolvedInstructions so the model never sees it.
 const StaticPrefixEndMarker = "<!-- LINGER_STATIC_PREFIX_END -->"
 
-// PiDaemonStaticGuides returns the trusted Daemon static guides added before
-// StaticPrefixEndMarker for managed Pi Runs, keeping warm-up aligned byte for byte.
-func PiDaemonStaticGuides(serviceCommand []string, toolGuide, hostEnvironmentGuide string, apiLink, modelGateway, teamHubCLI bool) []string {
-	return daemonStaticGuidesFor("trusted", "pi", runtime.GOOS, serviceCommand, toolGuide, hostEnvironmentGuide, apiLink, modelGateway, teamHubCLI)
-}
-
 func daemonStaticGuidesFor(hostAccess, runtimeType, goos string, serviceCommand []string, toolGuide, hostEnvironmentGuide string, apiLink, modelGateway, teamHubCLI bool) []string {
 	var guides []string
 	if hostAccess == "trusted" {
@@ -117,17 +111,6 @@ func daemonStaticGuidesFor(hostAccess, runtimeType, goos string, serviceCommand 
 		guides = append(guides, shellGuide)
 	}
 	return guides
-}
-
-// AssembleWarmupSystemPrompt combines a static system-prompt prefix from
-// Agent Service with the Daemon's static guides and terminates them with
-// StaticPrefixEndMarker so PolyStrata pins the exact byte prefix of real Runs.
-func AssembleWarmupSystemPrompt(staticPart string, daemonStaticGuides []string) string {
-	staticSection := joinNonEmptySections(append([]string{staticPart}, daemonStaticGuides...)...)
-	if staticSection == "" {
-		return ""
-	}
-	return staticSection + "\n\n" + StaticPrefixEndMarker
 }
 
 func shellToolGuide(runtimeType, goos string, teamHubCLI bool) string {

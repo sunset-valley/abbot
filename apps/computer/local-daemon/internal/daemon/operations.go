@@ -27,15 +27,7 @@ func (d *Daemon) awaitOperation(ctx context.Context, command protocol.Command, s
 func (d *Daemon) finishOperation(ctx context.Context, command protocol.Command, spec provider.OperationSpec, result provider.Result) {
 	d.activeMu.Lock()
 	active := d.activeOperations[command.OperationID]
-	var releaseLocalModel func()
-	if active != nil {
-		releaseLocalModel = active.releaseLocalModel
-		active.releaseLocalModel = nil
-	}
 	d.activeMu.Unlock()
-	if releaseLocalModel != nil {
-		defer releaseLocalModel()
-	}
 	reason := ""
 	if active != nil {
 		active.inputMu.Lock()
@@ -98,7 +90,7 @@ func (d *Daemon) finishOperation(ctx context.Context, command protocol.Command, 
 		terminalType = protocol.EventOperationCancelled
 	} else if result.Status != "completed" {
 		terminalType = protocol.EventOperationFailed
-		if d.onModelUnavailable != nil && spec.Model != "" && !result.ModelLoadFailed && provider.ClassifyExecutionFailure(spec.Provider, spec.CodexVersion, result.Status, result.FailureCode, result.Diagnostics).Code == "model_unavailable" {
+		if d.onModelUnavailable != nil && spec.Model != "" && provider.ClassifyExecutionFailure(spec.Provider, spec.CodexVersion, result.Status, result.FailureCode, result.Diagnostics).Code == "model_unavailable" {
 			d.onModelUnavailable(spec.Provider, spec.Model)
 		}
 	}

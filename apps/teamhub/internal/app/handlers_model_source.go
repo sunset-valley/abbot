@@ -35,9 +35,6 @@ var modelSourceRefusalCodes = map[string]httpapi.ModelSourceErrorCode{
 	"MODEL_SOURCE_UNAVAILABLE": httpapi.ModelSourceErrorCodeModelSourceUnavailable,
 	"MODEL_SOURCE_UNSUPPORTED": httpapi.ModelSourceErrorCodeModelSourceUnavailable,
 	"RUNTIME_NOT_ENABLED":      httpapi.ModelSourceErrorCodeRuntimeNotEnabled,
-	"LOAD_NO_ROOM":             httpapi.ModelSourceErrorCodeLocalModelNoRoom,
-	"MEMORY_INSUFFICIENT":      httpapi.ModelSourceErrorCodeLocalModelNoRoom,
-	"MODEL_UNKNOWN":            httpapi.ModelSourceErrorCodeLocalModelUnknown,
 	"BYOK_INVALID_CONFIG":      httpapi.ModelSourceErrorCodeByokInvalidConfig,
 	"BYOK_AUTH_FAILED":         httpapi.ModelSourceErrorCodeByokAuthFailed,
 	"BYOK_NOT_FOUND":           httpapi.ModelSourceErrorCodeByokNotFound,
@@ -55,8 +52,6 @@ var modelSourceErrorMessages = map[httpapi.ModelSourceErrorCode]string{
 	httpapi.ModelSourceErrorCodeModelSourceUnavailable:        "This Computer cannot switch model sources",
 	httpapi.ModelSourceErrorCodeAgentHasActiveRuns:            "Agents on this Computer are working on tasks",
 	httpapi.ModelSourceErrorCodeRuntimeNotEnabled:             "The selected AI runtime is not enabled on this Computer",
-	httpapi.ModelSourceErrorCodeLocalModelNoRoom:              "There is not enough free memory on the Computer to load this model",
-	httpapi.ModelSourceErrorCodeLocalModelUnknown:             "The Computer does not know this model",
 	httpapi.ModelSourceErrorCodeByokInvalidConfig:             "The Computer rejected this endpoint configuration",
 	httpapi.ModelSourceErrorCodeByokAuthFailed:                "The endpoint rejected the API key",
 	httpapi.ModelSourceErrorCodeByokNotFound:                  "Nothing answered at the endpoint address, or it does not serve this model",
@@ -167,7 +162,7 @@ func (a *App) switchLocalComputerModelSource(c *gin.Context) {
 		}
 	}
 	command, err := reencodeJSON[nodeservicesinternal.ModelSourceApplyCommand](httpapi.ModelSourceSwitchRequest{
-		Mode: request.Mode, Runtime: request.Runtime, LocalModelId: request.LocalModelId, Byok: request.Byok,
+		Mode: request.Mode, Runtime: request.Runtime, Byok: request.Byok,
 	})
 	if err != nil {
 		a.internalError(c, "encode model source switch", err)
@@ -181,7 +176,7 @@ func (a *App) switchLocalComputerModelSource(c *gin.Context) {
 		return
 	}
 	public, err := publicModelSourceStatus(status)
-	if err != nil || status.RuntimeModel == "" || public.Mode != request.Mode {
+	if err != nil || status.RuntimeModel == "" || string(public.Mode) != string(request.Mode) {
 		a.logger.Warn("model_source.status_invalid", "computer_id", computer.ComputerID, "requested_mode", request.Mode, "returned_mode", public.Mode, "runtime", status.Runtime)
 		a.writeModelSourceError(c, httpapi.ModelSourceErrorCodeModelSourceFailed)
 		return
@@ -466,14 +461,10 @@ func validModelSourceSwitch(request httpapi.ModelSourceSwitchRequest) bool {
 		return false
 	}
 	switch request.Mode {
-	case httpapi.ModelSourceModeByok:
-		return request.Runtime != nil && request.LocalModelId == nil && request.Byok != nil && validByokInput(*request.Byok)
-	case httpapi.ModelSourceModeSubscription:
-		return request.Runtime != nil && *request.Runtime != httpapi.ModelSourceRuntimePi &&
-			request.LocalModelId == nil && request.Byok == nil
-	case httpapi.ModelSourceModeLocal:
-		return (request.Runtime == nil || *request.Runtime == httpapi.ModelSourceRuntimePi) && request.Byok == nil &&
-			(request.LocalModelId == nil || localModelIDPattern.MatchString(*request.LocalModelId))
+	case httpapi.ModelSourceTargetModeByok:
+		return request.Runtime != nil && request.Byok != nil && validByokInput(*request.Byok)
+	case httpapi.ModelSourceTargetModeSubscription:
+		return request.Runtime != nil && *request.Runtime != httpapi.ModelSourceRuntimePi && request.Byok == nil
 	}
 	return false
 }
@@ -513,4 +504,11 @@ func reencodeJSON[T any](value any) (T, error) {
 		err = json.Unmarshal(encoded, &converted)
 	}
 	return converted, err
+}
+
+// localComputerOnline reports whether a Computer's last observation is fresh
+// enough to send it a command.
+func localComputerOnline(status string, lastSeenAt *time.Time, now time.Time) bool {
+	return status == "online" && lastSeenAt != nil && !lastSeenAt.After(now) &&
+		now.Sub(*lastSeenAt) <= agentregistry.LocalComputerObservationFreshness
 }

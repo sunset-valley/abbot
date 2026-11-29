@@ -284,17 +284,6 @@ func (d *Daemon) handleConnectionCommand(ctx, connectionCtx context.Context, str
 				slog.Warn("computer permission outcome was not sent", "error", err)
 			}
 		}()
-	case protocol.CommandCapabilityLocalModels:
-		if !d.welcomeSeen || command.ConnectionEpoch != d.connectionEpoch {
-			return errors.New("Local models command uses a stale connection epoch")
-		}
-		// Downloads and loads wait for the tool's first answer; Operation
-		// commands must not wait behind them.
-		go func() {
-			if err := d.handleLocalModelsCommand(connectionCtx, stream, command); err != nil {
-				slog.Warn("local_models.outcome_not_sent", "error", err)
-			}
-		}()
 	case protocol.CommandCapabilityModelSource:
 		if !d.welcomeSeen || command.ConnectionEpoch != d.connectionEpoch {
 			return errors.New("Model source command uses a stale connection epoch")
@@ -344,29 +333,17 @@ func (d *Daemon) acceptRunnerWelcome(ctx, connectionCtx context.Context, stream 
 	}
 	d.setGatewayState("connected")
 	d.byokEndpoint.Store(slices.Contains(command.ServiceFeatures, serviceFeatureByokEndpoint))
-	d.localModelsDiagnostics.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelsDiagnostics))
-	d.localModelsEngine.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelsEngine))
-	d.localModelsConcurrencyProbe.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelsConcurrencyProbe))
-	d.localModelsExternalHolders.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelsExternalHolders))
-	d.localModelsStorage.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelsStorage))
-	d.localModelsAdmissionV2.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelsAdmissionV2))
-	d.localModelLoadingStatus.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelLoadingStatus))
 	d.modelInvokeOutcomes.Store(slices.Contains(command.ServiceFeatures, serviceFeatureModelInvokeOutcomes))
-	d.localModelUnavailable.Store(slices.Contains(command.ServiceFeatures, serviceFeatureLocalModelUnavailable))
 	d.modelGatewayUnavailable.Store(slices.Contains(command.ServiceFeatures, serviceFeatureModelGatewayUnavailable))
 	d.runtimeFailureDetail.Store(slices.Contains(command.ServiceFeatures, serviceFeatureRuntimeFailureDetail))
 	d.operationBackgroundWait.Store(slices.Contains(command.ServiceFeatures, serviceFeatureOperationBackgroundWait))
 	d.dynamicReasoningEfforts.Store(slices.Contains(command.ServiceFeatures, serviceFeatureDynamicReasoningEfforts))
 	d.antigravityHistory.Store(slices.Contains(command.ServiceFeatures, serviceFeatureAntigravityHistory))
 	d.antigravityUsageProvider.Store(slices.Contains(command.ServiceFeatures, serviceFeatureAntigravityUsageProvider))
-	localModels := slices.Contains(command.ServiceFeatures, serviceFeatureLocalModels)
-	if err := d.activateStreamAndReplay(ctx, stream, command.ReconcileOperationIDs, localModels, helloRev); err != nil {
+	if err := d.activateStreamAndReplay(ctx, stream, command.ReconcileOperationIDs, helloRev); err != nil {
 		return err
 	}
 	go d.heartbeatLoop(connectionCtx, stream, command.HeartbeatIntervalMs)
-	if localModels {
-		d.refreshLocalModels(connectionCtx)
-	}
 	return nil
 }
 
@@ -539,17 +516,6 @@ func (d *Daemon) clearDiagnosticsStream(stream transport.Stream) {
 		d.dynamicReasoningEfforts.Store(false)
 		d.antigravityHistory.Store(false)
 		d.antigravityUsageProvider.Store(false)
-		d.localModelLoadingStatus.Store(false)
-	}
-	if d.localModelsStream == stream {
-		d.localModelsStream = nil
-		d.localModelsDiagnostics.Store(false)
-		d.localModelsEngine.Store(false)
-		d.localModelsConcurrencyProbe.Store(false)
-		d.localModelsExternalHolders.Store(false)
-		d.localModelsStorage.Store(false)
-		d.localModelsAdmissionV2.Store(false)
-		d.localModelUnavailable.Store(false)
 	}
 	d.connectionMu.Unlock()
 }
@@ -664,21 +630,16 @@ func (d *Daemon) replayRetainedEvents(ctx context.Context, stream transport.Stre
 	return nil
 }
 
-// activateStreamAndReplay makes stream the live connection; localModels says
-// whether its Agent Service accepts runner.local_models. It publishes the
+// activateStreamAndReplay makes stream the live connection. It publishes the
 // latest runtime diagnostics when inventory advanced after runner.hello or
 // when the Agent Service advertises dynamic_reasoning_efforts and runner.hello
 // filtered out non-legacy efforts.
-func (d *Daemon) activateStreamAndReplay(ctx context.Context, stream transport.Stream, operationIDs []string, localModels bool, helloRev uint64) error {
+func (d *Daemon) activateStreamAndReplay(ctx context.Context, stream transport.Stream, operationIDs []string, helloRev uint64) error {
 	d.connectionMu.Lock()
 	defer d.connectionMu.Unlock()
 	d.diagnosticsStream = stream
 	d.sentDiagnosticsRevision = helloRev
 	d.operationStream = stream
-	d.localModelsStream = nil
-	if localModels {
-		d.localModelsStream = stream
-	}
 	if err := d.replayRetainedEvents(ctx, stream, operationIDs); err != nil {
 		return err
 	}

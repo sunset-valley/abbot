@@ -333,7 +333,7 @@ func TestHandleModelSourceCommandForwardsByokGatewayFailure(t *testing.T) {
 	}
 }
 
-func TestHandleModelSourceCommandLogsApplySuccessAndForwardsTargetMismatch(t *testing.T) {
+func TestHandleModelSourceCommandLogsApplySuccessAndForwardsFailure(t *testing.T) {
 	var logs bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
@@ -341,9 +341,9 @@ func TestHandleModelSourceCommandLogsApplySuccessAndForwardsTargetMismatch(t *te
 
 	manager := &fakeModelSourceManager{
 		applyStatus: &wire.ModelSourceStatus{
-			Mode:         "local",
+			Mode:         "byok",
 			Runtime:      "pi",
-			RuntimeModel: "localmodels-library/zeta-27b",
+			RuntimeModel: "localmodels/localmodels-byok",
 		},
 	}
 	d := &Daemon{
@@ -356,7 +356,7 @@ func TestHandleModelSourceCommandLogsApplySuccessAndForwardsTargetMismatch(t *te
 	expires := time.Now().Add(time.Minute).UTC().Truncate(time.Millisecond)
 	applyCmd, _ := json.Marshal(wire.CapabilityModelSource{
 		ProtocolVersion: protocol.Version,
-		CommandID:       "cmd-apply-local",
+		CommandID:       "cmd-apply-byok",
 		RunnerID:        "comp-1",
 		TenantID:        "tenant-1",
 		OwnerActorID:    "owner-1",
@@ -365,11 +365,11 @@ func TestHandleModelSourceCommandLogsApplySuccessAndForwardsTargetMismatch(t *te
 		Type:            wire.TypeExecute,
 		Kind:            wire.KindModelSource,
 		Action:          "apply",
-		Mode:            "local",
-		LocalModelID:    "zeta-27b:IQ3_S",
+		Mode:            "byok",
+		Runtime:         "pi",
 	})
 	if err := d.handleModelSourceCommand(t.Context(), stream, protocol.Command{
-		Type: protocol.CommandCapabilityModelSource, CommandID: "cmd-apply-local", RunnerID: "comp-1", ConnectionEpoch: 1, Payload: applyCmd,
+		Type: protocol.CommandCapabilityModelSource, CommandID: "cmd-apply-byok", RunnerID: "comp-1", ConnectionEpoch: 1, Payload: applyCmd,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -380,10 +380,9 @@ func TestHandleModelSourceCommandLogsApplySuccessAndForwardsTargetMismatch(t *te
 	for _, want := range []string{
 		`"msg":"model_source.command_succeeded"`,
 		`"action":"apply"`,
-		`"mode":"local"`,
+		`"mode":"byok"`,
 		`"runtime":"pi"`,
-		`"requested_model":"zeta-27b:IQ3_S"`,
-		`"resolved_model":"localmodels-library/zeta-27b"`,
+		`"resolved_model":"localmodels/localmodels-byok"`,
 	} {
 		if !strings.Contains(logText, want) {
 			t.Fatalf("apply log missing %s:\n%s", want, logText)
@@ -392,22 +391,22 @@ func TestHandleModelSourceCommandLogsApplySuccessAndForwardsTargetMismatch(t *te
 
 	manager.applyErr = &localmodels.ModelSourceError{
 		Code:      "MODEL_SOURCE_FAILED",
-		Message:   "The Computer could not switch to the requested local model.",
+		Message:   "The Computer could not switch model source.",
 		Retryable: true,
 	}
 	if err := d.handleModelSourceCommand(t.Context(), stream, protocol.Command{
-		Type: protocol.CommandCapabilityModelSource, CommandID: "cmd-apply-mismatch", RunnerID: "comp-1", ConnectionEpoch: 1, Payload: applyCmd,
+		Type: protocol.CommandCapabilityModelSource, CommandID: "cmd-apply-failed", RunnerID: "comp-1", ConnectionEpoch: 1, Payload: applyCmd,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if len(stream.events) != 2 || stream.events[1].Type != protocol.EventCapabilityModelSourceFailed {
-		t.Fatalf("expected failed event on mismatch, got %+v", stream.events)
+		t.Fatalf("expected failed event, got %+v", stream.events)
 	}
 	var failed wire.CapabilityModelSourceFailed
 	if err := json.Unmarshal(stream.events[1].Payload, &failed); err != nil {
 		t.Fatal(err)
 	}
 	if failed.Error.Code != "MODEL_SOURCE_FAILED" || !failed.Error.Retryable {
-		t.Fatalf("unexpected mismatch failed payload: %+v", failed.Error)
+		t.Fatalf("unexpected failed payload: %+v", failed.Error)
 	}
 }

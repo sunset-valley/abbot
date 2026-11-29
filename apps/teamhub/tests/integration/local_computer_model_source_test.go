@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -325,9 +326,11 @@ func TestLocalComputerModelSourceWorkStartedDuringSwitchKeepsOnlyItsAgent(t *tes
 func TestLocalComputerModelSourceDetachesFromClientCancelAndRejectsInvalidStatus(t *testing.T) {
 	allowParallelIntegrationTest(t)
 	management := &runStoppingAgentManagement{recordingAgentManagement: &recordingAgentManagement{}}
-	localModel := "localmodels-library/localmodels-lib-qwen3-8-27b/Qwen3.8-27B-UD-Q4_K_M"
+	byokModel := "localmodels/localmodels-byok"
+	byokSwitchBody := `{"mode":"byok","runtime":"pi","byok":{"base_url":"https://api.example.com","path":"/v1","endpoint":"/chat/completions","protocol":"openai-chat","model_id":"vendor/model"}}`
+	byokSwitch := json.RawMessage(byokSwitchBody)
 	computers := &modelSourceComputers{status: nodeservicesinternal.ModelSourceStatus{
-		Mode: "byok", Runtime: "pi", RuntimeModel: "localmodels/localmodels-byok",
+		Mode: "byok", Runtime: "pi", RuntimeModel: byokModel,
 	}}
 	env, alice := newModelSourceEnv(t, management, computers)
 	base := "/v0/tenants/" + acmeTenant + "/local-computers/" + fixtureComputerID + "/model-source"
@@ -342,11 +345,11 @@ func TestLocalComputerModelSourceDetachesFromClientCancelAndRejectsInvalidStatus
 	// 1. Mismatched mode or empty runtime_model returns MODEL_SOURCE_FAILED (502)
 	// and leaves the Agent untouched.
 	for _, invalidStatus := range []nodeservicesinternal.ModelSourceStatus{
-		{Mode: "byok", Runtime: "pi", RuntimeModel: "localmodels/localmodels-byok"},
-		{Mode: "local", Runtime: "pi", RuntimeModel: ""},
+		{Mode: "subscription", Runtime: "pi", RuntimeModel: byokModel},
+		{Mode: "byok", Runtime: "pi", RuntimeModel: ""},
 	} {
 		computers.status = invalidStatus
-		status, _, body = env.request(alice, http.MethodPost, base, map[string]any{"mode": "local", "runtime": "pi"}, "")
+		status, _, body = env.request(alice, http.MethodPost, base, byokSwitch, "")
 		if status != http.StatusBadGateway || !containsJSONText(body, "MODEL_SOURCE_FAILED") {
 			t.Fatalf("invalid status %+v -> %d %s", invalidStatus, status, body)
 		}
@@ -357,7 +360,7 @@ func TestLocalComputerModelSourceDetachesFromClientCancelAndRejectsInvalidStatus
 
 	// 2. Client canceling mid-apply still finishes Apply and moves the Agent.
 	computers.status = nodeservicesinternal.ModelSourceStatus{
-		Mode: "local", Runtime: "pi", RuntimeModel: localModel,
+		Mode: "byok", Runtime: "pi", RuntimeModel: byokModel,
 	}
 	reqCtx, cancelReq := context.WithCancel(t.Context())
 	defer cancelReq()
@@ -367,7 +370,7 @@ func TestLocalComputerModelSourceDetachesFromClientCancelAndRejectsInvalidStatus
 		time.Sleep(50 * time.Millisecond)
 		applyCtxErrCh <- ctx.Err()
 	}
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, env.server.URL+base, strings.NewReader(`{"mode":"local","runtime":"pi"}`))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, env.server.URL+base, strings.NewReader(byokSwitchBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,12 +383,12 @@ func TestLocalComputerModelSourceDetachesFromClientCancelAndRejectsInvalidStatus
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if countRows(t, env, `SELECT count(*) FROM agent_registrations WHERE actor_id=$1 AND local_runtime_type='pi' AND runtime_model=$2`, agent.Actor.ID, localModel) == 1 {
+		if countRows(t, env, `SELECT count(*) FROM agent_registrations WHERE actor_id=$1 AND local_runtime_type='pi' AND runtime_model=$2`, agent.Actor.ID, byokModel) == 1 {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if countRows(t, env, `SELECT count(*) FROM agent_registrations WHERE actor_id=$1 AND local_runtime_type='pi' AND runtime_model=$2`, agent.Actor.ID, localModel) != 1 {
+	if countRows(t, env, `SELECT count(*) FROM agent_registrations WHERE actor_id=$1 AND local_runtime_type='pi' AND runtime_model=$2`, agent.Actor.ID, byokModel) != 1 {
 		t.Fatal("agent was not reconciled after client disconnected mid-switch")
 	}
 }

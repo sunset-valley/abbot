@@ -16,12 +16,11 @@
 - It consumes generated Runner Gateway contracts and shared Runtime packages.
   It must not import another `apps/*` source tree or own TeamHub records, Agent
   orchestration, model selection, or Room callback behavior.
-- It executes the local-model library actions a Computer owner chose
-  (download, cancel, load, unload, remove, refresh) through the installer's
-  `localmodels` tool, but it never chooses a model: on its own it loads only
-  the downloaded model a Run names, never downloads a model, and never
-  unloads another one to make room. Fit, placement and recommendation come
-  from `localmodels`.
+- It runs no local model library. The installer's `localmodels` tool only
+  switches the Computer's model source (subscription or BYOK) and installs a
+  managed Pi when the BYOK source runs on Pi; the retired `local` source is
+  refused, and a Computer still saved on it runs its Runtimes on their own
+  profiles.
 - It never runs local speech recognition; the obsolete `local_voice_asr`
   welcome feature is ignored.
 
@@ -84,11 +83,9 @@
   later), passing it explicitly to Codex (`-m` / `--config model=...`), Claude
   (`--model`), Pi (`--model`), and Antigravity (Computer `0.67.0` or later,
   via isolated `agy acp` `session/set_config_option`), normalizing reasoning
-  effort against that model, and calling `ensureLocalModel` for Pi library
-  models on demand.
+  effort against that model.
 - For legacy callers that omit `model`, a Pi background model call runs on
-  whatever model Pi's profile selects by default (refused when no library model
-  is loaded), and a Codex call runs the model its `config.toml` selects or the
+  whatever model Pi's profile selects by default, and a Codex call runs the model its `config.toml` selects or the
   signed-in account's catalog default when `config.toml` names none. A call the
   provider rejects with `model_not_found` is reported as
   `runtime_incompatible`, not as a transient failure.

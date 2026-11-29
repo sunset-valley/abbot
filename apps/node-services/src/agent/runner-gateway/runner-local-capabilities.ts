@@ -364,7 +364,6 @@ export class RunnerLocalCapabilities {
       action: command.action,
       ...(command.mode ? { mode: command.mode } : {}),
       ...(command.runtime ? { runtime: command.runtime } : {}),
-      ...(command.localModelId ? { local_model_id: command.localModelId } : {}),
       ...(command.byok ? { byok: command.byok } : {}),
     });
     const signal = command.signal;

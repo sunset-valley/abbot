@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/linger/transport"
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/localmodels"
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/protocol"
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/provider"
 )
@@ -137,6 +136,32 @@ func TestModelInvokeRunsTheCallAndReportsItsResult(t *testing.T) {
 			usage, _ := payload["usage"].(map[string]any)
 			if usage["input_tokens"] != float64(10) || usage["cached_input_tokens"] != float64(2) || usage["output_tokens"] != float64(3) {
 				t.Fatalf("usage = %v", usage)
+			}
+		})
+	}
+}
+
+// An older Agent Service still marks background Pi calls with
+// wake_local_model; the Daemon runs them on the Computer's model source,
+// whether they name the BYOK route or leave the model to Pi's default.
+func TestModelInvokeRunsBackgroundPiCallsOnTheModelSource(t *testing.T) {
+	for _, model := range []string{"localmodels/localmodels-byok", ""} {
+		t.Run("model="+model, func(t *testing.T) {
+			invoker := newFakeModelInvoker()
+			close(invoker.release)
+			d, stream := modelInvokeFixture(t, invoker)
+			fields := map[string]any{"wake_local_model": false}
+			if model != "" {
+				fields["model"] = model
+			}
+			command := modelInvokeCommand("invoke-background", fields)
+			command.RuntimeType = "pi"
+			if err := d.handleModelInvoke(context.Background(), stream, command); err != nil {
+				t.Fatal(err)
+			}
+			payload := waitForModelInvoked(t, stream, "invoke-background")
+			if payload["outcome"] != "completed" || invoker.calls() != 1 || invoker.lastRequest().Model != model {
+				t.Fatalf("payload = %v, calls = %d", payload, invoker.calls())
 			}
 		})
 	}
@@ -702,76 +727,6 @@ func TestModelInvokeOutcomesFollowWelcomeServiceFeature(t *testing.T) {
 	}
 }
 
-// Pi may list the Computer's downloaded local models with none loaded; a
-// model call, which names no model, is refused instead of starting Pi.
-func TestModelInvokeRefusesAPiWithNoLoadedModel(t *testing.T) {
-	invoker := newFakeModelInvoker()
-	d, stream := modelInvokeFixture(t, invoker)
-	d.modelInvokeUnready = func(runtimeType string) bool { return runtimeType == "pi" }
-	command := modelInvokeCommand("invoke-pi", nil)
-	command.RuntimeType = "pi"
-	if err := d.handleModelInvoke(context.Background(), stream, command); err != nil {
-		t.Fatal(err)
-	}
-	if payload := waitForModelInvoked(t, stream, "invoke-pi"); payload["outcome"] != "runtime_unavailable" {
-		t.Fatalf("payload = %v", payload)
-	}
-	if invoker.calls() != 0 {
-		t.Fatalf("invoker calls = %d", invoker.calls())
-	}
-	// Another Runtime is unaffected.
-	if err := d.handleModelInvoke(context.Background(), stream, modelInvokeCommand("invoke-codex", nil)); err != nil {
-		t.Fatal(err)
-	}
-	<-invoker.started
-	close(invoker.release)
-	if payload := waitForModelInvoked(t, stream, "invoke-codex"); payload["outcome"] != "completed" {
-		t.Fatalf("payload = %v", payload)
-	}
-}
-
-// A Pi model call that names its model loads it on demand through the local
-// model library, matching a Pi Run, even when no model was loaded yet.
-func TestModelInvokeLoadsNamedPiLocalModelOnDemand(t *testing.T) {
-	invoker := newFakeModelInvoker()
-	d, stream := modelInvokeFixture(t, invoker)
-	library := &fakeLocalModels{}
-	d.localModels = library
-	d.modelInvokeUnready = func(runtimeType string) bool { return runtimeType == "pi" }
-
-	command := modelInvokeCommand("invoke-pi-named", map[string]any{"model": localRunModel})
-	command.RuntimeType = "pi"
-	if err := d.handleModelInvoke(context.Background(), stream, command); err != nil {
-		t.Fatal(err)
-	}
-	<-invoker.started
-	close(invoker.release)
-	if payload := waitForModelInvoked(t, stream, "invoke-pi-named"); payload["outcome"] != "completed" {
-		t.Fatalf("payload = %v", payload)
-	}
-	if len(library.ensured) != 1 || library.ensured[0] != localRunModel {
-		t.Fatalf("EnsureLoaded calls = %v", library.ensured)
-	}
-	if got := invoker.lastRequest().Model; got != localRunModel {
-		t.Fatalf("invoked model = %q, want %q", got, localRunModel)
-	}
-
-	// A load refusal surfaces as runtime_unavailable without starting Pi.
-	library.ensureErr = &localmodels.LocalModelLoadError{Code: "LOAD_NO_ROOM", ModelID: "qwen3-4b:Q4_K_M"}
-	failedCommand := modelInvokeCommand("invoke-pi-oom", map[string]any{"model": localRunModel})
-	failedCommand.RuntimeType = "pi"
-	if err := d.handleModelInvoke(context.Background(), stream, failedCommand); err != nil {
-		t.Fatal(err)
-	}
-	payload := waitForModelInvoked(t, stream, "invoke-pi-oom")
-	if payload["outcome"] != "runtime_unavailable" || !strings.Contains(payload["reason"].(string), "LOAD_NO_ROOM") {
-		t.Fatalf("load failure payload = %v", payload)
-	}
-	if invoker.calls() != 1 {
-		t.Fatalf("invoker calls = %d, want 1", invoker.calls())
-	}
-}
-
 // Effort normalization clamps against the requested model's advertised levels
 // rather than the Runtime's default model.
 func TestModelInvokeNormalizesEffortForRequestedModel(t *testing.T) {
@@ -845,76 +800,5 @@ func TestModelInvokeAntigravityEffortValidationAndClamping(t *testing.T) {
 	}
 	if payload := waitForModelInvoked(t, stream, "invoke-agy-bad-effort"); payload["outcome"] != "failed" {
 		t.Fatalf("invalid effort payload = %v, want failed", payload)
-	}
-}
-
-func TestModelInvokeWakeLocalModelFalseSkipsStandbyWithoutWaking(t *testing.T) {
-	invoker := newFakeModelInvoker()
-	d, stream := modelInvokeFixture(t, invoker)
-	library := &fakeLocalModels{
-		standby:       map[string]bool{localRunModel: true},
-		loadedHealthy: map[string]bool{localRunModel: false},
-	}
-	d.localModels = library
-
-	command := modelInvokeCommand("invoke-bg-standby", map[string]any{
-		"model":            localRunModel,
-		"wake_local_model": false,
-	})
-	command.RuntimeType = "pi"
-	if err := d.handleModelInvoke(context.Background(), stream, command); err != nil {
-		t.Fatal(err)
-	}
-	payload := waitForModelInvoked(t, stream, "invoke-bg-standby")
-	if payload["outcome"] != "unavailable" || payload["reason"] != "Local model is on standby" {
-		t.Fatalf("payload = %v, want unavailable standby", payload)
-	}
-	if len(library.ensured) != 0 {
-		t.Fatalf("wake_local_model=false called EnsureLoaded: %v", library.ensured)
-	}
-	if invoker.calls() != 0 {
-		t.Fatalf("invoker calls = %d, want 0", invoker.calls())
-	}
-	d.WaitForOperations()
-	library.mu.Lock()
-	standbyActive := library.activeLeases[localRunModel]
-	standbyReleases := library.leaseReleases
-	library.mu.Unlock()
-	if standbyActive != 0 || standbyReleases != 1 {
-		t.Fatalf("after standby refusal: active=%d releases=%d, want 0 and 1", standbyActive, standbyReleases)
-	}
-
-	// Once loaded and healthy, wake_local_model=false runs and holds a lease without calling EnsureLoaded.
-	library.standby[localRunModel] = false
-	library.loadedHealthy[localRunModel] = true
-	loadedCommand := modelInvokeCommand("invoke-bg-loaded", map[string]any{
-		"model":            localRunModel,
-		"wake_local_model": false,
-	})
-	loadedCommand.RuntimeType = "pi"
-	if err := d.handleModelInvoke(context.Background(), stream, loadedCommand); err != nil {
-		t.Fatal(err)
-	}
-	<-invoker.started
-	library.mu.Lock()
-	activeWhileRunning := library.activeLeases[localRunModel]
-	library.mu.Unlock()
-	if activeWhileRunning != 1 {
-		t.Fatalf("active lease count during invoke = %d, want 1", activeWhileRunning)
-	}
-	close(invoker.release)
-	if payload := waitForModelInvoked(t, stream, "invoke-bg-loaded"); payload["outcome"] != "completed" {
-		t.Fatalf("loaded bg payload = %v", payload)
-	}
-	d.WaitForOperations()
-	library.mu.Lock()
-	activeAfter := library.activeLeases[localRunModel]
-	releases := library.leaseReleases
-	library.mu.Unlock()
-	if activeAfter != 0 || releases != standbyReleases+1 {
-		t.Fatalf("after invoke: active=%d releases=%d, want 0 and %d", activeAfter, releases, standbyReleases+1)
-	}
-	if len(library.ensured) != 0 {
-		t.Fatalf("wake_local_model=false called EnsureLoaded: %v", library.ensured)
 	}
 }

@@ -26,14 +26,10 @@ import {
   MINIMUM_CURRENT_COMPUTER_VERSION,
   FIRST_MODEL_INVOKE_CANCEL_COMPUTER_VERSION,
   FIRST_MODEL_INVOKE_MODEL_COMPUTER_VERSION,
-  FIRST_MODEL_INVOKE_WAKE_LOCAL_MODEL_COMPUTER_VERSION,
   FIRST_PI_MODEL_INVOKE_COMPUTER_VERSION,
   FIRST_ANTIGRAVITY_MODEL_INVOKE_COMPUTER_VERSION,
   FIRST_BYOK_ENDPOINT_COMPUTER_VERSION,
-  FIRST_LOCAL_MODELS_DIAGNOSTICS_COMPUTER_VERSION,
   FIRST_MODEL_INVOKE_OUTCOMES_COMPUTER_VERSION,
-  FIRST_LOCAL_MODELS_ENGINE_COMPUTER_VERSION,
-  FIRST_LOCAL_MODELS_CONCURRENCY_PROBE_COMPUTER_VERSION,
   FIRST_PI_SESSION_COMPACTION_COMPUTER_VERSION,
   FIRST_ANTIGRAVITY_SESSION_COMPACTION_COMPUTER_VERSION,
   FIRST_SERVICE_FEATURES_COMPUTER_VERSION,
@@ -59,7 +55,6 @@ import {
   type RunnerGatewayPrincipal,
 } from "./runner-gateway-principal.js";
 import { isLocalSkillOutcome } from "./runner-local-capabilities.js";
-import { isLocalModelsOutcome } from "./runner-local-models.js";
 import {
   RunnerGatewayError,
   RunnerGatewayProtocolError,
@@ -98,7 +93,6 @@ export class RunnerConnections {
       | "lifecycle"
       | "modelInvocation"
       | "computerTools"
-      | "localModels"
       | "operations"
       | "preparation"
       | "queue"
@@ -301,19 +295,6 @@ export class RunnerConnections {
         : {}),
     });
     const placements = connectResult?.placements ?? [];
-    if (
-      connectResult?.connectedApps !== undefined ||
-      connectResult?.permissionReview !== undefined
-    ) {
-      this.context.deploymentFeatures = {
-        connectedApps:
-          connectResult.connectedApps ??
-          this.context.deploymentFeatures.connectedApps,
-        permissionReview:
-          connectResult.permissionReview ??
-          this.context.deploymentFeatures.permissionReview,
-      };
-    }
     const pending = this.owners
       .operations()
       .retainedOperations(hello.runner_id);
@@ -435,12 +416,10 @@ export class RunnerConnections {
       phase: "reconciling",
       operationReconciled: false,
       runtimeDiagnosticsRevision: 0,
-      localModelsRevision: 0,
     };
     this.#connections.set(hello.runner_id, connection);
     if (previous?.connected) {
       this.owners.capabilities().rejectConnectionWaiters(previous);
-      this.owners.localModels().disconnected(previous);
       this.#clearHeartbeat(previous);
       previous.connected = false;
       previous.peer.close(1012, "Runner connection replaced");
@@ -482,7 +461,6 @@ export class RunnerConnections {
       )
         ? {
             service_features: [
-              "local_models",
               ...(isComputerVersionAtLeast(
                 connection.hello.daemon_version,
                 FIRST_BYOK_ENDPOINT_COMPUTER_VERSION,
@@ -491,41 +469,18 @@ export class RunnerConnections {
                 : []),
               ...(isComputerVersionAtLeast(
                 connection.hello.daemon_version,
-                FIRST_LOCAL_MODELS_DIAGNOSTICS_COMPUTER_VERSION,
-              )
-                ? (["local_models_diagnostics"] as const)
-                : []),
-              ...(isComputerVersionAtLeast(
-                connection.hello.daemon_version,
                 FIRST_MODEL_INVOKE_OUTCOMES_COMPUTER_VERSION,
               )
                 ? (["model_invoke_outcomes"] as const)
                 : []),
-              ...(isComputerVersionAtLeast(
-                connection.hello.daemon_version,
-                FIRST_LOCAL_MODELS_ENGINE_COMPUTER_VERSION,
-              )
-                ? (["local_models_engine"] as const)
-                : []),
-              ...(isComputerVersionAtLeast(
-                connection.hello.daemon_version,
-                FIRST_LOCAL_MODELS_CONCURRENCY_PROBE_COMPUTER_VERSION,
-              )
-                ? (["local_models_concurrency_probe"] as const)
-                : []),
               // A Computer ignores a feature it does not know, so these
               // need no release gate.
-              "local_model_unavailable",
               "model_gateway_unavailable",
-              "local_models_external_holders",
-              "local_models_storage",
               "runtime_failure_detail",
               "operation_background_wait",
               "dynamic_reasoning_efforts",
               "antigravity_history",
               "antigravity_usage_provider",
-              "local_models_admission_v2",
-              "local_model_loading_status",
             ],
           }
         : {}),
@@ -797,14 +752,6 @@ export class RunnerConnections {
       this.owners.capabilities().receiveLocalSkillOutcome(envelope);
       return;
     }
-    if (envelope.type === "runner.local_models") {
-      this.owners.localModels().receiveSnapshot(connection, envelope);
-      return;
-    }
-    if (isLocalModelsOutcome(envelope)) {
-      this.owners.localModels().receiveOutcome(connection, envelope);
-      return;
-    }
     if (envelope.type === "prepared" && envelope.target === "provider") {
       // Advisory: a prepare outcome carries no Operation identity or state.
       logAgentEvent("info", "runner.provider.prepared", {
@@ -948,22 +895,6 @@ export class RunnerConnections {
     );
   }
 
-  /** Whether the Computer on this connection decodes `wake_local_model` on model_invoke. */
-  supportsModelInvokeWakeLocalModel(
-    runnerId: string,
-    connectionEpoch: number,
-  ): boolean {
-    const connection = this.#connections.get(runnerId);
-    return (
-      isServingConnection(connection) &&
-      connection.connectionEpoch === connectionEpoch &&
-      isComputerVersionAtLeast(
-        connection.hello.daemon_version,
-        FIRST_MODEL_INVOKE_WAKE_LOCAL_MODEL_COMPUTER_VERSION,
-      )
-    );
-  }
-
   /** Whether the Computer can run a model invocation on this Runtime now. */
   supportsModelInvoke(
     runnerId: string,
@@ -984,18 +915,6 @@ export class RunnerConnections {
         )) &&
       connection.hello.runtime_diagnostics.some(
         ({ type, status }) => type === runtimeType && status === "ready",
-      )
-    );
-  }
-
-  /** Whether the Computer negotiates post-load local-model concurrency probing. */
-  supportsLocalModelsConcurrencyProbe(runnerId: string): boolean {
-    const connection = this.#connections.get(runnerId);
-    return (
-      connection?.connected === true &&
-      isComputerVersionAtLeast(
-        connection.hello.daemon_version,
-        FIRST_LOCAL_MODELS_CONCURRENCY_PROBE_COMPUTER_VERSION,
       )
     );
   }
@@ -1115,7 +1034,6 @@ export class RunnerConnections {
 
   disconnect(connection: ConnectedRunner): void {
     this.owners.capabilities().rejectConnectionWaiters(connection);
-    this.owners.localModels().disconnected(connection);
     this.#clearHeartbeat(connection);
     connection.connected = false;
     this.owners.operations().wakeCapacityWaiters();

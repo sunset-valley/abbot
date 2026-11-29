@@ -1148,13 +1148,11 @@ describe("RunnerGateway", () => {
     connection.disconnect();
   });
 
-  // The Daemon lists a downloaded local model that is not loaded in its Pi
-  // diagnostic, shaped as a model without reasoning effort, so a Run on it
-  // reaches the Computer, which loads it first.
-  it("places a Pi Agent on a downloaded local model the Computer lists", async () => {
+  // A Pi diagnostic may list a model without reasoning effort; a Run on it
+  // still reaches the Computer.
+  it("places a Pi Agent on a model listed without reasoning effort", async () => {
     const gateway = createTestRunnerGateway({ heartbeatIntervalMs: 1_000 });
-    const piModel =
-      "localmodels-library/localmodels-lib-qwen3-4b-q4-k-m/Qwen3-4B-Q4_K_M";
+    const piModel = "provider/model-without-effort";
     const diagnostics = runtimeDiagnostics({ ready: ["codex", "pi"] }).map(
       (diagnostic) =>
         diagnostic.type === "pi"

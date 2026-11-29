@@ -1976,768 +1976,30 @@ func (e LocalComputerWorkspaceGrantMode) Valid() bool {
 	}
 }
 
-// Defines values for LocalModelActionAcceptedAction.
-const (
-	LocalModelActionAcceptedCancel   LocalModelActionAcceptedAction = "cancel"
-	LocalModelActionAcceptedDownload LocalModelActionAcceptedAction = "download"
-	LocalModelActionAcceptedLoad     LocalModelActionAcceptedAction = "load"
-	LocalModelActionAcceptedRemove   LocalModelActionAcceptedAction = "remove"
-	LocalModelActionAcceptedUnload   LocalModelActionAcceptedAction = "unload"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelActionAcceptedAction enum.
-func (e LocalModelActionAcceptedAction) Valid() bool {
-	switch e {
-	case LocalModelActionAcceptedCancel:
-		return true
-	case LocalModelActionAcceptedDownload:
-		return true
-	case LocalModelActionAcceptedLoad:
-		return true
-	case LocalModelActionAcceptedRemove:
-		return true
-	case LocalModelActionAcceptedUnload:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelActionRequestAction.
-const (
-	LocalModelActionRequestCancel   LocalModelActionRequestAction = "cancel"
-	LocalModelActionRequestDownload LocalModelActionRequestAction = "download"
-	LocalModelActionRequestLoad     LocalModelActionRequestAction = "load"
-	LocalModelActionRequestRemove   LocalModelActionRequestAction = "remove"
-	LocalModelActionRequestUnload   LocalModelActionRequestAction = "unload"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelActionRequestAction enum.
-func (e LocalModelActionRequestAction) Valid() bool {
-	switch e {
-	case LocalModelActionRequestCancel:
-		return true
-	case LocalModelActionRequestDownload:
-		return true
-	case LocalModelActionRequestLoad:
-		return true
-	case LocalModelActionRequestRemove:
-		return true
-	case LocalModelActionRequestUnload:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelArchitecture.
-const (
-	LocalModelArchitectureDense LocalModelArchitecture = "dense"
-	LocalModelArchitectureMoe   LocalModelArchitecture = "moe"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelArchitecture enum.
-func (e LocalModelArchitecture) Valid() bool {
-	switch e {
-	case LocalModelArchitectureDense:
-		return true
-	case LocalModelArchitectureMoe:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelAvailabilityReasonCode.
-const (
-	LocalModelAvailabilityDiskInsufficient         LocalModelAvailabilityReasonCode = "DISK_INSUFFICIENT"
-	LocalModelAvailabilityDriverUpdateRequired     LocalModelAvailabilityReasonCode = "DRIVER_UPDATE_REQUIRED"
-	LocalModelAvailabilityGpuUnsupported           LocalModelAvailabilityReasonCode = "GPU_UNSUPPORTED"
-	LocalModelAvailabilityMemoryInsufficient       LocalModelAvailabilityReasonCode = "MEMORY_INSUFFICIENT"
-	LocalModelAvailabilityPlatformUnsupported      LocalModelAvailabilityReasonCode = "PLATFORM_UNSUPPORTED"
-	LocalModelAvailabilityRuntimeDependencyMissing LocalModelAvailabilityReasonCode = "RUNTIME_DEPENDENCY_MISSING"
-	LocalModelAvailabilityUnavailable              LocalModelAvailabilityReasonCode = "UNAVAILABLE"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelAvailabilityReasonCode enum.
-func (e LocalModelAvailabilityReasonCode) Valid() bool {
-	switch e {
-	case LocalModelAvailabilityDiskInsufficient:
-		return true
-	case LocalModelAvailabilityDriverUpdateRequired:
-		return true
-	case LocalModelAvailabilityGpuUnsupported:
-		return true
-	case LocalModelAvailabilityMemoryInsufficient:
-		return true
-	case LocalModelAvailabilityPlatformUnsupported:
-		return true
-	case LocalModelAvailabilityRuntimeDependencyMissing:
-		return true
-	case LocalModelAvailabilityUnavailable:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelAvailabilityReasonGpuVendor.
-const (
-	LocalModelGpuVendorAmd     LocalModelAvailabilityReasonGpuVendor = "amd"
-	LocalModelGpuVendorIntel   LocalModelAvailabilityReasonGpuVendor = "intel"
-	LocalModelGpuVendorNone    LocalModelAvailabilityReasonGpuVendor = "none"
-	LocalModelGpuVendorUnknown LocalModelAvailabilityReasonGpuVendor = "unknown"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelAvailabilityReasonGpuVendor enum.
-func (e LocalModelAvailabilityReasonGpuVendor) Valid() bool {
-	switch e {
-	case LocalModelGpuVendorAmd:
-		return true
-	case LocalModelGpuVendorIntel:
-		return true
-	case LocalModelGpuVendorNone:
-		return true
-	case LocalModelGpuVendorUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelAvailabilityReasonMemoryKind.
-const (
-	LocalModelMemoryKindRam     LocalModelAvailabilityReasonMemoryKind = "ram"
-	LocalModelMemoryKindUnified LocalModelAvailabilityReasonMemoryKind = "unified"
-	LocalModelMemoryKindVram    LocalModelAvailabilityReasonMemoryKind = "vram"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelAvailabilityReasonMemoryKind enum.
-func (e LocalModelAvailabilityReasonMemoryKind) Valid() bool {
-	switch e {
-	case LocalModelMemoryKindRam:
-		return true
-	case LocalModelMemoryKindUnified:
-		return true
-	case LocalModelMemoryKindVram:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelCapability.
-const (
-	LocalModelCapabilityCoding       LocalModelCapability = "coding"
-	LocalModelCapabilityMultilingual LocalModelCapability = "multilingual"
-	LocalModelCapabilityReasoning    LocalModelCapability = "reasoning"
-	LocalModelCapabilityToolUse      LocalModelCapability = "tool_use"
-	LocalModelCapabilityVision       LocalModelCapability = "vision"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelCapability enum.
-func (e LocalModelCapability) Valid() bool {
-	switch e {
-	case LocalModelCapabilityCoding:
-		return true
-	case LocalModelCapabilityMultilingual:
-		return true
-	case LocalModelCapabilityReasoning:
-		return true
-	case LocalModelCapabilityToolUse:
-		return true
-	case LocalModelCapabilityVision:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelDegradationReason.
-const (
-	LocalModelDegradationReasonAboveSoftBudget  LocalModelDegradationReason = "above_soft_budget"
-	LocalModelDegradationReasonForcedOvercommit LocalModelDegradationReason = "forced_overcommit"
-	LocalModelDegradationReasonOomRetry         LocalModelDegradationReason = "oom_retry"
-	LocalModelDegradationReasonReducedContext   LocalModelDegradationReason = "reduced_context"
-	LocalModelDegradationReasonReducedSlots     LocalModelDegradationReason = "reduced_slots"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelDegradationReason enum.
-func (e LocalModelDegradationReason) Valid() bool {
-	switch e {
-	case LocalModelDegradationReasonAboveSoftBudget:
-		return true
-	case LocalModelDegradationReasonForcedOvercommit:
-		return true
-	case LocalModelDegradationReasonOomRetry:
-		return true
-	case LocalModelDegradationReasonReducedContext:
-		return true
-	case LocalModelDegradationReasonReducedSlots:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelDownloadProgressStep.
-const (
-	LocalModelDownloadStepDownload LocalModelDownloadProgressStep = "download"
-	LocalModelDownloadStepVerify   LocalModelDownloadProgressStep = "verify"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelDownloadProgressStep enum.
-func (e LocalModelDownloadProgressStep) Valid() bool {
-	switch e {
-	case LocalModelDownloadStepDownload:
-		return true
-	case LocalModelDownloadStepVerify:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelEngine.
-const (
-	LocalModelEngineLlamaCpp   LocalModelEngine = "llama.cpp"
-	LocalModelEnginePolystrata LocalModelEngine = "polystrata"
-	LocalModelEngineStrata     LocalModelEngine = "strata"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelEngine enum.
-func (e LocalModelEngine) Valid() bool {
-	switch e {
-	case LocalModelEngineLlamaCpp:
-		return true
-	case LocalModelEnginePolystrata:
-		return true
-	case LocalModelEngineStrata:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelErrorCause.
-const (
-	LocalModelErrorCauseGatewayHomeNotPrivate LocalModelErrorCause = "GATEWAY_HOME_NOT_PRIVATE"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelErrorCause enum.
-func (e LocalModelErrorCause) Valid() bool {
-	switch e {
-	case LocalModelErrorCauseGatewayHomeNotPrivate:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelErrorCode.
-const (
-	CANCELLED                 LocalModelErrorCode = "CANCELLED"
-	CHECKSUMMISMATCH          LocalModelErrorCode = "CHECKSUM_MISMATCH"
-	DISKINSUFFICIENT          LocalModelErrorCode = "DISK_INSUFFICIENT"
-	DOWNLOADFAILED            LocalModelErrorCode = "DOWNLOAD_FAILED"
-	DRIVERUPDATEREQUIRED      LocalModelErrorCode = "DRIVER_UPDATE_REQUIRED"
-	ENGINESTARTFAILED         LocalModelErrorCode = "ENGINE_START_FAILED"
-	GATEWAYREGISTRATIONFAILED LocalModelErrorCode = "GATEWAY_REGISTRATION_FAILED"
-	GPUUNSUPPORTED            LocalModelErrorCode = "GPU_UNSUPPORTED"
-	HEALTHCHECKFAILED         LocalModelErrorCode = "HEALTH_CHECK_FAILED"
-	INVALIDSTATE              LocalModelErrorCode = "INVALID_STATE"
-	JOBRUNNING                LocalModelErrorCode = "JOB_RUNNING"
-	LOADNOROOM                LocalModelErrorCode = "LOAD_NO_ROOM"
-	MEMORYINSUFFICIENT        LocalModelErrorCode = "MEMORY_INSUFFICIENT"
-	MODELFILESMISSING         LocalModelErrorCode = "MODEL_FILES_MISSING"
-	MODELUNKNOWN              LocalModelErrorCode = "MODEL_UNKNOWN"
-	NETWORKUNAVAILABLE        LocalModelErrorCode = "NETWORK_UNAVAILABLE"
-	OUTOFMEMORY               LocalModelErrorCode = "OUT_OF_MEMORY"
-	PLATFORMUNSUPPORTED       LocalModelErrorCode = "PLATFORM_UNSUPPORTED"
-	RUNTIMEDEPENDENCYMISSING  LocalModelErrorCode = "RUNTIME_DEPENDENCY_MISSING"
-	UNKNOWNERROR              LocalModelErrorCode = "UNKNOWN_ERROR"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelErrorCode enum.
-func (e LocalModelErrorCode) Valid() bool {
-	switch e {
-	case CANCELLED:
-		return true
-	case CHECKSUMMISMATCH:
-		return true
-	case DISKINSUFFICIENT:
-		return true
-	case DOWNLOADFAILED:
-		return true
-	case DRIVERUPDATEREQUIRED:
-		return true
-	case ENGINESTARTFAILED:
-		return true
-	case GATEWAYREGISTRATIONFAILED:
-		return true
-	case GPUUNSUPPORTED:
-		return true
-	case HEALTHCHECKFAILED:
-		return true
-	case INVALIDSTATE:
-		return true
-	case JOBRUNNING:
-		return true
-	case LOADNOROOM:
-		return true
-	case MEMORYINSUFFICIENT:
-		return true
-	case MODELFILESMISSING:
-		return true
-	case MODELUNKNOWN:
-		return true
-	case NETWORKUNAVAILABLE:
-		return true
-	case OUTOFMEMORY:
-		return true
-	case PLATFORMUNSUPPORTED:
-		return true
-	case RUNTIMEDEPENDENCYMISSING:
-		return true
-	case UNKNOWNERROR:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelFamily.
-const (
-	LocalModelFamilyClaude   LocalModelFamily = "claude"
-	LocalModelFamilyDeepseek LocalModelFamily = "deepseek"
-	LocalModelFamilyGemma    LocalModelFamily = "gemma"
-	LocalModelFamilyGlm      LocalModelFamily = "glm"
-	LocalModelFamilyGrok     LocalModelFamily = "grok"
-	LocalModelFamilyKimi     LocalModelFamily = "kimi"
-	LocalModelFamilyLlama    LocalModelFamily = "llama"
-	LocalModelFamilyMistral  LocalModelFamily = "mistral"
-	LocalModelFamilyOpenai   LocalModelFamily = "openai"
-	LocalModelFamilyOther    LocalModelFamily = "other"
-	LocalModelFamilyPhi      LocalModelFamily = "phi"
-	LocalModelFamilyQwen     LocalModelFamily = "qwen"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelFamily enum.
-func (e LocalModelFamily) Valid() bool {
-	switch e {
-	case LocalModelFamilyClaude:
-		return true
-	case LocalModelFamilyDeepseek:
-		return true
-	case LocalModelFamilyGemma:
-		return true
-	case LocalModelFamilyGlm:
-		return true
-	case LocalModelFamilyGrok:
-		return true
-	case LocalModelFamilyKimi:
-		return true
-	case LocalModelFamilyLlama:
-		return true
-	case LocalModelFamilyMistral:
-		return true
-	case LocalModelFamilyOpenai:
-		return true
-	case LocalModelFamilyOther:
-		return true
-	case LocalModelFamilyPhi:
-		return true
-	case LocalModelFamilyQwen:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelFit.
-const (
-	LocalModelFitGpu     LocalModelFit = "gpu"
-	LocalModelFitNone    LocalModelFit = "none"
-	LocalModelFitSystem  LocalModelFit = "system"
-	LocalModelFitUnified LocalModelFit = "unified"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelFit enum.
-func (e LocalModelFit) Valid() bool {
-	switch e {
-	case LocalModelFitGpu:
-		return true
-	case LocalModelFitNone:
-		return true
-	case LocalModelFitSystem:
-		return true
-	case LocalModelFitUnified:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelHostArch.
-const (
-	LocalModelHostArchArm64 LocalModelHostArch = "arm64"
-	LocalModelHostArchX8664 LocalModelHostArch = "x86_64"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelHostArch enum.
-func (e LocalModelHostArch) Valid() bool {
-	switch e {
-	case LocalModelHostArchArm64:
-		return true
-	case LocalModelHostArchX8664:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelHostPlatform.
-const (
-	LocalModelHostPlatformDarwin  LocalModelHostPlatform = "darwin"
-	LocalModelHostPlatformLinux   LocalModelHostPlatform = "linux"
-	LocalModelHostPlatformWindows LocalModelHostPlatform = "windows"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelHostPlatform enum.
-func (e LocalModelHostPlatform) Valid() bool {
-	switch e {
-	case LocalModelHostPlatformDarwin:
-		return true
-	case LocalModelHostPlatformLinux:
-		return true
-	case LocalModelHostPlatformWindows:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelKvQuant.
-const (
-	LocalModelKvQuantF16 LocalModelKvQuant = "f16"
-	LocalModelKvQuantQ40 LocalModelKvQuant = "q4_0"
-	LocalModelKvQuantQ80 LocalModelKvQuant = "q8_0"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelKvQuant enum.
-func (e LocalModelKvQuant) Valid() bool {
-	switch e {
-	case LocalModelKvQuantF16:
-		return true
-	case LocalModelKvQuantQ40:
-		return true
-	case LocalModelKvQuantQ80:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelNoteCode.
-const (
-	LocalModelNoteNoRoomToLoad LocalModelNoteCode = "NO_ROOM_TO_LOAD"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelNoteCode enum.
-func (e LocalModelNoteCode) Valid() bool {
-	switch e {
-	case LocalModelNoteNoRoomToLoad:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelPoolKind.
-const (
-	LocalModelPoolKindGpu     LocalModelPoolKind = "gpu"
-	LocalModelPoolKindSystem  LocalModelPoolKind = "system"
-	LocalModelPoolKindUnified LocalModelPoolKind = "unified"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelPoolKind enum.
-func (e LocalModelPoolKind) Valid() bool {
-	switch e {
-	case LocalModelPoolKindGpu:
-		return true
-	case LocalModelPoolKindSystem:
-		return true
-	case LocalModelPoolKindUnified:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelPoolHolderKind.
-const (
-	LocalModelPoolHolderKindComponent LocalModelPoolHolderKind = "component"
-	LocalModelPoolHolderKindModel     LocalModelPoolHolderKind = "model"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelPoolHolderKind enum.
-func (e LocalModelPoolHolderKind) Valid() bool {
-	switch e {
-	case LocalModelPoolHolderKindComponent:
-		return true
-	case LocalModelPoolHolderKindModel:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelPressureWarningLevel.
-const (
-	LocalModelPressureWarningLevelHigh LocalModelPressureWarningLevel = "high"
-	LocalModelPressureWarningLevelSoft LocalModelPressureWarningLevel = "soft"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelPressureWarningLevel enum.
-func (e LocalModelPressureWarningLevel) Valid() bool {
-	switch e {
-	case LocalModelPressureWarningLevelHigh:
-		return true
-	case LocalModelPressureWarningLevelSoft:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelState.
-const (
-	LocalModelStateAbsent      LocalModelState = "absent"
-	LocalModelStateDownloading LocalModelState = "downloading"
-	LocalModelStateFailed      LocalModelState = "failed"
-	LocalModelStateIdle        LocalModelState = "idle"
-	LocalModelStateLoaded      LocalModelState = "loaded"
-	LocalModelStateLoading     LocalModelState = "loading"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelState enum.
-func (e LocalModelState) Valid() bool {
-	switch e {
-	case LocalModelStateAbsent:
-		return true
-	case LocalModelStateDownloading:
-		return true
-	case LocalModelStateFailed:
-		return true
-	case LocalModelStateIdle:
-		return true
-	case LocalModelStateLoaded:
-		return true
-	case LocalModelStateLoading:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelStorageFileRole.
-const (
-	LocalModelStorageFileRoleMmproj  LocalModelStorageFileRole = "mmproj"
-	LocalModelStorageFileRoleOther   LocalModelStorageFileRole = "other"
-	LocalModelStorageFileRoleWeights LocalModelStorageFileRole = "weights"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelStorageFileRole enum.
-func (e LocalModelStorageFileRole) Valid() bool {
-	switch e {
-	case LocalModelStorageFileRoleMmproj:
-		return true
-	case LocalModelStorageFileRoleOther:
-		return true
-	case LocalModelStorageFileRoleWeights:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelsComputerStatus.
-const (
-	LocalModelsComputerOffline LocalModelsComputerStatus = "offline"
-	LocalModelsComputerOnline  LocalModelsComputerStatus = "online"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelsComputerStatus enum.
-func (e LocalModelsComputerStatus) Valid() bool {
-	switch e {
-	case LocalModelsComputerOffline:
-		return true
-	case LocalModelsComputerOnline:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelsDebugInfoMode.
-const (
-	LocalModelsDebugModeSimulate LocalModelsDebugInfoMode = "simulate"
-	LocalModelsDebugModeTiny     LocalModelsDebugInfoMode = "tiny"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelsDebugInfoMode enum.
-func (e LocalModelsDebugInfoMode) Valid() bool {
-	switch e {
-	case LocalModelsDebugModeSimulate:
-		return true
-	case LocalModelsDebugModeTiny:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelsDebugInfoSource.
-const (
-	LocalModelsDebugSourceEnv         LocalModelsDebugInfoSource = "env"
-	LocalModelsDebugSourceStateConfig LocalModelsDebugInfoSource = "state_config"
-	LocalModelsDebugSourceUserConfig  LocalModelsDebugInfoSource = "user_config"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelsDebugInfoSource enum.
-func (e LocalModelsDebugInfoSource) Valid() bool {
-	switch e {
-	case LocalModelsDebugSourceEnv:
-		return true
-	case LocalModelsDebugSourceStateConfig:
-		return true
-	case LocalModelsDebugSourceUserConfig:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelsErrorCode.
-const (
-	LocalModelsErrorCodeLOCALCOMPUTEROFFLINE               LocalModelsErrorCode = "LOCAL_COMPUTER_OFFLINE"
-	LocalModelsErrorCodeLOCALMODELACTIONFAILED             LocalModelsErrorCode = "LOCAL_MODEL_ACTION_FAILED"
-	LocalModelsErrorCodeLOCALMODELACTIONFORBIDDEN          LocalModelsErrorCode = "LOCAL_MODEL_ACTION_FORBIDDEN"
-	LocalModelsErrorCodeLOCALMODELACTIONUNCONFIRMED        LocalModelsErrorCode = "LOCAL_MODEL_ACTION_UNCONFIRMED"
-	LocalModelsErrorCodeLOCALMODELDISKINSUFFICIENT         LocalModelsErrorCode = "LOCAL_MODEL_DISK_INSUFFICIENT"
-	LocalModelsErrorCodeLOCALMODELDRIVERUPDATEREQUIRED     LocalModelsErrorCode = "LOCAL_MODEL_DRIVER_UPDATE_REQUIRED"
-	LocalModelsErrorCodeLOCALMODELGPUUNSUPPORTED           LocalModelsErrorCode = "LOCAL_MODEL_GPU_UNSUPPORTED"
-	LocalModelsErrorCodeLOCALMODELINVALIDSTATE             LocalModelsErrorCode = "LOCAL_MODEL_INVALID_STATE"
-	LocalModelsErrorCodeLOCALMODELJOBRUNNING               LocalModelsErrorCode = "LOCAL_MODEL_JOB_RUNNING"
-	LocalModelsErrorCodeLOCALMODELMEMORYINSUFFICIENT       LocalModelsErrorCode = "LOCAL_MODEL_MEMORY_INSUFFICIENT"
-	LocalModelsErrorCodeLOCALMODELNOROOM                   LocalModelsErrorCode = "LOCAL_MODEL_NO_ROOM"
-	LocalModelsErrorCodeLOCALMODELPLATFORMUNSUPPORTED      LocalModelsErrorCode = "LOCAL_MODEL_PLATFORM_UNSUPPORTED"
-	LocalModelsErrorCodeLOCALMODELRUNTIMEDEPENDENCYMISSING LocalModelsErrorCode = "LOCAL_MODEL_RUNTIME_DEPENDENCY_MISSING"
-	LocalModelsErrorCodeLOCALMODELSSERVICEUNAVAILABLE      LocalModelsErrorCode = "LOCAL_MODELS_SERVICE_UNAVAILABLE"
-	LocalModelsErrorCodeLOCALMODELSUNAVAILABLE             LocalModelsErrorCode = "LOCAL_MODELS_UNAVAILABLE"
-	LocalModelsErrorCodeLOCALMODELUNKNOWN                  LocalModelsErrorCode = "LOCAL_MODEL_UNKNOWN"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelsErrorCode enum.
-func (e LocalModelsErrorCode) Valid() bool {
-	switch e {
-	case LocalModelsErrorCodeLOCALCOMPUTEROFFLINE:
-		return true
-	case LocalModelsErrorCodeLOCALMODELACTIONFAILED:
-		return true
-	case LocalModelsErrorCodeLOCALMODELACTIONFORBIDDEN:
-		return true
-	case LocalModelsErrorCodeLOCALMODELACTIONUNCONFIRMED:
-		return true
-	case LocalModelsErrorCodeLOCALMODELDISKINSUFFICIENT:
-		return true
-	case LocalModelsErrorCodeLOCALMODELDRIVERUPDATEREQUIRED:
-		return true
-	case LocalModelsErrorCodeLOCALMODELGPUUNSUPPORTED:
-		return true
-	case LocalModelsErrorCodeLOCALMODELINVALIDSTATE:
-		return true
-	case LocalModelsErrorCodeLOCALMODELJOBRUNNING:
-		return true
-	case LocalModelsErrorCodeLOCALMODELMEMORYINSUFFICIENT:
-		return true
-	case LocalModelsErrorCodeLOCALMODELNOROOM:
-		return true
-	case LocalModelsErrorCodeLOCALMODELPLATFORMUNSUPPORTED:
-		return true
-	case LocalModelsErrorCodeLOCALMODELRUNTIMEDEPENDENCYMISSING:
-		return true
-	case LocalModelsErrorCodeLOCALMODELSSERVICEUNAVAILABLE:
-		return true
-	case LocalModelsErrorCodeLOCALMODELSUNAVAILABLE:
-		return true
-	case LocalModelsErrorCodeLOCALMODELUNKNOWN:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelsRefreshAcceptedAction.
-const (
-	LocalModelsRefreshAcceptedRefresh LocalModelsRefreshAcceptedAction = "refresh"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelsRefreshAcceptedAction enum.
-func (e LocalModelsRefreshAcceptedAction) Valid() bool {
-	switch e {
-	case LocalModelsRefreshAcceptedRefresh:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for LocalModelsViewUnavailableReasonCode.
-const (
-	LocalModelsViewNotReported      LocalModelsViewUnavailableReasonCode = "NOT_REPORTED"
-	LocalModelsViewToolFailed       LocalModelsViewUnavailableReasonCode = "TOOL_FAILED"
-	LocalModelsViewToolNotInstalled LocalModelsViewUnavailableReasonCode = "TOOL_NOT_INSTALLED"
-)
-
-// Valid indicates whether the value is a known member of the LocalModelsViewUnavailableReasonCode enum.
-func (e LocalModelsViewUnavailableReasonCode) Valid() bool {
-	switch e {
-	case LocalModelsViewNotReported:
-		return true
-	case LocalModelsViewToolFailed:
-		return true
-	case LocalModelsViewToolNotInstalled:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for LocalRuntimeDiagnosticErrorCode.
 const (
-	LocalRuntimeDiagnosticErrorCodeLOCALCOMPUTEROFFLINE          LocalRuntimeDiagnosticErrorCode = "LOCAL_COMPUTER_OFFLINE"
-	LocalRuntimeDiagnosticErrorCodeLOCALCOMPUTERUPGRADEREQUIRED  LocalRuntimeDiagnosticErrorCode = "LOCAL_COMPUTER_UPGRADE_REQUIRED"
-	LocalRuntimeDiagnosticErrorCodeRUNTIMEAUTHENTICATIONREQUIRED LocalRuntimeDiagnosticErrorCode = "RUNTIME_AUTHENTICATION_REQUIRED"
-	LocalRuntimeDiagnosticErrorCodeRUNTIMEDIAGNOSTICFAILED       LocalRuntimeDiagnosticErrorCode = "RUNTIME_DIAGNOSTIC_FAILED"
-	LocalRuntimeDiagnosticErrorCodeRUNTIMEINCOMPATIBLE           LocalRuntimeDiagnosticErrorCode = "RUNTIME_INCOMPATIBLE"
-	LocalRuntimeDiagnosticErrorCodeRUNTIMENOTINSTALLED           LocalRuntimeDiagnosticErrorCode = "RUNTIME_NOT_INSTALLED"
+	LOCALCOMPUTEROFFLINE          LocalRuntimeDiagnosticErrorCode = "LOCAL_COMPUTER_OFFLINE"
+	LOCALCOMPUTERUPGRADEREQUIRED  LocalRuntimeDiagnosticErrorCode = "LOCAL_COMPUTER_UPGRADE_REQUIRED"
+	RUNTIMEAUTHENTICATIONREQUIRED LocalRuntimeDiagnosticErrorCode = "RUNTIME_AUTHENTICATION_REQUIRED"
+	RUNTIMEDIAGNOSTICFAILED       LocalRuntimeDiagnosticErrorCode = "RUNTIME_DIAGNOSTIC_FAILED"
+	RUNTIMEINCOMPATIBLE           LocalRuntimeDiagnosticErrorCode = "RUNTIME_INCOMPATIBLE"
+	RUNTIMENOTINSTALLED           LocalRuntimeDiagnosticErrorCode = "RUNTIME_NOT_INSTALLED"
 )
 
 // Valid indicates whether the value is a known member of the LocalRuntimeDiagnosticErrorCode enum.
 func (e LocalRuntimeDiagnosticErrorCode) Valid() bool {
 	switch e {
-	case LocalRuntimeDiagnosticErrorCodeLOCALCOMPUTEROFFLINE:
+	case LOCALCOMPUTEROFFLINE:
 		return true
-	case LocalRuntimeDiagnosticErrorCodeLOCALCOMPUTERUPGRADEREQUIRED:
+	case LOCALCOMPUTERUPGRADEREQUIRED:
 		return true
-	case LocalRuntimeDiagnosticErrorCodeRUNTIMEAUTHENTICATIONREQUIRED:
+	case RUNTIMEAUTHENTICATIONREQUIRED:
 		return true
-	case LocalRuntimeDiagnosticErrorCodeRUNTIMEDIAGNOSTICFAILED:
+	case RUNTIMEDIAGNOSTICFAILED:
 		return true
-	case LocalRuntimeDiagnosticErrorCodeRUNTIMEINCOMPATIBLE:
+	case RUNTIMEINCOMPATIBLE:
 		return true
-	case LocalRuntimeDiagnosticErrorCodeRUNTIMENOTINSTALLED:
+	case RUNTIMENOTINSTALLED:
 		return true
 	default:
 		return false
@@ -3057,8 +2319,6 @@ const (
 	ModelSourceErrorCodeByokUnreachable               ModelSourceErrorCode = "BYOK_UNREACHABLE"
 	ModelSourceErrorCodeByokUpstreamRejected          ModelSourceErrorCode = "BYOK_UPSTREAM_REJECTED"
 	ModelSourceErrorCodeLocalComputerOffline          ModelSourceErrorCode = "LOCAL_COMPUTER_OFFLINE"
-	ModelSourceErrorCodeLocalModelNoRoom              ModelSourceErrorCode = "LOCAL_MODEL_NO_ROOM"
-	ModelSourceErrorCodeLocalModelUnknown             ModelSourceErrorCode = "LOCAL_MODEL_UNKNOWN"
 	ModelSourceErrorCodeModelSourceFailed             ModelSourceErrorCode = "MODEL_SOURCE_FAILED"
 	ModelSourceErrorCodeModelSourceForbidden          ModelSourceErrorCode = "MODEL_SOURCE_FORBIDDEN"
 	ModelSourceErrorCodeModelSourceServiceUnavailable ModelSourceErrorCode = "MODEL_SOURCE_SERVICE_UNAVAILABLE"
@@ -3085,10 +2345,6 @@ func (e ModelSourceErrorCode) Valid() bool {
 	case ModelSourceErrorCodeByokUpstreamRejected:
 		return true
 	case ModelSourceErrorCodeLocalComputerOffline:
-		return true
-	case ModelSourceErrorCodeLocalModelNoRoom:
-		return true
-	case ModelSourceErrorCodeLocalModelUnknown:
 		return true
 	case ModelSourceErrorCodeModelSourceFailed:
 		return true
@@ -3143,6 +2399,24 @@ func (e ModelSourceRuntime) Valid() bool {
 	case ModelSourceRuntimeCodex:
 		return true
 	case ModelSourceRuntimePi:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelSourceTargetMode.
+const (
+	ModelSourceTargetModeByok         ModelSourceTargetMode = "byok"
+	ModelSourceTargetModeSubscription ModelSourceTargetMode = "subscription"
+)
+
+// Valid indicates whether the value is a known member of the ModelSourceTargetMode enum.
+func (e ModelSourceTargetMode) Valid() bool {
+	switch e {
+	case ModelSourceTargetModeByok:
+		return true
+	case ModelSourceTargetModeSubscription:
 		return true
 	default:
 		return false
@@ -5152,7 +4426,7 @@ type AgentRuntimeConfig struct {
 	ReasoningEffort *AgentReasoningEffort  `json:"reasoning_effort,omitempty"`
 }
 
-// AgentRuntimeExecutionFailure Public classified failure; contains no credentials, raw secrets, or task input. Each code is set where the failure is observed, from structured signals only. detail is an optional redacted, single-line diagnostic summary for Activity display. model_unavailable means the model service refused the selected model for the Runtime's account, so the Agent needs another model or another sign-in. model_not_offered means the Agent's Computer does not offer the selected model for its Runtime, or the model does not support the selected reasoning effort, so the Runtime could not start; the Agent needs a model and reasoning effort that Computer offers. local_model_unavailable means the Agent's Computer could not load the Agent's local model (not enough free memory, not fully downloaded, or loading took too long), so the Runtime did not start; the person can manage it on the Computer's Models page or choose another model. model_gateway_unavailable means the Agent's Computer could not start or reach its local model gateway (such as Bifrost for BYOK), so the Runtime did not start; the person can check the Computer's Models page or Local Computer diagnostics before retrying. context_too_long means the conversation no longer fits the model's context window. model_service_error means the model service reported a server-side error. timeout means the Runtime hit its local execution deadline. execution_outcome_unknown means a command was dispatched but no validated exit was observed before unexpected transport or Runtime failure. Intentional cancellation, authorization loss or unavailability, and normal retirement do not create this classification. Authorization loss or unavailability includes explicit revocation, authorization checks that fail or time out, and authorization expiry. This code does not currently cover unknown effects caused by control-plane disconnection. It remains a failed Run and must not be automatically replayed; verify its effects before starting another Run. reply_undelivered means a Room Run finished while a Human who mentioned the Agent waited for its reply, every message write the Agent tried to post failed, and no reply reached the Room. reply_not_sent means a Room Run finished while a Human who mentioned the Agent waited for its reply and no reply reached the Room without any failed message write attempt (for instance, the Runtime ended the turn in text nobody sees, which is not posted for it). interrupted means the Run stopped before it finished for a reason other than a user cancellation, such as a restart or a Runner stopped on its Computer; part of its work may have taken effect and it is not replayed. computer_unavailable means the Agent's Computer could not run it: the Computer is unreachable, the Agent's Runner is stopped there, or the Runtime is not enabled. cleanup_unconfirmed means the Runtime process could not be confirmed stopped. response_too_large means the reply exceeded the Room's size limit. unclassified means no structured signal identified the cause. runtime_type is present when the failure belongs to a selected Runtime; it is absent for failures the Agent Service or TeamHub observes without one.
+// AgentRuntimeExecutionFailure Public classified failure; contains no credentials, raw secrets, or task input. Each code is set where the failure is observed, from structured signals only. detail is an optional redacted, single-line diagnostic summary for Activity display. model_unavailable means the model service refused the selected model for the Runtime's account, so the Agent needs another model or another sign-in. model_not_offered means the Agent's Computer does not offer the selected model for its Runtime, or the model does not support the selected reasoning effort, so the Runtime could not start; the Agent needs a model and reasoning effort that Computer offers. local_model_unavailable is obsolete: only a Computer from before the local model library was retired reported it, when it could not load the Agent's local model; the person chooses another model. model_gateway_unavailable means the Agent's Computer could not start or reach its local model gateway (such as Bifrost for BYOK), so the Runtime did not start; the person can check the Computer's Models page or Local Computer diagnostics before retrying. context_too_long means the conversation no longer fits the model's context window. model_service_error means the model service reported a server-side error. timeout means the Runtime hit its local execution deadline. execution_outcome_unknown means a command was dispatched but no validated exit was observed before unexpected transport or Runtime failure. Intentional cancellation, authorization loss or unavailability, and normal retirement do not create this classification. Authorization loss or unavailability includes explicit revocation, authorization checks that fail or time out, and authorization expiry. This code does not currently cover unknown effects caused by control-plane disconnection. It remains a failed Run and must not be automatically replayed; verify its effects before starting another Run. reply_undelivered means a Room Run finished while a Human who mentioned the Agent waited for its reply, every message write the Agent tried to post failed, and no reply reached the Room. reply_not_sent means a Room Run finished while a Human who mentioned the Agent waited for its reply and no reply reached the Room without any failed message write attempt (for instance, the Runtime ended the turn in text nobody sees, which is not posted for it). interrupted means the Run stopped before it finished for a reason other than a user cancellation, such as a restart or a Runner stopped on its Computer; part of its work may have taken effect and it is not replayed. computer_unavailable means the Agent's Computer could not run it: the Computer is unreachable, the Agent's Runner is stopped there, or the Runtime is not enabled. cleanup_unconfirmed means the Runtime process could not be confirmed stopped. response_too_large means the reply exceeded the Room's size limit. unclassified means no structured signal identified the cause. runtime_type is present when the failure belongs to a selected Runtime; it is absent for failures the Agent Service or TeamHub observes without one.
 type AgentRuntimeExecutionFailure struct {
 	Code AgentRuntimeExecutionFailureCode `json:"code"`
 
@@ -5224,7 +4498,7 @@ type AgentRuntimePresentationOutputCreatedEventSurface string
 
 // AgentRuntimeStoppedStatusChangedEvent defines model for AgentRuntimeStoppedStatusChangedEvent.
 type AgentRuntimeStoppedStatusChangedEvent struct {
-	// Failure Public classified failure; contains no credentials, raw secrets, or task input. Each code is set where the failure is observed, from structured signals only. detail is an optional redacted, single-line diagnostic summary for Activity display. model_unavailable means the model service refused the selected model for the Runtime's account, so the Agent needs another model or another sign-in. model_not_offered means the Agent's Computer does not offer the selected model for its Runtime, or the model does not support the selected reasoning effort, so the Runtime could not start; the Agent needs a model and reasoning effort that Computer offers. local_model_unavailable means the Agent's Computer could not load the Agent's local model (not enough free memory, not fully downloaded, or loading took too long), so the Runtime did not start; the person can manage it on the Computer's Models page or choose another model. model_gateway_unavailable means the Agent's Computer could not start or reach its local model gateway (such as Bifrost for BYOK), so the Runtime did not start; the person can check the Computer's Models page or Local Computer diagnostics before retrying. context_too_long means the conversation no longer fits the model's context window. model_service_error means the model service reported a server-side error. timeout means the Runtime hit its local execution deadline. execution_outcome_unknown means a command was dispatched but no validated exit was observed before unexpected transport or Runtime failure. Intentional cancellation, authorization loss or unavailability, and normal retirement do not create this classification. Authorization loss or unavailability includes explicit revocation, authorization checks that fail or time out, and authorization expiry. This code does not currently cover unknown effects caused by control-plane disconnection. It remains a failed Run and must not be automatically replayed; verify its effects before starting another Run. reply_undelivered means a Room Run finished while a Human who mentioned the Agent waited for its reply, every message write the Agent tried to post failed, and no reply reached the Room. reply_not_sent means a Room Run finished while a Human who mentioned the Agent waited for its reply and no reply reached the Room without any failed message write attempt (for instance, the Runtime ended the turn in text nobody sees, which is not posted for it). interrupted means the Run stopped before it finished for a reason other than a user cancellation, such as a restart or a Runner stopped on its Computer; part of its work may have taken effect and it is not replayed. computer_unavailable means the Agent's Computer could not run it: the Computer is unreachable, the Agent's Runner is stopped there, or the Runtime is not enabled. cleanup_unconfirmed means the Runtime process could not be confirmed stopped. response_too_large means the reply exceeded the Room's size limit. unclassified means no structured signal identified the cause. runtime_type is present when the failure belongs to a selected Runtime; it is absent for failures the Agent Service or TeamHub observes without one.
+	// Failure Public classified failure; contains no credentials, raw secrets, or task input. Each code is set where the failure is observed, from structured signals only. detail is an optional redacted, single-line diagnostic summary for Activity display. model_unavailable means the model service refused the selected model for the Runtime's account, so the Agent needs another model or another sign-in. model_not_offered means the Agent's Computer does not offer the selected model for its Runtime, or the model does not support the selected reasoning effort, so the Runtime could not start; the Agent needs a model and reasoning effort that Computer offers. local_model_unavailable is obsolete: only a Computer from before the local model library was retired reported it, when it could not load the Agent's local model; the person chooses another model. model_gateway_unavailable means the Agent's Computer could not start or reach its local model gateway (such as Bifrost for BYOK), so the Runtime did not start; the person can check the Computer's Models page or Local Computer diagnostics before retrying. context_too_long means the conversation no longer fits the model's context window. model_service_error means the model service reported a server-side error. timeout means the Runtime hit its local execution deadline. execution_outcome_unknown means a command was dispatched but no validated exit was observed before unexpected transport or Runtime failure. Intentional cancellation, authorization loss or unavailability, and normal retirement do not create this classification. Authorization loss or unavailability includes explicit revocation, authorization checks that fail or time out, and authorization expiry. This code does not currently cover unknown effects caused by control-plane disconnection. It remains a failed Run and must not be automatically replayed; verify its effects before starting another Run. reply_undelivered means a Room Run finished while a Human who mentioned the Agent waited for its reply, every message write the Agent tried to post failed, and no reply reached the Room. reply_not_sent means a Room Run finished while a Human who mentioned the Agent waited for its reply and no reply reached the Room without any failed message write attempt (for instance, the Runtime ended the turn in text nobody sees, which is not posted for it). interrupted means the Run stopped before it finished for a reason other than a user cancellation, such as a restart or a Runner stopped on its Computer; part of its work may have taken effect and it is not replayed. computer_unavailable means the Agent's Computer could not run it: the Computer is unreachable, the Agent's Runner is stopped there, or the Runtime is not enabled. cleanup_unconfirmed means the Runtime process could not be confirmed stopped. response_too_large means the reply exceeded the Room's size limit. unclassified means no structured signal identified the cause. runtime_type is present when the failure belongs to a selected Runtime; it is absent for failures the Agent Service or TeamHub observes without one.
 	Failure *AgentRuntimeExecutionFailure                `json:"failure,omitempty"`
 	Outcome AgentRuntimeStoppedStatusChangedEventOutcome `json:"outcome"`
 	Status  string                                       `json:"status"`
@@ -5239,7 +4513,7 @@ type AgentRuntimeStoppedStatusChangedEventOutcome string
 
 // AgentRuntimeWorkingStatusChangedEvent defines model for AgentRuntimeWorkingStatusChangedEvent.
 type AgentRuntimeWorkingStatusChangedEvent struct {
-	// Stage Optional structured stage for queued status (for example loading_local_model while a standby local model loads before the Runtime starts). Clients branch on stage, never title prose.
+	// Stage Optional structured stage for queued status. loading_local_model is obsolete: only a Computer from before the local model library was retired sent it, while a standby local model loaded. Clients branch on stage, never title prose.
 	Stage  *AgentRuntimeWorkingStatusChangedEventStage `json:"stage,omitempty"`
 	Status AgentRuntimeWorkingStatusChangedEventStatus `json:"status"`
 
@@ -5248,7 +4522,7 @@ type AgentRuntimeWorkingStatusChangedEvent struct {
 	Type  string  `json:"type"`
 }
 
-// AgentRuntimeWorkingStatusChangedEventStage Optional structured stage for queued status (for example loading_local_model while a standby local model loads before the Runtime starts). Clients branch on stage, never title prose.
+// AgentRuntimeWorkingStatusChangedEventStage Optional structured stage for queued status. loading_local_model is obsolete: only a Computer from before the local model library was retired sent it, while a standby local model loaded. Clients branch on stage, never title prose.
 type AgentRuntimeWorkingStatusChangedEventStage string
 
 // AgentRuntimeWorkingStatusChangedEventStatus defines model for AgentRuntimeWorkingStatusChangedEvent.Status.
@@ -7203,513 +6477,6 @@ type LocalIdentityProof struct {
 	Proof string `json:"proof"`
 }
 
-// LocalModel One validated chat model of the catalog on this platform and its state on this Computer. Sizes are bytes; readers format them.
-type LocalModel struct {
-	// ActiveParameters Parameters active per token on an moe model, such as 3B.
-	ActiveParameters *string `json:"active_parameters,omitempty"`
-
-	// Architecture Weight activation topology: dense activates all parameters per token; moe activates a subset.
-	Architecture *LocalModelArchitecture `json:"architecture,omitempty"`
-	Availability LocalModelAvailability  `json:"availability"`
-
-	// Capabilities Capabilities verified by localmodels on this platform.
-	Capabilities *[]LocalModelCapability `json:"capabilities,omitempty"`
-
-	// Concurrency Maximum concurrent request slots configured or probed for this model when loaded.
-	Concurrency *int `json:"concurrency,omitempty"`
-
-	// ConcurrencyProbing True while a loaded or loading local model is running its post-load max-concurrency probe before reporting loaded.
-	ConcurrencyProbing *bool `json:"concurrency_probing,omitempty"`
-	ContextTokens      int64 `json:"context_tokens"`
-
-	// DegradationReason Why a loaded model stepped down from its requested posture or overrode normal memory headroom.
-	DegradationReason *LocalModelDegradationReason `json:"degradation_reason,omitempty"`
-
-	// Degraded True when loaded on a lower-memory posture rung than requested or after an OOM retry.
-	Degraded      *bool                       `json:"degraded,omitempty"`
-	Description   string                      `json:"description"`
-	Download      *LocalModelDownloadProgress `json:"download,omitempty"`
-	DownloadBytes int64                       `json:"download_bytes"`
-
-	// EffectivePosture Context length, concurrent slots, and optional KV-cache quantization for a loaded or requested model posture.
-	EffectivePosture *LocalModelPosture  `json:"effective_posture,omitempty"`
-	Endpoint         *LocalModelEndpoint `json:"endpoint,omitempty"`
-
-	// Engine Inference engine family that runs this model entry. Never inferred from name or description.
-	Engine *LocalModelEngine `json:"engine,omitempty"`
-
-	// EngineLabel Display-only engine version and backend for this model, such as PolyStrata 0.2.19-poly.1 · CUDA.
-	EngineLabel *string          `json:"engine_label,omitempty"`
-	Error       *LocalModelError `json:"error,omitempty"`
-
-	// Family Model family for brand presentation; never inferred from name.
-	Family *LocalModelFamily `json:"family,omitempty"`
-
-	// Fit Where the model can live, judged on total capacity so it stays stable across loads. system means localmodels can run it from RAM, slower.
-	Fit LocalModelFit `json:"fit"`
-
-	// Forced True when loaded via --force overriding normal memory headroom checks; omitted when false.
-	Forced *bool `json:"forced,omitempty"`
-
-	// HostRamBytes Additional host system RAM used alongside GPU VRAM for hybrid offload engines (such as PolyStrata); absent when all weights stay in the model's primary pool.
-	HostRamBytes *int64 `json:"host_ram_bytes,omitempty"`
-
-	// Id Stable localmodels library id: catalog id and variant, such as qwen3-4b:Q4_K_M.
-	Id LocalModelId `json:"id"`
-
-	// License SPDX identifier or license name, such as Apache-2.0 or Gemma Terms of Use.
-	License *string `json:"license,omitempty"`
-
-	// MemoryBytes Footprint when loaded at its context policy, from the localmodels estimator.
-	MemoryBytes int64 `json:"memory_bytes"`
-
-	// MemoryPressureWarning Present when loaded under tight memory without failing.
-	MemoryPressureWarning *LocalModelPressureWarning `json:"memory_pressure_warning,omitempty"`
-
-	// MinimumMemoryBytes Estimated footprint at the lowest elastic posture rung (floor context and 1 slot).
-	MinimumMemoryBytes *int64          `json:"minimum_memory_bytes,omitempty"`
-	Name               string          `json:"name"`
-	Note               *LocalModelNote `json:"note,omitempty"`
-
-	// OomRetries Number of automatic OOM step-down retries taken before this load succeeded; omitted when 0.
-	OomRetries *int `json:"oom_retries,omitempty"`
-
-	// Parameters Total parameter scale for display, such as 30B or 4B.
-	Parameters *string `json:"parameters,omitempty"`
-
-	// PiModel The runtime_model an Agent on runtime pi stores for this model, <pi provider>/<pi model id>; present while the model is on the Computer.
-	PiModel *string `json:"pi_model,omitempty"`
-
-	// Pool A place a model can live: gpu:<index>, system (RAM beside GPUs), or unified (RAM of a host without discrete GPUs).
-	Pool *LocalModelPoolId `json:"pool,omitempty"`
-
-	// PromptTokensPerSecond Warm prompt-processing speed in tokens/s measured at the last load; absent when unknown.
-	PromptTokensPerSecond *float32 `json:"prompt_tokens_per_second,omitempty"`
-
-	// Publisher Organization or author that published the weights.
-	Publisher *string `json:"publisher,omitempty"`
-	Quant     string  `json:"quant"`
-
-	// Recommended True on at most one model, an absent downloadable one.
-	Recommended bool `json:"recommended"`
-
-	// RequestedPosture Context length, concurrent slots, and optional KV-cache quantization for a loaded or requested model posture.
-	RequestedPosture *LocalModelPosture `json:"requested_posture,omitempty"`
-
-	// SourceUrl HTTPS model card or repository URL.
-	SourceUrl *string `json:"source_url,omitempty"`
-
-	// State absent: not on disk. idle: on disk, holding no memory. loading reserves its memory before it finishes; loaded is registered with the local gateway and Pi.
-	State LocalModelState `json:"state"`
-
-	// Storage On-disk storage location and files for a model on the Computer. Present only for non-absent models when reported by localmodels and service_features declares local_models_storage; omitted for non-owners in the public view.
-	Storage *LocalModelStorage `json:"storage,omitempty"`
-
-	// TokensPerSecond Warm speed measured at the last load; absent when unknown.
-	TokensPerSecond *float32 `json:"tokens_per_second,omitempty"`
-	Vision          bool     `json:"vision"`
-}
-
-// LocalModelActionAccepted defines model for LocalModelActionAccepted.
-type LocalModelActionAccepted struct {
-	Action LocalModelActionAcceptedAction `json:"action"`
-
-	// ComputerId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	ComputerId Id `json:"computer_id"`
-
-	// ModelId Stable localmodels library id: catalog id and variant, such as qwen3-4b:Q4_K_M.
-	ModelId LocalModelId `json:"model_id"`
-}
-
-// LocalModelActionAcceptedAction defines model for LocalModelActionAccepted.Action.
-type LocalModelActionAcceptedAction string
-
-// LocalModelActionRequest A Human's action on one model. The click is the approval; there is no separate confirm step on the Computer. unload_first and force only with load.
-type LocalModelActionRequest struct {
-	Action LocalModelActionRequestAction `json:"action"`
-
-	// Force Only with load. Override the memory safety guard when the Computer allows forced loading.
-	Force *bool `json:"force,omitempty"`
-
-	// UnloadFirst Loaded models in the same pool to unload before the load starts.
-	UnloadFirst *[]LocalModelId `json:"unload_first,omitempty"`
-}
-
-// LocalModelActionRequestAction defines model for LocalModelActionRequest.Action.
-type LocalModelActionRequestAction string
-
-// LocalModelArchitecture Weight activation topology: dense activates all parameters per token; moe activates a subset.
-type LocalModelArchitecture string
-
-// LocalModelAvailability defines model for LocalModelAvailability.
-type LocalModelAvailability struct {
-	Downloadable bool                          `json:"downloadable"`
-	Reason       *LocalModelAvailabilityReason `json:"reason,omitempty"`
-}
-
-// LocalModelAvailabilityReason defines model for LocalModelAvailabilityReason.
-type LocalModelAvailabilityReason struct {
-	Code LocalModelAvailabilityReasonCode `json:"code"`
-
-	// DetectedCuda With DRIVER_UPDATE_REQUIRED: CUDA version reported by the installed driver.
-	DetectedCuda *string `json:"detected_cuda,omitempty"`
-
-	// DetectedGlibc With RUNTIME_DEPENDENCY_MISSING: glibc version detected on this Computer.
-	DetectedGlibc *string `json:"detected_glibc,omitempty"`
-
-	// DriverVersion With DRIVER_UPDATE_REQUIRED: installed NVIDIA driver version.
-	DriverVersion *string `json:"driver_version,omitempty"`
-
-	// GpuVendor With GPU_UNSUPPORTED: detected GPU vendor class on this Computer.
-	GpuVendor *LocalModelAvailabilityReasonGpuVendor `json:"gpu_vendor,omitempty"`
-	HaveBytes *int64                                 `json:"have_bytes,omitempty"`
-
-	// MemoryKind With MEMORY_INSUFFICIENT: which memory space was short.
-	MemoryKind *LocalModelAvailabilityReasonMemoryKind `json:"memory_kind,omitempty"`
-
-	// MissingLibraries With RUNTIME_DEPENDENCY_MISSING: missing shared libraries such as libgomp.so.1.
-	MissingLibraries *[]string `json:"missing_libraries,omitempty"`
-	NeedBytes        *int64    `json:"need_bytes,omitempty"`
-
-	// RequiredCuda With DRIVER_UPDATE_REQUIRED: minimum CUDA version required by the pinned engine.
-	RequiredCuda *string `json:"required_cuda,omitempty"`
-
-	// RequiredGlibc With RUNTIME_DEPENDENCY_MISSING: minimum glibc version required by the engine.
-	RequiredGlibc *string `json:"required_glibc,omitempty"`
-}
-
-// LocalModelAvailabilityReasonCode defines model for LocalModelAvailabilityReason.Code.
-type LocalModelAvailabilityReasonCode string
-
-// LocalModelAvailabilityReasonGpuVendor With GPU_UNSUPPORTED: detected GPU vendor class on this Computer.
-type LocalModelAvailabilityReasonGpuVendor string
-
-// LocalModelAvailabilityReasonMemoryKind With MEMORY_INSUFFICIENT: which memory space was short.
-type LocalModelAvailabilityReasonMemoryKind string
-
-// LocalModelCapability Model capability verified by localmodels on this platform.
-type LocalModelCapability string
-
-// LocalModelDegradationReason Why a loaded model stepped down from its requested posture or overrode normal memory headroom.
-type LocalModelDegradationReason string
-
-// LocalModelDownloadProgress defines model for LocalModelDownloadProgress.
-type LocalModelDownloadProgress struct {
-	BytesPerSecond *int64                         `json:"bytes_per_second,omitempty"`
-	DoneBytes      int64                          `json:"done_bytes"`
-	Step           LocalModelDownloadProgressStep `json:"step"`
-	TotalBytes     int64                          `json:"total_bytes"`
-}
-
-// LocalModelDownloadProgressStep defines model for LocalModelDownloadProgress.Step.
-type LocalModelDownloadProgressStep string
-
-// LocalModelEndpoint defines model for LocalModelEndpoint.
-type LocalModelEndpoint struct {
-	BaseUrl string `json:"base_url"`
-}
-
-// LocalModelEngine Inference engine family that runs this model entry. Never inferred from name or description.
-type LocalModelEngine string
-
-// LocalModelError defines model for LocalModelError.
-type LocalModelError struct {
-	// CanForce True when the owner may override admission with Load Anyway (--force).
-	CanForce *bool `json:"can_force,omitempty"`
-
-	// Cause Why a GATEWAY_REGISTRATION_FAILED happened, when the Computer supervised the failed job. GATEWAY_HOME_NOT_PRIVATE: the local gateway's private folder at path has another owner; closing Linger and renaming that folder lets the model load.
-	Cause *LocalModelErrorCause `json:"cause,omitempty"`
-
-	// Code Closed localmodels library error set. It is extended only together with the localmodels library contract; UNKNOWN_ERROR preserves forward compatibility with newer localmodels releases.
-	Code LocalModelErrorCode `json:"code"`
-
-	// Detail Diagnostic text for display; never matched on.
-	Detail    *string `json:"detail,omitempty"`
-	FreeBytes *int64  `json:"free_bytes,omitempty"`
-	NeedBytes *int64  `json:"need_bytes,omitempty"`
-
-	// Path The folder the cause names, on the Computer. The public view carries it only for the Computer's owner.
-	Path *string `json:"path,omitempty"`
-
-	// Pool A place a model can live: gpu:<index>, system (RAM beside GPUs), or unified (RAM of a host without discrete GPUs).
-	Pool *LocalModelPoolId `json:"pool,omitempty"`
-
-	// ShortfallBytes Minimum additional free memory needed to load even at the lowest posture rung.
-	ShortfallBytes *int64 `json:"shortfall_bytes,omitempty"`
-}
-
-// LocalModelErrorCause Why a GATEWAY_REGISTRATION_FAILED happened, when the Computer supervised the failed job. GATEWAY_HOME_NOT_PRIVATE: the local gateway's private folder at path has another owner; closing Linger and renaming that folder lets the model load.
-type LocalModelErrorCause string
-
-// LocalModelErrorCode Closed localmodels library error set. It is extended only together with the localmodels library contract; UNKNOWN_ERROR preserves forward compatibility with newer localmodels releases.
-type LocalModelErrorCode string
-
-// LocalModelFamily Model family for brand presentation; never inferred from name.
-type LocalModelFamily string
-
-// LocalModelFit Where the model can live, judged on total capacity so it stays stable across loads. system means localmodels can run it from RAM, slower.
-type LocalModelFit string
-
-// LocalModelGpu defines model for LocalModelGpu.
-type LocalModelGpu struct {
-	FreeBytes  int64   `json:"free_bytes"`
-	Index      int     `json:"index"`
-	Name       string  `json:"name"`
-	TotalBytes int64   `json:"total_bytes"`
-	Uuid       *string `json:"uuid,omitempty"`
-}
-
-// LocalModelHost Hardware and software of the Computer as localmodels reports it.
-type LocalModelHost struct {
-	Arch          LocalModelHostArch `json:"arch"`
-	DiskFreeBytes int64              `json:"disk_free_bytes"`
-
-	// EngineLabel Display only, such as llama.cpp b11370 with CUDA.
-	EngineLabel string          `json:"engine_label"`
-	Gpus        []LocalModelGpu `json:"gpus"`
-
-	// ModelsDir Absolute directory on the Computer where local model weight files are stored (<base_dir>/models). Sent only when service_features declares local_models_storage; omitted for non-owners in the public view.
-	ModelsDir *string `json:"models_dir,omitempty"`
-
-	// ModelsDirExists Whether models_dir currently exists on disk on the Computer. Sent only when service_features declares local_models_storage; omitted for non-owners in the public view.
-	ModelsDirExists *bool `json:"models_dir_exists,omitempty"`
-
-	// OsLabel Display only, such as Ubuntu 24.04.
-	OsLabel       string                 `json:"os_label"`
-	Platform      LocalModelHostPlatform `json:"platform"`
-	RamTotalBytes int64                  `json:"ram_total_bytes"`
-}
-
-// LocalModelHostArch defines model for LocalModelHost.Arch.
-type LocalModelHostArch string
-
-// LocalModelHostPlatform defines model for LocalModelHost.Platform.
-type LocalModelHostPlatform string
-
-// LocalModelId Stable localmodels library id: catalog id and variant, such as qwen3-4b:Q4_K_M.
-type LocalModelId = string
-
-// LocalModelKvQuant Symmetric KV-cache quantization of a model posture; omitted when asymmetric or unknown.
-type LocalModelKvQuant string
-
-// LocalModelNote defines model for LocalModelNote.
-type LocalModelNote struct {
-	Code LocalModelNoteCode `json:"code"`
-}
-
-// LocalModelNoteCode defines model for LocalModelNote.Code.
-type LocalModelNoteCode string
-
-// LocalModelPool One place models load into. The system and unified budgets are 80% of RAM, as localmodels computes them.
-type LocalModelPool struct {
-	// ExternalHolders Closeable desktop applications holding this pool's memory, as localmodels reports them. An empty list means localmodels looked and found no closeable app; absent means not reported, and the rest of used_bytes is then not known to be other apps.
-	ExternalHolders *[]LocalModelPoolExternalHolder `json:"external_holders,omitempty"`
-
-	// GpuIndex Present only for kind gpu; matches LocalModelGpu.index.
-	GpuIndex *int                   `json:"gpu_index,omitempty"`
-	Holders  []LocalModelPoolHolder `json:"holders"`
-
-	// Id A place a model can live: gpu:<index>, system (RAM beside GPUs), or unified (RAM of a host without discrete GPUs).
-	Id         LocalModelPoolId   `json:"id"`
-	Kind       LocalModelPoolKind `json:"kind"`
-	TotalBytes int64              `json:"total_bytes"`
-	UsedBytes  int64              `json:"used_bytes"`
-}
-
-// LocalModelPoolKind defines model for LocalModelPool.Kind.
-type LocalModelPoolKind string
-
-// LocalModelPoolExternalHolder A desktop application outside localmodels holding pool memory, such as a browser, video player, or game, that the user could close.
-type LocalModelPoolExternalHolder struct {
-	Bytes int64  `json:"bytes"`
-	Name  string `json:"name"`
-}
-
-// LocalModelPoolHolder Something holding pool memory. A component is a foundation service such as an embedding, reranker, or speech model; it is never a model row.
-type LocalModelPoolHolder struct {
-	Bytes int64                    `json:"bytes"`
-	Id    string                   `json:"id"`
-	Kind  LocalModelPoolHolderKind `json:"kind"`
-	Name  string                   `json:"name"`
-}
-
-// LocalModelPoolHolderKind defines model for LocalModelPoolHolder.Kind.
-type LocalModelPoolHolderKind string
-
-// LocalModelPoolId A place a model can live: gpu:<index>, system (RAM beside GPUs), or unified (RAM of a host without discrete GPUs).
-type LocalModelPoolId = string
-
-// LocalModelPosture Context length, concurrent slots, and optional KV-cache quantization for a loaded or requested model posture.
-type LocalModelPosture struct {
-	ContextTokens int64 `json:"context_tokens"`
-
-	// KvCacheQuant Symmetric KV-cache quantization of a model posture; omitted when asymmetric or unknown.
-	KvCacheQuant *LocalModelKvQuant `json:"kv_cache_quant,omitempty"`
-	Slots        int                `json:"slots"`
-}
-
-// LocalModelPressureWarning Present when loaded under tight memory without failing.
-type LocalModelPressureWarning struct {
-	BudgetBytes *int64                         `json:"budget_bytes,omitempty"`
-	FreeBytes   *int64                         `json:"free_bytes,omitempty"`
-	Level       LocalModelPressureWarningLevel `json:"level"`
-
-	// Pool A place a model can live: gpu:<index>, system (RAM beside GPUs), or unified (RAM of a host without discrete GPUs).
-	Pool *LocalModelPoolId `json:"pool,omitempty"`
-}
-
-// LocalModelPressureWarningLevel defines model for LocalModelPressureWarning.Level.
-type LocalModelPressureWarningLevel string
-
-// LocalModelState absent: not on disk. idle: on disk, holding no memory. loading reserves its memory before it finishes; loaded is registered with the local gateway and Pi.
-type LocalModelState string
-
-// LocalModelStorage On-disk storage location and files for a model on the Computer. Present only for non-absent models when reported by localmodels and service_features declares local_models_storage; omitted for non-owners in the public view.
-type LocalModelStorage struct {
-	// DedicatedDir True when dir holds only this model's files rather than a shared flat folder.
-	DedicatedDir bool `json:"dedicated_dir"`
-
-	// Dir Absolute native OS directory containing primary_path.
-	Dir string `json:"dir"`
-
-	// DiskBytes Total actual bytes currently on disk across files.
-	DiskBytes int64                   `json:"disk_bytes"`
-	Files     []LocalModelStorageFile `json:"files"`
-
-	// FilesPresent True when every required file in files currently exists on disk.
-	FilesPresent bool `json:"files_present"`
-
-	// PrimaryPath Absolute native OS path to the primary weight file for this model.
-	PrimaryPath string `json:"primary_path"`
-}
-
-// LocalModelStorageFile One local weight or companion file belonging to a model on disk. Omitted for non-owners in the public view.
-type LocalModelStorageFile struct {
-	// Path Absolute native OS path to the file on the Computer.
-	Path string `json:"path"`
-
-	// Present Whether the final file currently exists on disk.
-	Present bool                      `json:"present"`
-	Role    LocalModelStorageFileRole `json:"role"`
-
-	// Shared Whether another downloaded model or deployment shares this file.
-	Shared bool `json:"shared"`
-
-	// SizeBytes Actual bytes currently on disk (or partial download bytes); 0 when missing.
-	SizeBytes int64 `json:"size_bytes"`
-}
-
-// LocalModelStorageFileRole defines model for LocalModelStorageFile.Role.
-type LocalModelStorageFileRole string
-
-// LocalModelUser An Agent whose runtime model is this model on this Computer.
-type LocalModelUser struct {
-	// AgentId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	AgentId Id     `json:"agent_id"`
-	Name    string `json:"name"`
-}
-
-// LocalModelView defines model for LocalModelView.
-type LocalModelView struct {
-	// Model One validated chat model of the catalog on this platform and its state on this Computer. Sizes are bytes; readers format them.
-	Model LocalModel `json:"model"`
-
-	// UsedBy Active Agents placed on this Computer with runtime pi whose runtime model is this model's gateway model.
-	UsedBy []LocalModelUser `json:"used_by"`
-}
-
-// LocalModelsComputer defines model for LocalModelsComputer.
-type LocalModelsComputer struct {
-	// ComputerId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	ComputerId  Id     `json:"computer_id"`
-	DisplayName string `json:"display_name"`
-
-	// Host Hardware and software of the Computer as localmodels reports it.
-	Host *LocalModelHost `json:"host,omitempty"`
-
-	// LastSeenAt UTC timestamp in RFC 3339 format with an explicit offset.
-	LastSeenAt *Timestamp                `json:"last_seen_at,omitempty"`
-	Status     LocalModelsComputerStatus `json:"status"`
-}
-
-// LocalModelsComputerStatus defines model for LocalModelsComputer.Status.
-type LocalModelsComputerStatus string
-
-// LocalModelsDebugInfo Present only when localmodels debug mode (tiny or simulate) is active on the Computer. config_path is shown only to the Computer owner.
-type LocalModelsDebugInfo struct {
-	// ConfigPath Local debug.json path when source is state_config or user_config; owner-only in the public view.
-	ConfigPath *string                    `json:"config_path,omitempty"`
-	Mode       LocalModelsDebugInfoMode   `json:"mode"`
-	Source     LocalModelsDebugInfoSource `json:"source"`
-}
-
-// LocalModelsDebugInfoMode defines model for LocalModelsDebugInfo.Mode.
-type LocalModelsDebugInfoMode string
-
-// LocalModelsDebugInfoSource defines model for LocalModelsDebugInfo.Source.
-type LocalModelsDebugInfoSource string
-
-// LocalModelsError The common error body with error.code narrowed to LocalModelsErrorCode.
-type LocalModelsError struct {
-	// Code error.code of a refused local-models action (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. LOCAL_MODEL_ACTION_FORBIDDEN: the viewer is not the Computer owner. LOCAL_MODELS_UNAVAILABLE: the Computer has no usable localmodels tool. LOCAL_MODEL_ACTION_FAILED: the Computer refused with a library error that has no code of its own here (502). LOCAL_MODELS_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). LOCAL_MODEL_ACTION_UNCONFIRMED: the connected Computer had not decided by the action's deadline; it may still run the action, and the library snapshots show the outcome (504). The other LOCAL_MODEL_ codes are the Computer's refusal codes of the same name (409).
-	Code    LocalModelsErrorCode `json:"code"`
-	Details *[]ErrorDetail       `json:"details,omitempty"`
-
-	// Message Human-readable summary safe to display; clients branch on code, not message.
-	Message   string `json:"message"`
-	RequestId string `json:"request_id"`
-	Retryable *bool  `json:"retryable,omitempty"`
-}
-
-// LocalModelsErrorCode error.code of a refused local-models action (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. LOCAL_MODEL_ACTION_FORBIDDEN: the viewer is not the Computer owner. LOCAL_MODELS_UNAVAILABLE: the Computer has no usable localmodels tool. LOCAL_MODEL_ACTION_FAILED: the Computer refused with a library error that has no code of its own here (502). LOCAL_MODELS_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). LOCAL_MODEL_ACTION_UNCONFIRMED: the connected Computer had not decided by the action's deadline; it may still run the action, and the library snapshots show the outcome (504). The other LOCAL_MODEL_ codes are the Computer's refusal codes of the same name (409).
-type LocalModelsErrorCode string
-
-// LocalModelsErrorResponse defines model for LocalModelsErrorResponse.
-type LocalModelsErrorResponse struct {
-	// Error The common error body with error.code narrowed to LocalModelsErrorCode.
-	Error LocalModelsError `json:"error"`
-}
-
-// LocalModelsRefreshAccepted defines model for LocalModelsRefreshAccepted.
-type LocalModelsRefreshAccepted struct {
-	Action LocalModelsRefreshAcceptedAction `json:"action"`
-
-	// ComputerId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
-	ComputerId Id `json:"computer_id"`
-}
-
-// LocalModelsRefreshAcceptedAction defines model for LocalModelsRefreshAccepted.Action.
-type LocalModelsRefreshAcceptedAction string
-
-// LocalModelsView One Computer's model library as last reported. Only the Computer owner can act (viewer_is_owner); other Tenant members who can see the Computer read it.
-type LocalModelsView struct {
-	Available bool                `json:"available"`
-	Computer  LocalModelsComputer `json:"computer"`
-
-	// Debug Present only when localmodels debug mode (tiny or simulate) is active on the Computer. config_path is shown only to the Computer owner.
-	Debug  *LocalModelsDebugInfo `json:"debug,omitempty"`
-	Models []LocalModelView      `json:"models"`
-
-	// ObservedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	ObservedAt    *Timestamp                        `json:"observed_at,omitempty"`
-	Pools         []LocalModelPool                  `json:"pools"`
-	Reason        *LocalModelsViewUnavailableReason `json:"reason,omitempty"`
-	ToolVersion   *string                           `json:"tool_version,omitempty"`
-	ViewerIsOwner bool                              `json:"viewer_is_owner"`
-}
-
-// LocalModelsViewUnavailableReason defines model for LocalModelsViewUnavailableReason.
-type LocalModelsViewUnavailableReason struct {
-	// Code NOT_REPORTED: the Computer never sent a snapshot. Otherwise the reason from its last snapshot.
-	Code LocalModelsViewUnavailableReasonCode `json:"code"`
-
-	// Detail Diagnostic text for display; never matched on.
-	Detail *string `json:"detail,omitempty"`
-}
-
-// LocalModelsViewUnavailableReasonCode NOT_REPORTED: the Computer never sent a snapshot. Otherwise the reason from its last snapshot.
-type LocalModelsViewUnavailableReasonCode string
-
 // LocalRuntimeDiagnosticErrorCode defines model for LocalRuntimeDiagnosticErrorCode.
 type LocalRuntimeDiagnosticErrorCode string
 
@@ -8191,7 +6958,7 @@ type MessageThreadSummaryUpdatedPayload struct {
 
 // ModelSourceError The common error body with error.code narrowed to ModelSourceErrorCode.
 type ModelSourceError struct {
-	// Code error.code of a refused model-source request (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. MODEL_SOURCE_FORBIDDEN: the viewer is not the Computer owner. MODEL_SOURCE_UNAVAILABLE: the Computer has no localmodels tool or cannot switch model sources. AGENT_HAS_ACTIVE_RUNS: Agents on the Computer have running work and force_terminate was false; details carries one entry per such Agent, with field "agent" and the Agent's display name as reason. RUNTIME_NOT_ENABLED, LOCAL_MODEL_NO_ROOM, LOCAL_MODEL_UNKNOWN, and the BYOK endpoint refusals (BYOK_INVALID_CONFIG, BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE, BYOK_UPSTREAM_REJECTED) are the Computer's refusals (409); for BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE and BYOK_UPSTREAM_REJECTED, message is the Computer's own and names the address it sent to and the endpoint's HTTP status. BYOK_GATEWAY_FAILED: the Computer could not start, stop, or configure its local BYOK gateway (502); when the Computer reported a diagnostic message, message carries it and details carries one entry with field "gateway" and that diagnostic as reason. MODEL_SOURCE_FAILED: the Computer failed with an error that has no code of its own here (502). MODEL_SOURCE_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). MODEL_SOURCE_UNCONFIRMED: the Computer had not answered by the deadline; it may still switch (504).
+	// Code error.code of a refused model-source request (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. MODEL_SOURCE_FORBIDDEN: the viewer is not the Computer owner. MODEL_SOURCE_UNAVAILABLE: the Computer has no localmodels tool or cannot switch model sources. AGENT_HAS_ACTIVE_RUNS: Agents on the Computer have running work and force_terminate was false; details carries one entry per such Agent, with field "agent" and the Agent's display name as reason. RUNTIME_NOT_ENABLED and the BYOK endpoint refusals (BYOK_INVALID_CONFIG, BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE, BYOK_UPSTREAM_REJECTED) are the Computer's refusals (409); for BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE and BYOK_UPSTREAM_REJECTED, message is the Computer's own and names the address it sent to and the endpoint's HTTP status. BYOK_GATEWAY_FAILED: the Computer could not start, stop, or configure its local BYOK gateway (502); when the Computer reported a diagnostic message, message carries it and details carries one entry with field "gateway" and that diagnostic as reason. MODEL_SOURCE_FAILED: the Computer failed with an error that has no code of its own here (502). MODEL_SOURCE_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). MODEL_SOURCE_UNCONFIRMED: the Computer had not answered by the deadline; it may still switch (504).
 	Code    ModelSourceErrorCode `json:"code"`
 	Details *[]ErrorDetail       `json:"details,omitempty"`
 
@@ -8200,7 +6967,7 @@ type ModelSourceError struct {
 	RequestId string `json:"request_id"`
 }
 
-// ModelSourceErrorCode error.code of a refused model-source request (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. MODEL_SOURCE_FORBIDDEN: the viewer is not the Computer owner. MODEL_SOURCE_UNAVAILABLE: the Computer has no localmodels tool or cannot switch model sources. AGENT_HAS_ACTIVE_RUNS: Agents on the Computer have running work and force_terminate was false; details carries one entry per such Agent, with field "agent" and the Agent's display name as reason. RUNTIME_NOT_ENABLED, LOCAL_MODEL_NO_ROOM, LOCAL_MODEL_UNKNOWN, and the BYOK endpoint refusals (BYOK_INVALID_CONFIG, BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE, BYOK_UPSTREAM_REJECTED) are the Computer's refusals (409); for BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE and BYOK_UPSTREAM_REJECTED, message is the Computer's own and names the address it sent to and the endpoint's HTTP status. BYOK_GATEWAY_FAILED: the Computer could not start, stop, or configure its local BYOK gateway (502); when the Computer reported a diagnostic message, message carries it and details carries one entry with field "gateway" and that diagnostic as reason. MODEL_SOURCE_FAILED: the Computer failed with an error that has no code of its own here (502). MODEL_SOURCE_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). MODEL_SOURCE_UNCONFIRMED: the Computer had not answered by the deadline; it may still switch (504).
+// ModelSourceErrorCode error.code of a refused model-source request (403, 409, 502, 503, 504); 400, 401, and 404 use the common codes. LOCAL_COMPUTER_OFFLINE: the Computer is not connected. MODEL_SOURCE_FORBIDDEN: the viewer is not the Computer owner. MODEL_SOURCE_UNAVAILABLE: the Computer has no localmodels tool or cannot switch model sources. AGENT_HAS_ACTIVE_RUNS: Agents on the Computer have running work and force_terminate was false; details carries one entry per such Agent, with field "agent" and the Agent's display name as reason. RUNTIME_NOT_ENABLED and the BYOK endpoint refusals (BYOK_INVALID_CONFIG, BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE, BYOK_UPSTREAM_REJECTED) are the Computer's refusals (409); for BYOK_AUTH_FAILED, BYOK_NOT_FOUND, BYOK_UNREACHABLE and BYOK_UPSTREAM_REJECTED, message is the Computer's own and names the address it sent to and the endpoint's HTTP status. BYOK_GATEWAY_FAILED: the Computer could not start, stop, or configure its local BYOK gateway (502); when the Computer reported a diagnostic message, message carries it and details carries one entry with field "gateway" and that diagnostic as reason. MODEL_SOURCE_FAILED: the Computer failed with an error that has no code of its own here (502). MODEL_SOURCE_SERVICE_UNAVAILABLE: Agent Service could not be reached (503). MODEL_SOURCE_UNCONFIRMED: the Computer had not answered by the deadline; it may still switch (504).
 type ModelSourceErrorCode string
 
 // ModelSourceErrorResponse defines model for ModelSourceErrorResponse.
@@ -8209,7 +6976,7 @@ type ModelSourceErrorResponse struct {
 	Error ModelSourceError `json:"error"`
 }
 
-// ModelSourceMode Active model source mode on a Local Computer.
+// ModelSourceMode Active model source mode on a Local Computer. local is the retired local model source, reported only by a Computer whose kit still records it; switch such a Computer to subscription or byok.
 type ModelSourceMode string
 
 // ModelSourceRuntime Agent runtime harness driving turns on the Computer.
@@ -8221,7 +6988,7 @@ type ModelSourceStatus struct {
 	Byok       ByokSummary `json:"byok"`
 	GatewayUrl *string     `json:"gateway_url,omitempty"`
 
-	// Mode Active model source mode on a Local Computer.
+	// Mode Active model source mode on a Local Computer. local is the retired local model source, reported only by a Computer whose kit still records it; switch such a Computer to subscription or byok.
 	Mode            ModelSourceMode       `json:"mode"`
 	ReasoningEffort *AgentReasoningEffort `json:"reasoning_effort,omitempty"`
 
@@ -8232,7 +6999,7 @@ type ModelSourceStatus struct {
 	RuntimeModel string `json:"runtime_model"`
 }
 
-// ModelSourceSwitchRequest Owner request to switch a Computer between local models, native subscriptions, and BYOK on Bifrost. When active Runs exist on the Computer's affected Agents and force_terminate is false, TeamHub refuses with 409 AGENT_HAS_ACTIVE_RUNS; retrying with force_terminate true terminates those Runs and applies the switch.
+// ModelSourceSwitchRequest Owner request to switch a Computer between native subscriptions and BYOK on Bifrost. When active Runs exist on the Computer's affected Agents and force_terminate is false, TeamHub refuses with 409 AGENT_HAS_ACTIVE_RUNS; retrying with force_terminate true terminates those Runs and applies the switch.
 type ModelSourceSwitchRequest struct {
 	// Byok Upstream endpoint configuration supplied by the Computer owner. Requests go to base_url + path + endpoint in protocol, and models are listed at base_url + path + /models. The API key is never persisted in TeamHub or Agent Service; only the Local Computer stores it in a private 0600 file.
 	Byok *ByokInput `json:"byok,omitempty"`
@@ -8240,15 +7007,15 @@ type ModelSourceSwitchRequest struct {
 	// ForceTerminate True ends running work on the Computer's Agents; absent means false.
 	ForceTerminate *bool `json:"force_terminate,omitempty"`
 
-	// LocalModelId Stable localmodels library id: catalog id and variant, such as qwen3-4b:Q4_K_M.
-	LocalModelId *LocalModelId `json:"local_model_id,omitempty"`
-
-	// Mode Active model source mode on a Local Computer.
-	Mode ModelSourceMode `json:"mode"`
+	// Mode Model source mode a switch can select on a Local Computer.
+	Mode ModelSourceTargetMode `json:"mode"`
 
 	// Runtime Agent runtime harness driving turns on the Computer.
 	Runtime *ModelSourceRuntime `json:"runtime,omitempty"`
 }
+
+// ModelSourceTargetMode Model source mode a switch can select on a Local Computer.
+type ModelSourceTargetMode string
 
 // ModelSourceView Current model source state of one Local Computer as viewed from Settings.
 type ModelSourceView struct {
@@ -10726,9 +9493,6 @@ type Gone = ErrorResponse
 // InternalError defines model for InternalError.
 type InternalError = ErrorResponse
 
-// LocalModelsRefused defines model for LocalModelsRefused.
-type LocalModelsRefused = LocalModelsErrorResponse
-
 // ModelSourceRefused defines model for ModelSourceRefused.
 type ModelSourceRefused = ModelSourceErrorResponse
 
@@ -11373,9 +10137,6 @@ type CreateLocalComputerEnrollmentJSONRequestBody = LocalComputerEnrollmentCreat
 
 // PutLocalComputerBrowserConnectionJSONRequestBody defines body for PutLocalComputerBrowserConnection for application/json ContentType.
 type PutLocalComputerBrowserConnectionJSONRequestBody = BrowserConnectionConfigureRequest
-
-// ActOnLocalComputerModelJSONRequestBody defines body for ActOnLocalComputerModel for application/json ContentType.
-type ActOnLocalComputerModelJSONRequestBody = LocalModelActionRequest
 
 // SwitchLocalComputerModelSourceJSONRequestBody defines body for SwitchLocalComputerModelSource for application/json ContentType.
 type SwitchLocalComputerModelSourceJSONRequestBody = ModelSourceSwitchRequest

@@ -3,10 +3,6 @@ import {
   type RuntimeExecutionFailure,
 } from "../executor/provider.js";
 import type {
-  LocalModelActionAck,
-  LocalModelActionCommand,
-} from "./runner-local-models.js";
-import type {
   BrowserConnectionStatus,
   ByokConfigInput,
   ByokModelList,
@@ -55,19 +51,10 @@ export const FIRST_BYOK_ENDPOINT_COMPUTER_VERSION = "0.56.0";
 // `operation.prepare`, and `operation.start`. An older Computer rejects the
 // unknown field and closes the connection, so the field is omitted for it.
 export const FIRST_STOP_HOOK_COMPUTER_VERSION = "0.57.0";
-// The first release that understands the `local_models_diagnostics` welcome
-// feature and gates extended local-model availability reasons, refusal codes,
-// and debug-mode metadata behind it.
-export const FIRST_LOCAL_MODELS_DIAGNOSTICS_COMPUTER_VERSION = "0.58.0";
 // The first release that understands the `model_invoke_outcomes` welcome
 // feature and emits `context_too_long` and `unsupported` on executed
 // `model_invoke`.
 export const FIRST_MODEL_INVOKE_OUTCOMES_COMPUTER_VERSION = "0.60.0";
-
-// The first release that understands the `local_models_engine` welcome feature
-// and gates per-model engine, engine_label, concurrency, and host_ram_bytes
-// fields behind it.
-export const FIRST_LOCAL_MODELS_ENGINE_COMPUTER_VERSION = "0.61.0";
 
 // The first release that decodes an explicit `model` on `execute`
 // `model_invoke`. An older Computer rejects the unknown field and closes the
@@ -79,10 +66,6 @@ export const FIRST_MODEL_INVOKE_MODEL_COMPUTER_VERSION = "0.62.0";
 // Older Computers reject unknown envelope fields and close the connection, so
 // the field is omitted for them.
 export const FIRST_PREVIOUS_SESSION_COMPUTER_VERSION = "0.63.0";
-
-// The first release that understands the `local_models_concurrency_probe`
-// welcome feature and gates per-model `concurrency_probing` behind it.
-export const FIRST_LOCAL_MODELS_CONCURRENCY_PROBE_COMPUTER_VERSION = "0.64.0";
 
 // The first release that decodes `"pi"` in `SessionCompact.runtime_type`.
 // Older Computers reject `"pi"` in `SessionCompact.runtime_type` and close the
@@ -98,16 +81,6 @@ export const FIRST_ANTIGRAVITY_HISTORY_COMPUTER_VERSION = "0.67.0";
 
 // The first release that decodes Antigravity as a `model_invoke` Runtime.
 export const FIRST_ANTIGRAVITY_MODEL_INVOKE_COMPUTER_VERSION = "0.67.0";
-
-// The first release that decodes `wake_local_model` on `execute`
-// `model_invoke`. An older Computer rejects the unknown field and closes the
-// connection, so the field is omitted for it.
-export const FIRST_MODEL_INVOKE_WAKE_LOCAL_MODEL_COMPUTER_VERSION = "0.69.0";
-
-// The first release that decodes `force` on `execute` `local_models` (for
-// load). An older Computer rejects the unknown field and closes the
-// connection, so force-load actions are refused before sending.
-export const FIRST_LOCAL_MODELS_FORCE_LOAD_COMPUTER_VERSION = "0.70.0";
 
 const COMPUTER_RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -145,8 +118,6 @@ export interface LocalComputerModel {
   /** How the Runtime reaches the model: through a configured gateway (api)
    * or the signed-in account (subscription). */
   readonly link?: "api" | "subscription";
-  /** Verified effective concurrency reported by the Computer when known. */
-  readonly concurrency?: number;
 }
 
 export type LocalReasoningEffort = string;
@@ -217,10 +188,6 @@ export interface LocalComputerManagement {
   computerPermissions?(
     command: LocalComputerPermissionCommand,
   ): Promise<LocalComputerPermissionStatus>;
-
-  actOnLocalModels?(
-    command: LocalModelActionCommand,
-  ): Promise<LocalModelActionAck>;
 
   modelSource?(command: LocalModelSourceCommand): Promise<{
     readonly status?: ModelSourceStatus;
@@ -447,9 +414,8 @@ export interface LocalModelSourceCommand {
   readonly ownerActorId: string;
   readonly computerId: string;
   readonly action: "status" | "test" | "models" | "apply";
-  readonly mode?: "local" | "subscription" | "byok";
+  readonly mode?: "subscription" | "byok";
   readonly runtime?: LocalRuntimeType;
-  readonly localModelId?: string;
   readonly byok?: ByokConfigInput;
   readonly signal?: AbortSignal;
 }

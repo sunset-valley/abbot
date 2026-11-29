@@ -76,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
 ```
 
 它会检查硬件，经你确认后安装本地模型，并把这台电脑连接到服务端。加 `--help` 查看日常命令，
-其他模型配置见 [docs/local-inference.md](docs/local-inference.md)。
+其他模型配置见 [docs/model-source.md](docs/model-source.md)。
 
 **从 Linger 迁移：** 数据库和配置不用动。在运行部署的机器上（bot.ihugo.cc 跑在一台 Mac mini 上）
 把代码仓库换成本仓库，重新构建 `web` 服务；其他服务和 Linger 兼容。
