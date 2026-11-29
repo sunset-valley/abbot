@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,9 +13,6 @@ import (
 )
 
 func TestPiAuthenticationPreservesClosedContextStage(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	// Every case runs one shared executable: macOS scans each new executable
 	// on its first run, which can outlast the probe's one second budget.
 	program := filepath.Join(t.TempDir(), "pi")

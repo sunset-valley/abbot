@@ -3,10 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, lstat, open } from "node:fs/promises";
 import path from "node:path";
 import { readExactHostFile } from "./files/host-file-reader.js";
-import {
-  syncHostDirectory,
-  protectWindowsDirectories,
-} from "./files/host-file-system.js";
+import { syncHostDirectory } from "./files/host-file-system.js";
 import { CliError } from "./errors.js";
 import {
   record,
@@ -17,7 +14,6 @@ import {
 const maxBytes = 16 * 1024 * 1024;
 async function directory(runtime: ConnectorRuntime): Promise<string> {
   let dir = runtime.context.stateRoot;
-  const dirs = [];
   for (const part of [
     ".teamhub",
     "connector-pages",
@@ -35,9 +31,7 @@ async function directory(runtime: ConnectorRuntime): Promise<string> {
         "state_unavailable",
         "The private pagination directory is invalid.",
       );
-    dirs.push(dir);
   }
-  await protectWindowsDirectories(dirs);
   return dir;
 }
 // Some provider tools have no page-size control. Retain unconsumed rows in an

@@ -81,10 +81,6 @@ export interface ComputerDaemonOptions {
   >;
   // Quits and starts the app again, for a Screen Recording grant to apply.
   readonly relaunch?: () => void;
-  // Gives the given directories and the files directly in them an owner-only
-  // ACL before the first launch. Only set on Windows, where Node's file modes
-  // do nothing and the daemon refuses a config other users could read.
-  readonly protect?: (directories: readonly string[]) => Promise<void>;
   // Development override pointing the daemon's localmodels runner at a local
   // llm-inference-lab checkout, even when connecting directly to `pnpm dev`.
   readonly devLocalmodels?: LocalmodelsComputerTool;
@@ -141,19 +137,17 @@ const RUNTIME_PATHS = {
 // The daemon's environment: the app's, with the runtime the local server's
 // installer set up (its executables and profiles: CODEX_HOME,
 // CLAUDE_CONFIG_DIR, PI_CODING_AGENT_DIR) in place of what was inherited.
-// Windows names are case-insensitive, so an inherited "Codex_Home" goes too.
 export const daemonEnvironment = (
   env: Readonly<Record<string, string>>,
   runtime: Readonly<Record<string, string>> | undefined,
-  platformPath: typeof path = path,
 ): Record<string, string> => {
   const own = Object.entries(runtime ?? {}).filter(([, value]) =>
-    platformPath.isAbsolute(value),
+    path.isAbsolute(value),
   );
-  const names = new Set(own.map(([name]) => name.toUpperCase()));
+  const names = new Set(own.map(([name]) => name));
   return {
     ...Object.fromEntries(
-      Object.entries(env).filter(([name]) => !names.has(name.toUpperCase())),
+      Object.entries(env).filter(([name]) => !names.has(name)),
     ),
     ...Object.fromEntries(own),
   };
@@ -169,23 +163,21 @@ export const daemonConfig = (
     readonly teamhubCliDirectory?: string;
     readonly defaultDisplayName?: string;
     readonly env?: Readonly<Record<string, string>>;
-    readonly platformPath?: typeof path;
     readonly cuaSocket?: string;
   },
 ) => {
-  const platformPath = options.platformPath ?? path;
   const runtimePaths: Record<string, string> = {};
   for (const [runtime, name] of Object.entries(RUNTIME_PATHS)) {
     const value = options.env?.[name];
-    if (value && platformPath.isAbsolute(value)) runtimePaths[runtime] = value;
+    if (value && path.isAbsolute(value)) runtimePaths[runtime] = value;
   }
-  const localModels = localmodelsToolFromEnvironment(options.env, platformPath);
+  const localModels = localmodelsToolFromEnvironment(options.env, path);
   return {
     runner_id: credential.computerId,
     display_name:
       config.displayName || options.defaultDisplayName || "Linger Desktop",
     gateway: { url: credential.gatewayUrl, token_env: TOKEN_ENV },
-    state_directory: platformPath.join(options.directory, "state"),
+    state_directory: path.join(options.directory, "state"),
     ...(Object.keys(runtimePaths).length > 0
       ? { runtime_paths: runtimePaths }
       : {}),
@@ -292,38 +284,15 @@ export class ComputerDaemonModule implements Module {
       ctx.bus.on("computer.runtime", () => this.#requestRestart(true)),
     );
     const env = this.#options.env ?? {};
-    const protect = this.#protect();
-    if (!(env instanceof Promise) && !protect) {
+    if (!(env instanceof Promise)) {
       this.#env = env;
       this.#launch();
       return;
     }
-    const ready = protect
-      ? Promise.all([env, protect]).then(([resolved]) => resolved)
-      : Promise.resolve(env);
-    void ready.then((resolved) => {
+    void env.then((resolved) => {
       this.#env = resolved;
       this.#launch();
     });
-  }
-
-  // A failed repair still launches the daemon: it then names the path it
-  // refuses, which setup shows.
-  #protect(): Promise<void> | undefined {
-    const protect = this.#options.protect;
-    if (!protect) return undefined;
-    const started = Date.now();
-    const directory = this.#options.directory;
-    return protect([directory, path.join(directory, "state")]).then(
-      () =>
-        this.#ctx?.log.info("computer_daemon.protected", {
-          ms: Date.now() - started,
-        }),
-      (error: unknown) =>
-        this.#ctx?.log.warn("computer_daemon.protect_failed", {
-          error: String(error),
-        }),
-    );
   }
 
   async stop(): Promise<void> {
@@ -728,8 +697,7 @@ export const spawnDaemon =
       stdio: ["pipe", "pipe", "pipe"],
       // The daemon must lead its own process group, which it stops with its
       // runtimes. It still exits with the app: its stdin closes then.
-      detached: process.platform !== "win32",
-      windowsHide: true,
+      detached: true,
     });
     const log = createWriteStream(logFile, { flags: "a", mode: 0o600 });
     // A full disk can break the log while the daemon is still serving. Keep
@@ -789,8 +757,7 @@ export const spawnDaemon =
       // Its whole process group, for a daemon that hangs.
       kill: () => {
         try {
-          if (process.platform !== "win32" && child.pid)
-            process.kill(-child.pid, "SIGKILL");
+          if (child.pid) process.kill(-child.pid, "SIGKILL");
           else child.kill("SIGKILL");
         } catch {
           // Already exited.
@@ -798,38 +765,3 @@ export const spawnDaemon =
       },
     };
   };
-
-// Runs the daemon's Windows platform helper, which applies an owner-only ACL
-// to each directory and the files directly in it.
-export const protectWithDaemon =
-  (executable: string, timeoutMs = 60_000) =>
-  (directories: readonly string[]): Promise<void> =>
-    new Promise((resolve, reject) => {
-      const child = spawn(executable, ["platform"], {
-        stdio: ["pipe", "ignore", "pipe"],
-        windowsHide: true,
-        timeout: timeoutMs,
-      });
-      let stderr = "";
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk: string) => {
-        stderr = (stderr + chunk).slice(-2_000);
-      });
-      child.on("error", reject);
-      child.on("close", (code) => {
-        if (code === 0) resolve();
-        else
-          reject(
-            new Error(
-              stderr.trim() || `platform helper exited ${String(code)}`,
-            ),
-          );
-      });
-      child.stdin.on("error", () => {});
-      child.stdin.end(
-        JSON.stringify({
-          action: "protect-private-directories",
-          paths: directories,
-        }),
-      );
-    });

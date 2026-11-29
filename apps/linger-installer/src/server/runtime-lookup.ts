@@ -15,10 +15,9 @@ interface Entry<T> {
 }
 
 /**
- * The runtime paths the desktop asks for once an install finishes. On
- * Windows that lookup can run for minutes (a runtime status probe, then
- * private file and pinned tool checks), and the desktop may stop waiting
- * before it ends. Each instance runs one lookup at a time; a caller who asks
+ * The runtime paths the desktop asks for once an install finishes. That
+ * lookup can take a while (a runtime status probe, then private file and
+ * pinned tool checks), and the desktop may stop waiting before it ends. Each instance runs one lookup at a time; a caller who asks
  * again joins it, and a finished answer is kept for a while, so a retry or
  * a relaunch picks up work that finished after the first caller left
  * instead of starting it over. The runtime descriptors an install inspected

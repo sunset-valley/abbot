@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
@@ -34,9 +33,6 @@ while IFS= read -r line; do :; done`
 
 func TestRuntimeMonitorFollowsClaudeEntryAfterUpgradeAndWaitsForIdle(t *testing.T) {
 	isolateClaudeKeychain(t)
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	root := t.TempDir()
 	entry, oldVersion, newVersion := filepath.Join(root, "claude"), filepath.Join(root, "2.1.290"), filepath.Join(root, "2.1.295")
 	writeUpgradeClaude(t, oldVersion, "2.1.290", "true", upgradeClaudeProtocol)
@@ -95,9 +91,6 @@ func TestRuntimeMonitorFollowsClaudeEntryAfterUpgradeAndWaitsForIdle(t *testing.
 
 func TestClaudeUpgradeKeepsVersionProtocolAndAuthenticationFailuresDistinct(t *testing.T) {
 	isolateClaudeKeychain(t)
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	for _, test := range []struct{ name, version, authentication, protocol, status, code string }{
 		{"version", "0.0.1", "true", upgradeClaudeProtocol, "incompatible", "RUNTIME_INCOMPATIBLE"},
 		{"protocol", "2.1.295", "true", "exit 2", "incompatible", "RUNTIME_INCOMPATIBLE"},

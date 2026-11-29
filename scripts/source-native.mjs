@@ -48,12 +48,8 @@ export function pnpmInstallArguments(projects, store) {
 }
 
 // Native TeamHub's build output, beside the checkout's other build products.
-export function teamhubBinary(repo, platform = process.platform) {
-  return path.join(
-    repo,
-    ".simplexai-runtime/teamhub",
-    platform === "win32" ? "teamhub.exe" : "teamhub",
-  );
+export function teamhubBinary(repo) {
+  return path.join(repo, ".simplexai-runtime/teamhub/teamhub");
 }
 
 // TeamHub commands a desktop build compiled from this source package for
@@ -77,7 +73,7 @@ export function readPrebuilt(
   if (manifest.target !== target) return;
   return Object.fromEntries(
     Object.entries(manifest.binaries).map(([name, binary]) => {
-      if (!/^[\w-]+(?:\.exe)?$/.test(binary.file))
+      if (!/^[\w-]+$/.test(binary.file))
         throw new Error(`Invalid prebuilt TeamHub file ${binary.file}`);
       return [
         name,
@@ -201,8 +197,7 @@ export function planNativeCommand(
           verify: prebuilt.teamhub.sha256,
         };
       // A user install never edits the source, so it builds once and runs the
-      // binary instead of a watcher: no air download, no rebuild shell (on
-      // Windows, PowerShell), and Windows gets the .exe it can run.
+      // binary instead of a watcher: no air download and no rebuild shell.
       return {
         command: go,
         args: ["build", "-o", teamhubBinary(repo), "./cmd/teamhub"],
@@ -271,9 +266,8 @@ if (
   const repo = path.resolve(import.meta.dirname, "..");
   const [operation, ...extra] = process.argv.slice(2);
   if (extra.length) throw new Error("Expected source-native.mjs OPERATION");
-  // The checkout's environment merges in this process, so the service is the
-  // only process this one starts (Windows cannot replace a process; there a
-  // launcher in between would stay resident beside each service).
+  // The checkout's environment merges in this process, which then becomes
+  // the service, so no launcher stays resident beside it.
   const base = localEnvironment(repo);
   const plan = planNativeCommand(
     operation,
@@ -292,7 +286,6 @@ if (
       cwd: plan.cwd,
       env,
       stdio: "inherit",
-      windowsHide: true,
     });
     if (build.status !== 0) {
       console.error(

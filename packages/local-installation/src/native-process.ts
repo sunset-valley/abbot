@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { atomicPrivate, privateDirectory, readPrivate } from "./instance.js";
 import { linuxNodeFdHygieneArgs } from "./native-process-fds.js";
-import { runProcess, windowsTreeTermination } from "./process.js";
+import { runProcess } from "./process.js";
 import {
   darwinBirthInCLocale,
   legacyDarwinIdentity,
@@ -15,11 +15,6 @@ import {
   nativeProcessIdentity as observed,
   nativeLeaseProcesses,
   posixLivePids,
-  windowsLeaseTree,
-  windowsProcesses,
-  windowsSnapshot,
-  type WindowsProcess,
-  type WindowsSnapshot,
 } from "./native-process-identity.js";
 
 export type NativeService =
@@ -83,8 +78,7 @@ function stopRequest(root: string, name: NativeService, lease: string) {
   return path.join(root, "native", "processes", `${name}.${lease}.stop`);
 }
 // Only its presence counts, so appending nothing inside the private processes
-// directory is enough: it changes no file a link could point at, and skips
-// the ACL check a private write costs on Windows.
+// directory is enough: it changes no file a link could point at.
 async function requestStop(file: string) {
   await writeFile(file, "", { flag: "a", mode: 0o600 });
 }
@@ -135,9 +129,7 @@ async function adoptLegacyDarwinBirth(
 }
 async function stillLive(pid: number): Promise<boolean> {
   try {
-    if (process.platform === "win32") {
-      // Windows has no zombies; an exited PID is gone.
-    } else if (process.platform === "linux") {
+    if (process.platform === "linux") {
       const info = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
       if (info.slice(info.lastIndexOf(")") + 2).startsWith("Z")) return false;
     } else {
@@ -170,8 +162,6 @@ async function stillLive(pid: number): Promise<boolean> {
   }
 }
 async function groupLive(group: number): Promise<boolean> {
-  // Windows has no process groups; the leader is the whole group.
-  if (process.platform === "win32") return stillLive(group);
   if (process.platform === "linux")
     return (await linuxProcessStates(true)).some(
       (process) => process.group === group && process.state !== "Z",
@@ -191,28 +181,9 @@ async function groupLive(group: number): Promise<boolean> {
       return Number(pgid) === group && !state?.startsWith("Z");
     });
 }
-/** The recorded supervisor and what it started, or nothing when it is gone. */
-function recordedTree(
-  processes: WindowsProcess[],
-  record: Pick<Lease, "pid" | "birth" | "lease">,
-): WindowsProcess[] {
-  const tree = windowsLeaseTree(processes, record.lease);
-  const owner = tree[0];
-  return owner?.pid === record.pid &&
-    `win32:${owner.pid}:${owner.created}` === record.birth
-    ? tree
-    : [];
-}
-/**
- * Whether the recorded supervisor still runs its service. On Windows a
- * supervisor left with no process under it serves nothing, and one from an
- * earlier release may never exit on its own; counting it as running kept
- * every start waiting for a service that was gone.
- */
+/** Whether the recorded supervisor still runs its service. */
 async function serving(record: Lease): Promise<boolean> {
-  if (process.platform !== "win32")
-    return (await observed(record.pid, record.lease)) === record.birth;
-  return recordedTree(await windowsProcesses(), record).length > 1;
+  return (await observed(record.pid, record.lease)) === record.birth;
 }
 export async function inspectNativeProcess(
   root: string,
@@ -222,29 +193,12 @@ export async function inspectNativeProcess(
   if (!record) return { running: false };
   return { running: await serving(record), pid: record.pid };
 }
-/**
- * Inspects multiple native services together. On Windows this reuses one
- * process snapshot across all recorded services and skips enumeration when no
- * service has a saved record.
- */
+/** Inspects multiple native services together. */
 export async function inspectNativeProcesses(
   root: string,
   names: readonly NativeService[],
 ): Promise<NativeProcessState[]> {
-  if (process.platform !== "win32")
-    return Promise.all(names.map((name) => inspectNativeProcess(root, name)));
-  const records = await Promise.all(names.map((name) => stored(root, name)));
-  if (records.every((record) => !record))
-    return names.map(() => ({ running: false }));
-  const snapshot = await windowsProcesses();
-  return records.map((record) =>
-    record
-      ? {
-          running: recordedTree(snapshot, record).length > 1,
-          pid: record.pid,
-        }
-      : { running: false },
-  );
+  return Promise.all(names.map((name) => inspectNativeProcess(root, name)));
 }
 export interface NativeListener {
   name: NativeService;
@@ -252,40 +206,16 @@ export interface NativeListener {
 }
 export interface NativeListenerState {
   running: boolean;
-  /**
-   * Windows only: the PID of a process outside the service's recorded tree
-   * that listens on its port. The service cannot serve there, and a health
-   * check on that port reaches the other process.
-   */
-  foreign?: number;
 }
-/** Whether each service runs and, on Windows, whether its port is its own. */
+/** Whether the service that should listen on each port runs. */
 export async function inspectNativeListeners(
   root: string,
   listeners: NativeListener[],
 ): Promise<NativeListenerState[]> {
-  if (process.platform !== "win32")
-    return Promise.all(
-      listeners.map(async ({ name }) => ({
-        running: (await inspectNativeProcess(root, name)).running,
-      })),
-    );
-  const snapshot = await windowsSnapshot(
-    process.env.SystemRoot ?? "C:\\Windows",
-  );
   return Promise.all(
-    listeners.map(async ({ name, port }) => {
-      const record = await stored(root, name);
-      const tree = record ? recordedTree(snapshot.processes, record) : [];
-      const owner = snapshot.listeners.get(port);
-      return {
-        running: tree.length > 1,
-        ...(owner !== undefined &&
-        !tree.some((candidate) => candidate.pid === owner)
-          ? { foreign: owner }
-          : {}),
-      };
-    }),
+    listeners.map(async ({ name }) => ({
+      running: (await inspectNativeProcess(root, name)).running,
+    })),
   );
 }
 interface NativeConfiguration {
@@ -326,12 +256,6 @@ export async function startNativeProcess(
     redactions?: string[];
     restartOnConfigurationChange?: boolean;
     /**
-     * Windows: start the service from a copy of the supervisor's token with
-     * Administrators disabled. The same service either way, so this is not
-     * part of the configuration.
-     */
-    withoutAdministrators?: boolean;
-    /**
      * Restart the service when it exits unasked. How it is supervised is not
      * part of the configuration, so a running service keeps its supervisor.
      */
@@ -356,13 +280,7 @@ export async function startNativeProcess(
     }
     return { running: true, pid: existing.pid };
   }
-  if (existing && process.platform === "win32") {
-    // The lease names the supervisor on its command line, so whatever is
-    // still on it, such as a supervisor that outlived its service, is this
-    // service's own to end. A recorded PID alone proves nothing on Windows,
-    // which reuses PIDs quickly.
-    await stopNativeProcess(options.root, options.name);
-  } else if (existing) {
+  if (existing) {
     // A supervisor killed with the app (a forced quit, a crash) leaves its
     // service running without it. The unguessable lease in their
     // environment proves those processes are this service's own, so they
@@ -395,7 +313,6 @@ export async function startNativeProcess(
       args: options.args,
       cwd: options.cwd,
       env: { ...options.env, [leaseKey]: lease },
-      ...(options.withoutAdministrators ? { withoutAdministrators: true } : {}),
       ...(options.restartOnExit ? { restart: options.restartOnExit } : {}),
       log: location.log,
       redactions: [
@@ -429,13 +346,8 @@ export async function startNativeProcess(
       env: {
         [leaseKey]: lease,
         PATH: process.env.PATH,
-        // Windows processes cannot load system libraries without it.
-        ...(process.platform === "win32"
-          ? { SystemRoot: process.env.SystemRoot }
-          : {}),
       },
       detached: true,
-      windowsHide: true,
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     },
   );
@@ -485,17 +397,6 @@ export async function startNativeProcess(
     return { running: true, pid: child.pid };
   } catch (error) {
     // A failed record write must not leave an unmanageable owned group behind.
-    if (process.platform === "win32") {
-      await stopWindowsTree(options.name, lease).catch((failure: unknown) => {
-        throw new Error(
-          `Native ${options.name} failed to stop after identity persistence failed.`,
-          { cause: failure },
-        );
-      });
-      if (child.connected) child.disconnect();
-      child.unref();
-      throw error;
-    }
     const deadline = Date.now() + 5_000;
     for (;;) {
       const owned = await nativeLeaseProcesses(lease);
@@ -561,8 +462,6 @@ async function endUnreapedGroup(child: ChildProcess): Promise<void> {
  * program: none of the service's own processes are left.
  */
 export const NATIVE_PROCESS_REPLACED = "NATIVE_PROCESS_REPLACED";
-export const NATIVE_PROCESS_IDENTITY_UNVERIFIED =
-  "NATIVE_PROCESS_IDENTITY_UNVERIFIED";
 export const NATIVE_PROCESS_SIGNAL_DENIED = "NATIVE_PROCESS_SIGNAL_DENIED";
 
 async function signalLeasedProcess(
@@ -610,10 +509,6 @@ export async function stopNativeProcess(
   /** How long POSIX descendants get to exit on SIGINT before SIGKILL; tests shorten it. */
   interruptMs = 12_000,
 ): Promise<void> {
-  if (process.platform === "win32") {
-    await stopWindowsBatch(root, [name], {});
-    return;
-  }
   const record = await stored(root, name);
   if (!record) return;
   // Before any signal, so the supervisor never restarts what this ends.
@@ -628,10 +523,8 @@ export interface StopNativeProcessesOptions {
   /** How long POSIX descendants get to exit on SIGINT before SIGKILL; tests shorten it. */
   interruptMs?: number;
   /**
-   * Invoked in `names` order as each service finishes or fails. On POSIX,
-   * `durationMs` is each service's isolated stop time; on Windows batch
-   * shutdown (where services stop concurrently across shared snapshots),
-   * `durationMs` is cumulative elapsed time from the start of the batch.
+   * Invoked in `names` order as each service finishes or fails, with its
+   * isolated stop time.
    */
   onServiceDone?: (
     name: NativeService,
@@ -640,48 +533,35 @@ export interface StopNativeProcessesOptions {
   ) => void;
 }
 /**
- * Stops multiple native services in dependency order. POSIX stops services
- * sequentially so each gets its own graceful SIGINT drain. Windows batches
- * snapshot enumeration across all services: record-load failures, Pass 1
- * identity-verification failures, and `.stop` write failures stop before
- * signalling downstream services so they stay untouched; once Pass 1 begins
- * terminating verified services' children in dependency order, a later failure
- * (such as a 12-second deadline timeout or record cleanup error on an earlier
- * service) still surfaces at that earlier service while verified downstream
- * services may already have been terminated.
+ * Stops multiple native services in dependency order, one after another, so
+ * each gets its own graceful SIGINT drain.
  */
 export async function stopNativeProcesses(
   root: string,
   names: readonly NativeService[],
   options: StopNativeProcessesOptions = {},
 ): Promise<void> {
-  if (process.platform !== "win32") {
-    for (const name of names) {
-      options.signal?.throwIfAborted();
-      const startedAt = Date.now();
-      try {
-        await stopNativeProcess(root, name, options.interruptMs);
-      } catch (error) {
-        options.onServiceDone?.(name, Date.now() - startedAt, error);
-        throw error;
-      }
-      options.onServiceDone?.(name, Date.now() - startedAt);
+  for (const name of names) {
+    options.signal?.throwIfAborted();
+    const startedAt = Date.now();
+    try {
+      await stopNativeProcess(root, name, options.interruptMs);
+    } catch (error) {
+      options.onServiceDone?.(name, Date.now() - startedAt, error);
+      throw error;
     }
-    return;
+    options.onServiceDone?.(name, Date.now() - startedAt);
   }
-  await stopWindowsBatch(root, names, options);
 }
 const STOP_POLL_MS = [20, 40, 80, 100] as const;
 const POSIX_LEASE_REFRESH_MS = 500;
-const WINDOWS_EXIT_WAIT_MS = 500;
-const WINDOWS_SUPERVISOR_SELF_EXIT_WAIT_MS = 150;
 
 function pollDelay(attempt: number): Promise<void> {
   return delay(STOP_POLL_MS[Math.min(attempt, STOP_POLL_MS.length - 1)]);
 }
 
 /**
- * macOS and Linux: ends the supervisor holding the lease and everything
+ * Ends the supervisor holding the lease and everything
  * under it, SIGINT first and SIGKILL for what outlives `interruptMs`.
  */
 async function stopLease(
@@ -812,593 +692,12 @@ async function stopLease(
   }
 }
 
-function terminate(pid: number) {
-  try {
-    // Windows has no signals: every kill is TerminateProcess.
-    process.kill(pid, "SIGKILL");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-  }
-}
-function terminateBestEffort(pids: readonly number[]) {
-  for (const pid of pids) {
-    try {
-      terminate(pid);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
-    }
-  }
-}
-/**
- * Polls Windows PID liveness with `process.kill(pid, 0)` until every PID exits
- * or the bounded wait window / overall deadline expires. Tight bounding ensures
- * an immediately reused PID never stalls shutdown.
- */
-async function waitWindowsPidsExited(
-  pids: readonly number[],
-  maxWaitMs: number,
-  deadline: number,
-): Promise<boolean> {
-  let pending = [...new Set(pids)];
-  if (!pending.length) return true;
-  const waitUntil = Math.min(deadline, Date.now() + maxWaitMs);
-  for (let attempt = 0; ; attempt++) {
-    const alive: number[] = [];
-    for (const pid of pending) {
-      if (await stillLive(pid)) alive.push(pid);
-    }
-    if (!alive.length) return true;
-    const remaining = waitUntil - Date.now();
-    if (remaining <= 0) return false;
-    pending = alive;
-    await delay(
-      Math.min(
-        STOP_POLL_MS[Math.min(attempt, STOP_POLL_MS.length - 1)]!,
-        remaining,
-      ),
-    );
-  }
-}
-/** Deepest first, so that no process loses the parent that links it here. */
-export function windowsTerminationOrder(tree: WindowsProcess[]): number[] {
-  return tree.map((candidate) => candidate.pid).reverse();
-}
-function inspectWindowsStopEntry(
-  snapshot: WindowsProcess[],
-  lease: string,
-  record: Pick<Lease, "pid" | "birth">,
-) {
-  const tree = windowsLeaseTree(snapshot, lease);
-  const unverified =
-    tree[0]?.pid !== record.pid
-      ? snapshot.find(
-          ({ pid, created }) =>
-            pid === record.pid && `win32:${pid}:${created}` === record.birth,
-        )
-      : undefined;
-  return { snapshot, tree, unverified };
-}
-function toError(error: unknown): Error {
-  return error instanceof Error
-    ? error
-    : new Error(String(error), { cause: error });
-}
-
-async function windowsStopSnapshot(
-  name: NativeService,
-  lease: string,
-  record: Pick<Lease, "pid" | "birth">,
-): Promise<{ snapshot: WindowsProcess[]; tree: WindowsProcess[] }> {
-  let current = inspectWindowsStopEntry(
-    await windowsProcesses(),
-    lease,
-    record,
-  );
-  // If a process exits during CIM enumeration, its PID and birth can still
-  // appear in that snapshot even though its command line could not be read.
-  // A fresh snapshot distinguishes that from a live, unverifiable process.
-  if (current.unverified?.command === "")
-    current = inspectWindowsStopEntry(await windowsProcesses(), lease, record);
-  if (current.unverified) {
-    throw Object.assign(
-      new Error(
-        `Native ${name} process identity cannot be verified; identity record retained.`,
-      ),
-      { code: NATIVE_PROCESS_IDENTITY_UNVERIFIED },
-    );
-  }
-  return current;
-}
-
-/**
- * Ends an unrecorded supervisor holding `lease` and everything under it
- * (startup rollback after failed identity persistence). Windows links a child
- * only through its parent's PID, so each pass ends one snapshot's processes
- * leaves first; the supervisor, whose command line carries the lease that
- * finds the tree, goes only once nothing is left under it.
- */
-async function stopWindowsTree(name: NativeService, lease: string) {
-  const deadline = Date.now() + 12_000;
-  for (;;) {
-    const tree = windowsLeaseTree(await windowsProcesses(), lease);
-    if (!tree.length) return;
-    if (Date.now() >= deadline) throw new Error(`Native ${name} did not stop.`);
-    const order = windowsTerminationOrder(tree);
-    if (tree.length > 1) {
-      const children = order.slice(0, -1);
-      terminateBestEffort(children);
-      const childrenExited = await waitWindowsPidsExited(
-        children,
-        WINDOWS_EXIT_WAIT_MS,
-        deadline,
-      );
-      if (childrenExited) {
-        await waitWindowsPidsExited(
-          [tree[0]!.pid],
-          WINDOWS_SUPERVISOR_SELF_EXIT_WAIT_MS,
-          deadline,
-        );
-      }
-    } else {
-      terminateBestEffort(order);
-      await waitWindowsPidsExited(order, WINDOWS_EXIT_WAIT_MS, deadline);
-    }
-  }
-}
-
-interface WindowsBatchEntry {
-  name: NativeService;
-  record?: Lease;
-  request?: string;
-  stopWritten: boolean;
-  done: boolean;
-  error?: Error;
-  finishedAt?: number;
-}
-
-async function readWindowsBatchSnapshot(
-  active: readonly (WindowsBatchEntry & { record: Lease })[],
-): Promise<{
-  snapshot: WindowsProcess[];
-  inspected: Map<WindowsBatchEntry, ReturnType<typeof inspectWindowsStopEntry>>;
-}> {
-  const retriedEmpty = new Set<WindowsBatchEntry>();
-  for (;;) {
-    const snapshot = await windowsProcesses();
-    const inspected = new Map(
-      active.map((entry) => [
-        entry,
-        inspectWindowsStopEntry(snapshot, entry.record.lease, entry.record),
-      ]),
-    );
-    // If any recorded process exited mid-CIM enumeration, its PID and birth
-    // can appear once without a command line; give each entry its own retry
-    // so staggered exits across services never starve one another.
-    const needsRetry = active.filter(
-      (entry) =>
-        inspected.get(entry)!.unverified?.command === "" &&
-        !retriedEmpty.has(entry),
-    );
-    if (!needsRetry.length) return { snapshot, inspected };
-    for (const entry of needsRetry) retriedEmpty.add(entry);
-  }
-}
-
-async function stopWindowsBatch(
-  root: string,
-  names: readonly NativeService[],
-  options: StopNativeProcessesOptions,
-): Promise<void> {
-  options.signal?.throwIfAborted();
-  if (!names.length) return;
-  const batchStartedAt = Date.now();
-  const entries: WindowsBatchEntry[] = await Promise.all(
-    names.map(async (name): Promise<WindowsBatchEntry> => {
-      try {
-        const record = await stored(root, name);
-        return {
-          name,
-          record,
-          request: record ? stopRequest(root, name, record.lease) : undefined,
-          stopWritten: false,
-          done: !record,
-          ...(record ? {} : { finishedAt: Date.now() }),
-        };
-      } catch (error) {
-        return {
-          name,
-          stopWritten: false,
-          done: false,
-          error: toError(error),
-          finishedAt: Date.now(),
-        };
-      }
-    }),
-  );
-
-  let reportedIndex = 0;
-  let reportedFailure = false;
-  const flushReported = () => {
-    while (reportedIndex < entries.length) {
-      const entry = entries[reportedIndex]!;
-      if (entry.error !== undefined) {
-        const elapsed = Math.max(
-          0,
-          (entry.finishedAt ?? Date.now()) - batchStartedAt,
-        );
-        reportedIndex += 1;
-        reportedFailure = true;
-        options.onServiceDone?.(entry.name, elapsed, entry.error);
-        throw entry.error;
-      }
-      if (!entry.done) break;
-      const elapsed = Math.max(
-        0,
-        (entry.finishedAt ?? Date.now()) - batchStartedAt,
-      );
-      reportedIndex += 1;
-      options.onServiceDone?.(entry.name, elapsed);
-    }
-  };
-
-  // Stop before the first record that failed to load so downstream services
-  // stay untouched until earlier ones finish and the failure surfaces.
-  const firstLoadErrorIndex = entries.findIndex(
-    (entry) => entry.error !== undefined,
-  );
-  let limit = firstLoadErrorIndex >= 0 ? firstLoadErrorIndex : entries.length;
-
-  const removeEntryFiles = async (
-    entry: WindowsBatchEntry & { record: Lease },
-  ) => {
-    try {
-      await rm(paths(root, entry.name).record, { force: true });
-      await rm(entry.request!, { force: true });
-      entry.done = true;
-      entry.finishedAt = Date.now();
-    } catch (error) {
-      entry.error = toError(error);
-      entry.finishedAt = Date.now();
-      limit = Math.min(limit, entries.indexOf(entry));
-    }
-  };
-
-  flushReported();
-
-  const hasPendingRecords = () =>
-    entries
-      .slice(0, limit)
-      .some((entry) => !entry.done && entry.record !== undefined);
-
-  if (!hasPendingRecords()) {
-    flushReported();
-    return;
-  }
-
-  const deadline = batchStartedAt + 12_000;
-  try {
-    for (;;) {
-      options.signal?.throwIfAborted();
-      const active = entries
-        .slice(0, limit)
-        .filter(
-          (entry): entry is WindowsBatchEntry & { record: Lease } =>
-            !entry.done && entry.record !== undefined,
-        );
-      if (!active.length) break;
-
-      const { snapshot, inspected } = await readWindowsBatchSnapshot(active);
-
-      // Truncate at the first service that fails identity verification so
-      // earlier services finish and the error surfaces at that service; on
-      // Pass 1 this leaves it and all downstream services untouched.
-      for (let index = 0; index < limit; index++) {
-        const entry = entries[index]!;
-        if (entry.done || !entry.record) continue;
-        const result = inspected.get(entry)!;
-        if (result.unverified) {
-          entry.error = Object.assign(
-            new Error(
-              `Native ${entry.name} process identity cannot be verified; identity record retained.`,
-            ),
-            { code: NATIVE_PROCESS_IDENTITY_UNVERIFIED },
-          );
-          entry.finishedAt = Date.now();
-          limit = index;
-          break;
-        }
-      }
-
-      const cleared: Array<WindowsBatchEntry & { record: Lease }> = [];
-      for (const entry of entries.slice(0, limit)) {
-        if (entry.done || !entry.record) continue;
-        const result = inspected.get(entry)!;
-        if (!result.tree.length)
-          cleared.push(entry as WindowsBatchEntry & { record: Lease });
-      }
-
-      if (cleared.length) {
-        await Promise.all(cleared.map(removeEntryFiles));
-      }
-
-      flushReported();
-      let remaining = entries
-        .slice(0, limit)
-        .filter(
-          (entry): entry is WindowsBatchEntry & { record: Lease } =>
-            !entry.done && entry.record !== undefined,
-        );
-      if (!remaining.length) break;
-
-      // Write `.stop` request files before terminating any process (including
-      // deadline `taskkill`) so no supervisor can restart its service during
-      // batch shutdown. Sequential writes stop before downstream services if a
-      // `.stop` write fails.
-      const freshlyStopped = new Set<WindowsBatchEntry>();
-      for (const entry of remaining) {
-        if (entry.stopWritten) continue;
-        try {
-          await requestStop(entry.request!);
-          entry.stopWritten = true;
-          freshlyStopped.add(entry);
-        } catch (error) {
-          entry.error = toError(error);
-          entry.finishedAt = Date.now();
-          limit = Math.min(limit, entries.indexOf(entry));
-          break;
-        }
-      }
-      flushReported();
-      remaining = remaining.filter((entry) => entries.indexOf(entry) < limit);
-      if (!remaining.length) break;
-
-      if (Date.now() >= deadline) {
-        for (const [index, entry] of remaining.entries()) {
-          options.signal?.throwIfAborted();
-          let targetSnapshot: WindowsProcess[];
-          if (index === 0 && !freshlyStopped.has(entry)) {
-            targetSnapshot = snapshot;
-          } else {
-            // Re-read a fresh snapshot before targeting any subsequent service
-            // (a prior `endRecordedTree` can take up to 18s, during which PIDs
-            // can exit and be reused) or any entry whose `.stop` file was just
-            // written after `snapshot` was captured.
-            let fresh: { snapshot: WindowsProcess[]; tree: WindowsProcess[] };
-            try {
-              fresh = await windowsStopSnapshot(
-                entry.name,
-                entry.record.lease,
-                entry.record,
-              );
-            } catch (error) {
-              entry.error = toError(error);
-              entry.finishedAt = Date.now();
-              limit = Math.min(limit, entries.indexOf(entry));
-              break;
-            }
-            if (!fresh.tree.length) {
-              await removeEntryFiles(entry);
-              flushReported();
-              if (entry.error !== undefined) break;
-              continue;
-            }
-            targetSnapshot = fresh.snapshot;
-          }
-          let stopped: boolean;
-          try {
-            stopped = await endRecordedTree(
-              entry.name,
-              entry.record,
-              targetSnapshot,
-            );
-          } catch (error) {
-            entry.error = toError(error);
-            entry.finishedAt = Date.now();
-            limit = Math.min(limit, entries.indexOf(entry));
-            break;
-          }
-          if (stopped) {
-            await removeEntryFiles(entry);
-            flushReported();
-            if (entry.error !== undefined) break;
-          } else {
-            entry.error = new Error(
-              `Native ${entry.name} did not stop; identity record retained.`,
-            );
-            entry.finishedAt = Date.now();
-            limit = Math.min(limit, entries.indexOf(entry));
-            break;
-          }
-        }
-        break;
-      }
-
-      const terminatedChildren: number[] = [];
-      const supervisorsToWait: number[] = [];
-      const terminatedSupervisors: number[] = [];
-      for (const entry of remaining) {
-        const tree = inspected.get(entry)!.tree;
-        const order = windowsTerminationOrder(tree);
-        try {
-          if (tree.length > 1) {
-            const children = order.slice(0, -1);
-            terminateBestEffort(children);
-            terminatedChildren.push(...children);
-            supervisorsToWait.push(tree[0]!.pid);
-          } else if (!freshlyStopped.has(entry)) {
-            // Only terminate a supervisor-only tree after a post-`.stop`
-            // snapshot confirms no child was spawned before `.stop` existed.
-            terminateBestEffort(order);
-            terminatedSupervisors.push(...order);
-          }
-        } catch (error) {
-          entry.error = toError(error);
-          entry.finishedAt = Date.now();
-          limit = Math.min(limit, entries.indexOf(entry));
-          break;
-        }
-      }
-
-      const terminatedAll = [...terminatedChildren, ...terminatedSupervisors];
-      if (terminatedAll.length) {
-        const allTerminatedExited = await waitWindowsPidsExited(
-          terminatedAll,
-          WINDOWS_EXIT_WAIT_MS,
-          deadline,
-        );
-        if (supervisorsToWait.length > 0 && allTerminatedExited) {
-          await waitWindowsPidsExited(
-            supervisorsToWait,
-            WINDOWS_SUPERVISOR_SELF_EXIT_WAIT_MS,
-            deadline,
-          );
-        }
-      }
-    }
-  } catch (error) {
-    if (reportedFailure || options.signal?.aborted) throw error;
-    flushReported();
-    const failed = entries[reportedIndex];
-    if (failed) {
-      failed.error = toError(error);
-      failed.finishedAt = Date.now();
-      flushReported();
-    }
-    throw error;
-  }
-
-  flushReported();
-}
-
-/**
- * Last resort when TerminateProcess left part of the tree alive: taskkill /T
- * ends what Windows still links to the supervisor. Only a supervisor whose
- * PID and creation time match the record in this very snapshot is targeted,
- * so a PID Windows has handed to another program is never touched. True when
- * nothing under the lease is left afterwards.
- */
-async function endRecordedTree(
-  name: NativeService,
-  record: Pick<Lease, "pid" | "birth" | "lease">,
-  snapshot: WindowsProcess[],
-): Promise<boolean> {
-  const owner = recordedTree(snapshot, record)[0];
-  if (!owner) return false;
-  const invocation = windowsTreeTermination({
-    pid: owner.pid,
-    exitCode: null,
-    signalCode: null,
-  });
-  if (!invocation) return false;
-  await runProcess(invocation.command, invocation.args, {
-    timeoutMs: 15_000,
-  }).catch(() => undefined);
-  const deadline = Date.now() + 3_000;
-  for (;;) {
-    const { tree } = await windowsStopSnapshot(name, record.lease, record);
-    if (!tree.length) return true;
-    if (Date.now() >= deadline) return false;
-    await delay(100);
-  }
-}
-
 const SUPERVISOR = "native-process-worker.mjs";
-const comparable = (value: string) => value.replaceAll("/", "\\").toLowerCase();
 /**
- * What Windows must end before this instance's services start: processes an
- * earlier run started and lost track of. Each is proved this instance's own
- * by its command line, never by a program name alone:
- * - a supervisor whose job file is in this instance's process directory but
- *   whose service is gone or whose lease no record holds any more;
- * - a process listening on one of this instance's ports that runs from one
- *   of this installation's folders yet belongs to no recorded service, with
- *   its wrappers up to its supervisor (a stop of an earlier release ended
- *   the supervisor and left TeamHub, web and node-services running).
- * The result lists PIDs in the order to end them, deepest first.
+ * Ends the services an earlier attempt started and kept no record of
+ * (`reclaimUnrecordedLeases`). Returns the PIDs it ended.
  */
-export function windowsOrphans(
-  snapshot: WindowsSnapshot,
-  records: Array<Pick<Lease, "pid" | "birth" | "lease">>,
-  options: { root: string; ports: number[]; paths: string[]; self: number },
-): number[] {
-  const { processes } = snapshot;
-  const byPid = new Map(processes.map((entry) => [entry.pid, entry]));
-  const owned = new Set<number>();
-  const leases = new Set<string>();
-  for (const record of records) {
-    const tree = recordedTree(processes, record);
-    if (tree.length < 2) continue;
-    leases.add(record.lease);
-    for (const entry of tree) owned.add(entry.pid);
-  }
-  // This process and the ones that started it are never ended.
-  const keep = new Set<number>();
-  for (
-    let entry = byPid.get(options.self);
-    entry && !keep.has(entry.pid);
-    entry = byPid.get(entry.parent)
-  )
-    keep.add(entry.pid);
-  const children = (parent: WindowsProcess) =>
-    processes.filter(
-      (entry) => entry.parent === parent.pid && entry.created >= parent.created,
-    );
-  const order: number[] = [];
-  const end = (top: WindowsProcess) => {
-    const tree = [top];
-    for (let index = 0; index < tree.length; index++)
-      for (const child of children(tree[index]!))
-        if (!tree.includes(child)) tree.push(child);
-    for (const pid of windowsTerminationOrder(tree))
-      if (!order.includes(pid) && !owned.has(pid) && !keep.has(pid))
-        order.push(pid);
-  };
-  const jobs =
-    comparable(path.join(options.root, "native", "processes")) + "\\";
-  for (const entry of processes) {
-    const command = comparable(entry.command);
-    if (!command.includes(SUPERVISOR) || !command.includes(jobs)) continue;
-    const lease = /\.([a-f0-9]{64})\.job\b/.exec(command)?.[1];
-    if (lease && !leases.has(lease)) end(entry);
-  }
-  const folders = options.paths.map((folder) => comparable(folder) + "\\");
-  const ours = (entry: WindowsProcess) =>
-    !keep.has(entry.pid) &&
-    folders.some((folder) => comparable(entry.command).includes(folder));
-  for (const port of options.ports) {
-    const pid = snapshot.listeners.get(port);
-    let top = pid === undefined ? undefined : byPid.get(pid);
-    if (!top || owned.has(top.pid) || !ours(top)) continue;
-    // A supervisor heads every service tree, at most four links up
-    // (node-services: main.js, its supervisor, cmd.exe, source-native.mjs).
-    for (
-      let depth = 0;
-      depth < 4 && !comparable(top.command).includes(SUPERVISOR);
-      depth++
-    ) {
-      const parent = byPid.get(top.parent);
-      if (
-        !parent ||
-        parent.created > top.created ||
-        owned.has(parent.pid) ||
-        !ours(parent)
-      )
-        break;
-      top = parent;
-    }
-    end(top);
-  }
-  return order;
-}
-/**
- * Ends what `windowsOrphans` finds for this instance on Windows, and what
- * `reclaimUnrecordedLeases` finds on macOS and Linux; nothing elsewhere.
- * Returns the PIDs it ended.
- */
-export async function reclaimNativeOrphans(
-  root: string,
-  options: { ports: number[]; paths: string[] },
-): Promise<number[]> {
+export async function reclaimNativeOrphans(root: string): Promise<number[]> {
   const records: Lease[] = [];
   for (const name of services)
     try {
@@ -1407,40 +706,7 @@ export async function reclaimNativeOrphans(
     } catch {
       // A damaged record proves nothing; its supervisor counts as unrecorded.
     }
-  if (process.platform !== "win32")
-    return reclaimUnrecordedLeases(root, records);
-  const ended: number[] = [];
-  const deadline = Date.now() + 12_000;
-  for (;;) {
-    const orphans = windowsOrphans(
-      await windowsSnapshot(process.env.SystemRoot ?? "C:\\Windows"),
-      records,
-      {
-        root,
-        ...options,
-        self: process.pid,
-      },
-    );
-    if (!orphans.length) return ended;
-    if (Date.now() >= deadline)
-      throw new Error(
-        `Processes an earlier Linger started on this computer did not stop (PIDs ${orphans.join(", ")}).`,
-      );
-    const refused: number[] = [];
-    for (const pid of orphans)
-      try {
-        terminate(pid);
-        if (!ended.includes(pid)) ended.push(pid);
-      } catch {
-        // Such as one started as administrator.
-        refused.push(pid);
-      }
-    if (refused.length === orphans.length)
-      throw new Error(
-        `Processes an earlier Linger started on this computer could not be ended (PIDs ${refused.join(", ")}). End them in Task Manager, then try again.`,
-      );
-    await delay(100);
-  }
+  return reclaimUnrecordedLeases(root, records);
 }
 
 /**
@@ -1453,10 +719,7 @@ export async function foldersInUse(
 ): Promise<Set<string>> {
   let commands: string[];
   try {
-    commands =
-      process.platform === "win32"
-        ? (await windowsProcesses()).map((entry) => entry.command)
-        : (await ownCommands()).map((entry) => entry.command);
+    commands = (await ownCommands()).map((entry) => entry.command);
   } catch {
     return new Set(folders);
   }
@@ -1471,7 +734,7 @@ export async function foldersInUse(
   );
   return new Set(folders.filter((_, index) => used[index]));
 }
-/** Each process of this user with its command line (macOS and Linux). */
+/** Each process of this user with its command line. */
 async function ownCommands(): Promise<Array<{ pid: number; command: string }>> {
   if (process.platform === "linux") {
     const listed = await Promise.all(
@@ -1498,7 +761,7 @@ async function ownCommands(): Promise<Array<{ pid: number; command: string }>> {
   });
 }
 /**
- * macOS and Linux: ends the services an earlier attempt started and kept no
+ * Ends the services an earlier attempt started and kept no
  * record of (it failed or was killed before writing one), which otherwise
  * keep their files and ports, such as PostgreSQL's postmaster.pid, against
  * every retry. A supervisor is this instance's own when its command line

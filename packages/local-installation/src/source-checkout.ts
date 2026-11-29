@@ -322,10 +322,7 @@ export async function prepareSourceConfiguration(
       )
         continue;
       // The program may be one an earlier run left behind.
-      await reclaimNativeOrphans(instance.root, {
-        ports: [port],
-        paths: [path.resolve(instance.root, "../.."), instance.root, repo],
-      });
+      await reclaimNativeOrphans(instance.root);
       if (await portFree(port)) continue;
       reserved ??= await reservedPorts();
       const next = await freePort(reserved);
@@ -437,7 +434,7 @@ export async function prepareSourceConfiguration(
     };
     const quote = (value: string) => {
       if (!/[\r\n\0]/.test(value)) {
-        // Match the launcher's parser, including literal Windows backslashes.
+        // Match the launcher's parser, including literal backslashes.
         for (const delimiter of ["'", "`", '"', ""]) {
           const quoted = `${delimiter}${value}${delimiter}`;
           if (parseEnv(`VALUE=${quoted}`).VALUE === value) return quoted;

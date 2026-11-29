@@ -6,11 +6,11 @@
 //   node scripts/prepare-native-voice-tools.mjs --target T --output DIR
 //
 // Runs on Linux with GNU tar, curl and Docker, for every target:
-// - LiveKit: the official release for Linux and Windows. LiveKit publishes no
+// - LiveKit: the official release for Linux. LiveKit publishes no
 //   macOS binary, so Apple silicon builds the same tag from source with the
 //   pinned Go, as the release does (CGO off, ./cmd/server); Go's linker gives
 //   it the ad-hoc signature arm64 macOS requires.
-// - ffmpeg: Linux and Windows build FFmpeg from its release source in the
+// - ffmpeg: Linux builds FFmpeg from its release source in the
 //   pinned Alpine image, static, LGPL (no GPL, no version3, no nonfree, no
 //   external libraries). macOS uses the LGPL build of serversideup, whose
 //   release is signed by the linker too; a Mac SDK cannot build on Linux.
@@ -37,11 +37,6 @@ export const LIVEKIT = Object.freeze({
       url: "https://github.com/livekit/livekit/releases/download/v1.13.6/livekit_1.13.6_linux_amd64.tar.gz",
       sha256:
         "2b61abef2b9ba14b4b8ca38b37de9a37ffc682b9931d5fc03ceca2f0b77d3e33",
-    },
-    "win32-x64": {
-      url: "https://github.com/livekit/livekit/releases/download/v1.13.6/livekit_1.13.6_windows_amd64.zip",
-      sha256:
-        "9df299b6c6c32f1be88d3d106a9a63f8f921b424b353cc59f57d6b84532a4475",
     },
   },
   source: {
@@ -117,7 +112,7 @@ export const FFMPEG_NEEDS = Object.freeze({
   demuxers: ["s16le", "mpegts", "mov", "hls", "wav", "ogg", "matroska"],
   bsfs: ["noise", "setts", "aac_adtstoasc"],
 });
-export const targets = ["darwin-arm64", "linux-x64", "win32-x64"];
+export const targets = ["darwin-arm64", "linux-x64"];
 
 export function assertTarget(target) {
   if (!targets.includes(target))
@@ -163,35 +158,6 @@ export function machoSigned(content) {
     offset += content.readUInt32LE(offset + 4);
   }
   return false;
-}
-/** The DLLs a 64-bit Windows program imports (its PE import directory). */
-export function peImports(content) {
-  const header = content.readUInt32LE(0x3c);
-  if (content.readUInt32LE(header) !== 0x4550) throw new Error("Not a PE file");
-  const sections = content.readUInt16LE(header + 6);
-  const optional = header + 24;
-  if (content.readUInt16LE(optional) !== 0x20b)
-    throw new Error("Not a 64-bit PE file");
-  const table = optional + content.readUInt16LE(header + 20);
-  const offset = (rva) => {
-    for (let index = 0; index < sections; index++) {
-      const section = table + index * 40;
-      const address = content.readUInt32LE(section + 12);
-      const size = content.readUInt32LE(section + 16);
-      if (rva >= address && rva < address + size)
-        return content.readUInt32LE(section + 20) + rva - address;
-    }
-    throw new Error("PE address outside its sections");
-  };
-  const directory = content.readUInt32LE(optional + 112 + 8);
-  const names = [];
-  if (!directory) return names;
-  for (let entry = offset(directory); ; entry += 20) {
-    const name = content.readUInt32LE(entry + 12);
-    if (!name) return names;
-    const start = offset(name);
-    names.push(content.toString("latin1", start, content.indexOf(0, start)));
-  }
 }
 function run(command, args, cwd, env = {}, capture = false) {
   const result = spawnSync(command, args, {
@@ -253,7 +219,6 @@ function docker(work, image, script, env = {}) {
   );
 }
 async function livekit(target, work, bin, licenses) {
-  const exe = target === "win32-x64" ? ".exe" : "";
   if (target === "darwin-arm64") {
     const archive = await download(LIVEKIT.source, work, "livekit-src.tar.gz");
     run("tar", ["-xzf", archive, "-C", work], work);
@@ -305,16 +270,11 @@ async function livekit(target, work, bin, licenses) {
   const release = LIVEKIT.releases[target];
   const unpacked = path.join(work, "livekit");
   await mkdir(unpacked);
-  if (exe) {
-    const archive = await download(release, work, "livekit.zip");
-    run("python3", ["-m", "zipfile", "-e", archive, unpacked], work);
-  } else {
-    const archive = await download(release, work, "livekit.tar.gz");
-    run("tar", ["-xzf", archive, "-C", unpacked], work);
-  }
+  const archive = await download(release, work, "livekit.tar.gz");
+  run("tar", ["-xzf", archive, "-C", unpacked], work);
   await cp(
-    path.join(unpacked, `livekit-server${exe}`),
-    path.join(bin, `livekit-server${exe}`),
+    path.join(unpacked, "livekit-server"),
+    path.join(bin, "livekit-server"),
   );
   await cp(
     path.join(unpacked, "LICENSE"),
@@ -347,18 +307,6 @@ async function ffmpeg(target, work, bin, licenses) {
     };
   }
   await download(FFMPEG.source, work, "ffmpeg.tar.xz");
-  const windows = target === "win32-x64";
-  const configure = [
-    ...FFMPEG_CONFIGURE,
-    ...(windows
-      ? [
-          "--target-os=mingw32",
-          "--arch=x86_64",
-          "--enable-cross-compile",
-          "--cross-prefix=x86_64-w64-mingw32-",
-        ]
-      : []),
-  ];
   const jobs = String(
     Math.min(8, (await import("node:os")).availableParallelism()),
   );
@@ -366,22 +314,18 @@ async function ffmpeg(target, work, bin, licenses) {
     work,
     FFMPEG.image,
     [
-      `apk add --no-cache build-base nasm xz ${windows ? "mingw-w64-gcc" : ""}`,
+      "apk add --no-cache build-base nasm xz",
       `tar -xJf ffmpeg.tar.xz`,
       `cd ${FFMPEG.source.root}`,
-      `./configure --prefix=/work/ffmpeg ${configure.map((arg) => `'${arg}'`).join(" ")}`,
+      `./configure --prefix=/work/ffmpeg ${FFMPEG_CONFIGURE.map((arg) => `'${arg}'`).join(" ")}`,
       `make -j${jobs}`,
       "make install",
       `cp COPYING.LGPLv2.1 LICENSE.md /work/ffmpeg/`,
       `chown -R ${process.getuid()}:${process.getgid()} /work`,
     ].join("\n"),
   );
-  const exe = windows ? ".exe" : "";
   for (const name of ["ffmpeg", "ffprobe"])
-    await cp(
-      path.join(work, "ffmpeg/bin", `${name}${exe}`),
-      path.join(bin, `${name}${exe}`),
-    );
+    await cp(path.join(work, "ffmpeg/bin", name), path.join(bin, name));
   await cp(
     path.join(work, "ffmpeg/COPYING.LGPLv2.1"),
     path.join(licenses, "ffmpeg-COPYING.LGPLv2.1.txt"),
@@ -393,7 +337,7 @@ async function ffmpeg(target, work, bin, licenses) {
   return {
     license: FFMPEG.license,
     source: FFMPEG.source,
-    built: `${FFMPEG.image}: ./configure ${configure.join(" ")}`,
+    built: `${FFMPEG.image}: ./configure ${FFMPEG_CONFIGURE.join(" ")}`,
   };
 }
 async function checkTools(target, prefix) {
@@ -440,16 +384,6 @@ async function checkTools(target, prefix) {
         throw new Error(
           `${name} has no signature; arm64 macOS refuses to run it`,
         );
-  if (target === "win32-x64")
-    for (const name of ["livekit-server", "ffmpeg", "ffprobe"]) {
-      const content = await readFile(path.join(bin, `${name}.exe`));
-      if (content.subarray(0, 2).toString() !== "MZ")
-        throw new Error(`${name}.exe is not a Windows program`);
-      // Static: it imports only Windows' own DLLs, no MinGW runtime.
-      const runtime = peImports(content).filter((dll) => /^lib/i.test(dll));
-      if (runtime.length)
-        throw new Error(`${name}.exe needs ${runtime.join(", ")}`);
-    }
 }
 // Same bytes for the same inputs: sorted names, no owners, times or gzip name.
 function archive(prefix, file) {
@@ -535,7 +469,7 @@ if (
     const name = process.argv[index];
     if (!["--output", "--target"].includes(name) || !process.argv[index + 1])
       throw new Error(
-        "Usage: prepare-native-voice-tools.mjs --target darwin-arm64|linux-x64|win32-x64 --output DIRECTORY",
+        "Usage: prepare-native-voice-tools.mjs --target darwin-arm64|linux-x64 --output DIRECTORY",
       );
     options[name.slice(2)] = process.argv[index + 1];
   }

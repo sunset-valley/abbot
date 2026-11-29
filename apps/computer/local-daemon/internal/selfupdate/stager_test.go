@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -161,9 +160,6 @@ func TestScriptStagerVerifiesArchiveBeforeRunningInstaller(t *testing.T) {
 }
 
 func TestScriptStagerRunsArchiveInstallerWithReleaseEnvironment(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX installer uses bash and process group signals")
-	}
 	directory := t.TempDir()
 	record := filepath.Join(directory, "record")
 	installer := `{
@@ -220,9 +216,6 @@ func TestExtractInstallerIgnoresOtherEntries(t *testing.T) {
 }
 
 func TestScriptStagerInterruptsInstallerOnCancel(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX installer uses bash and process group signals")
-	}
 	directory := t.TempDir()
 	restored := filepath.Join(directory, "restored")
 	started := filepath.Join(directory, "started")
@@ -234,9 +227,6 @@ func TestScriptStagerInterruptsInstallerOnCancel(t *testing.T) {
 // Node check); bash defers its trap until that child exits, so the interrupt
 // must reach the whole process group.
 func TestScriptStagerInterruptsInstallerForegroundChildOnCancel(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX installer uses bash and process group signals")
-	}
 	directory := t.TempDir()
 	restored := filepath.Join(directory, "restored")
 	started := filepath.Join(directory, "started")
@@ -248,9 +238,6 @@ func TestScriptStagerInterruptsInstallerForegroundChildOnCancel(t *testing.T) {
 // installer ignores INT for a moment to stand in for that race; a later resent
 // SIGINT must still run the trap inside interruptGrace.
 func TestScriptStagerInterruptsInstallerAfterIgnoredFirstSIGINT(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX installer uses bash and process group signals")
-	}
 	directory := t.TempDir()
 	restored := filepath.Join(directory, "restored")
 	started := filepath.Join(directory, "started")

@@ -22,8 +22,7 @@ import {
   verifyTeamhub,
 } from "../../scripts/build-teamhub.mjs";
 
-// Keep Git's archive and tar's extraction real. Stub only Go compilation:
-// an executable fixture implemented as a Node shebang cannot run on Windows.
+// Keep Git's archive and tar's extraction real. Stub only Go compilation.
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return {
@@ -126,12 +125,12 @@ it("reads the commit git archive records in a source package", async () => {
   );
 });
 
-it("builds each TeamHub command for Windows from the source package", async () => {
+it("builds each TeamHub command for Linux from the source package", async () => {
   const f = fixture();
   const output = path.join(f.root, "out");
-  const manifest = await buildTeamhub("win32-x64", f.archive, output);
+  const manifest = await buildTeamhub("linux-x64", f.archive, output);
   expect(manifest).toMatchObject({
-    target: "win32-x64",
+    target: "linux-x64",
     sourceCommit: f.commit,
     goVersion: "1.26.5",
   });
@@ -140,28 +139,26 @@ it("builds each TeamHub command for Windows from the source package", async () =
     "migrate",
     "account",
   ]);
-  const built = JSON.parse(
-    readFileSync(path.join(output, "migrate.exe"), "utf8"),
-  );
-  expect(built).toMatchObject({ goos: "windows", goarch: "amd64", cgo: "0" });
+  const built = JSON.parse(readFileSync(path.join(output, "migrate"), "utf8"));
+  expect(built).toMatchObject({ goos: "linux", goarch: "amd64", cgo: "0" });
   expect(built.args).toEqual([
     "build",
     "-trimpath",
     "-ldflags",
     "-s -w",
     "-o",
-    path.join(output, "migrate.exe"),
+    path.join(output, "migrate"),
     "./cmd/migrate",
   ]);
   expect(path.basename(path.dirname(built.cwd))).toBe("apps");
   // The packaging check refuses a changed binary or another source package.
   await expect(
-    verifyTeamhub(output, "win32-x64", "0".repeat(64)),
+    verifyTeamhub(output, "linux-x64", "0".repeat(64)),
   ).rejects.toThrow("another target or source package");
-  writeFileSync(path.join(output, "account.exe"), "changed");
+  writeFileSync(path.join(output, "account"), "changed");
   await expect(
-    verifyTeamhub(output, "win32-x64", manifest.sourceArchiveSha256),
-  ).rejects.toThrow("account.exe does not match");
+    verifyTeamhub(output, "linux-x64", manifest.sourceArchiveSha256),
+  ).rejects.toThrow("account does not match");
 }, 30_000);
 
 it("stamps the shipped archive digest when compiling from a separate full archive of the same commit", async () => {
@@ -177,16 +174,16 @@ it("stamps the shipped archive digest when compiling from a separate full archiv
   expect(shippedSha256).not.toBe(fullSha256);
 
   const output = path.join(f.root, "out-shipped");
-  const manifest = await buildTeamhub("win32-x64", f.archive, output, {
+  const manifest = await buildTeamhub("linux-x64", f.archive, output, {
     shippedArchive,
   });
 
   expect(manifest.sourceCommit).toBe(f.commit);
   expect(manifest.sourceArchiveSha256).toBe(shippedSha256);
   await expect(
-    verifyTeamhub(output, "win32-x64", shippedSha256),
+    verifyTeamhub(output, "linux-x64", shippedSha256),
   ).resolves.toEqual(manifest);
-  await expect(verifyTeamhub(output, "win32-x64", fullSha256)).rejects.toThrow(
+  await expect(verifyTeamhub(output, "linux-x64", fullSha256)).rejects.toThrow(
     "another target or source package",
   );
 }, 30_000);
@@ -213,7 +210,7 @@ it("refuses a shipped archive from a different commit before touching output", a
   writeFileSync(sentinel, "keep");
 
   await expect(
-    buildTeamhub("win32-x64", f.archive, output, {
+    buildTeamhub("linux-x64", f.archive, output, {
       shippedArchive: otherArchive,
     }),
   ).rejects.toThrow(

@@ -54,12 +54,9 @@ describe("document normalization", () => {
     expect(markdown).toBe("PDF text layer\n");
   });
 
-  it("normalizes Windows and POSIX pdfjs factory asset directories with a trailing slash", () => {
-    expect(
-      pdfjsFactoryDirectoryUrl("C:\\Users\\alice\\pdfjs-dist\\cmaps\\"),
-    ).toBe("C:/Users/alice/pdfjs-dist/cmaps/");
-    expect(pdfjsFactoryDirectoryUrl("C:\\Users\\alice\\pdfjs-dist\\wasm")).toBe(
-      "C:/Users/alice/pdfjs-dist/wasm/",
+  it("ends pdfjs factory asset directories with a trailing slash", () => {
+    expect(pdfjsFactoryDirectoryUrl("/opt/app/pdfjs-dist/wasm")).toBe(
+      "/opt/app/pdfjs-dist/wasm/",
     );
     expect(
       pdfjsFactoryDirectoryUrl("/opt/app/pdfjs-dist/standard_fonts/"),

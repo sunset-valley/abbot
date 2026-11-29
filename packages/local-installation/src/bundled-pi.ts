@@ -25,13 +25,11 @@ export interface BundledPi {
 
 export interface ResolveBundledPiOptions {
   readonly scriptPath?: string;
-  readonly platform?: NodeJS.Platform;
 }
 
 export interface WithBundledPiPathOptions {
   readonly home: string;
   readonly bundledPi: BundledPi;
-  readonly platform?: NodeJS.Platform;
   readonly homedir?: string;
 }
 
@@ -179,7 +177,6 @@ interface ComputerToolsManifest {
 
 async function validateBundledPiRoot(
   root: string,
-  platform: NodeJS.Platform,
 ): Promise<BundledPi | undefined> {
   const realRoot = await realpath(root).catch(() => undefined);
   if (!realRoot) return undefined;
@@ -193,7 +190,7 @@ async function validateBundledPiRoot(
   } catch {
     return undefined;
   }
-  const expectedEntry = platform === "win32" ? "bin/pi.exe" : "bin/pi";
+  const expectedEntry = "bin/pi";
   const version = manifest.versions?.pi;
   if (
     manifest.schema_version !== 1 ||
@@ -205,12 +202,10 @@ async function validateBundledPiRoot(
   }
   const executable = path.join(realRoot, ...expectedEntry.split("/"));
   if (!(await isRegularNonSymlinkFile(executable))) return undefined;
-  if (platform !== "win32") {
-    try {
-      await access(executable, fsConstants.X_OK);
-    } catch {
-      return undefined;
-    }
+  try {
+    await access(executable, fsConstants.X_OK);
+  } catch {
+    return undefined;
   }
   const cliEntry = path.join(
     realRoot,
@@ -222,7 +217,7 @@ async function validateBundledPiRoot(
     "cli.js",
   );
   if (!(await isRegularNonSymlinkFile(cliEntry))) return undefined;
-  const nodeName = platform === "win32" ? "node.exe" : "node";
+  const nodeName = "node";
   const nodeCandidates = [
     path.resolve(root, "../../runtime/bin", nodeName),
     path.resolve(realRoot, "../../runtime/bin", nodeName),
@@ -250,31 +245,24 @@ async function validateBundledPiRoot(
 export async function resolveBundledPi(
   options: ResolveBundledPiOptions = {},
 ): Promise<BundledPi | undefined> {
-  const platform = options.platform ?? process.platform;
   for (const root of await candidateToolsRoots(options.scriptPath)) {
-    const resolved = await validateBundledPiRoot(root, platform);
+    const resolved = await validateBundledPiRoot(root);
     if (resolved) return resolved;
   }
   return undefined;
 }
 
-export interface EnsureStableBundledPiOptions {
-  readonly platform?: NodeJS.Platform;
-}
-
 /**
- * Maintains a relocation-proof POSIX symlink at `<home>/runtime/bundled-pi/bin/pi`
+ * Maintains a relocation-proof symlink at `<home>/runtime/bundled-pi/bin/pi`
  * pointing to the current bundled Pi launcher so persisted plans and bindings
- * survive app moves and upgrades. Returns `bundledPi` unchanged on Windows or
- * if the symlink cannot be created.
+ * survive app moves and upgrades. Returns `bundledPi` unchanged if the
+ * symlink cannot be created.
  */
 export async function ensureStableBundledPi(
   home: string,
   bundledPi: BundledPi,
-  options: EnsureStableBundledPiOptions = {},
 ): Promise<BundledPi> {
-  const platform = options.platform ?? process.platform;
-  if (platform === "win32" || !home.trim()) return bundledPi;
+  if (!home.trim()) return bundledPi;
   const target = path.resolve(bundledPi.executable);
   const bundledRoot = path.join(path.resolve(home), "runtime", "bundled-pi");
   const binDir = path.join(bundledRoot, "bin");
@@ -312,36 +300,15 @@ export async function ensureStableBundledPi(
   }
 }
 
-function lookupEnvValue(
-  env: NodeJS.ProcessEnv,
-  name: string,
-  caseInsensitive: boolean,
-): string | undefined {
-  if (env[name] !== undefined) return env[name];
-  if (!caseInsensitive) return undefined;
-  const upper = name.toUpperCase();
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toUpperCase() === upper) return value;
-  }
-  return undefined;
-}
-
-function pathKeyForComparison(entry: string, isWin: boolean): string {
-  const trimmed = entry.trim();
-  const normalized = isWin
-    ? path.win32
-        .normalize(trimmed)
-        .replace(/\\+$/u, (match, offset) => (offset <= 2 ? match : ""))
-    : path.posix
-        .normalize(trimmed)
-        .replace(/\/+$/u, (match, offset) => (offset === 0 ? match : ""));
-  return isWin ? normalized.toLowerCase() : normalized;
+function pathKeyForComparison(entry: string): string {
+  return path.posix
+    .normalize(entry.trim())
+    .replace(/\/+$/u, (match, offset) => (offset === 0 ? match : ""));
 }
 
 async function newerHarnessPiDirs(
   home: string,
   bundledVersion: string,
-  platform: NodeJS.Platform,
 ): Promise<string[]> {
   const piToolsRoot = path.join(
     path.resolve(home),
@@ -356,24 +323,16 @@ async function newerHarnessPiDirs(
   } catch {
     return [];
   }
-  const binaryName = platform === "win32" ? "pi.exe" : "pi";
   const matched: Array<{ readonly version: string; readonly dir: string }> = [];
   for (const entry of entries) {
     if (entry.name.startsWith(".")) continue;
     if (compareSemver(entry.name, bundledVersion) <= 0) continue;
     const versionDir = path.join(piToolsRoot, entry.name);
     if (!(await isExistingDirectory(versionDir))) continue;
-    const binary = path.join(versionDir, binaryName);
+    const binary = path.join(versionDir, "pi");
     try {
       const info = await stat(binary);
-      if (!info.isFile()) continue;
-      if (
-        platform !== "win32" &&
-        process.platform !== "win32" &&
-        (info.mode & 0o111) === 0
-      ) {
-        continue;
-      }
+      if (!info.isFile() || (info.mode & 0o111) === 0) continue;
     } catch {
       continue;
     }
@@ -383,90 +342,36 @@ async function newerHarnessPiDirs(
   return matched.map((item) => item.dir);
 }
 
-const WINDOWS_PI_EXECUTABLES = [
-  "pi.exe",
-  "pi.cmd",
-  "pi.bat",
-  "pi.com",
-] as const;
-
 async function collectUserSearchDirs(
   env: NodeJS.ProcessEnv,
   options: Pick<WithBundledPiPathOptions, "homedir">,
-  platform: NodeJS.Platform,
-): Promise<{
-  pathKey: string;
-  nextEnv: NodeJS.ProcessEnv;
-  directories: string[];
-}> {
-  const isWin = platform === "win32";
-  const delimiter = isWin ? ";" : ":";
-
-  const nextEnv: NodeJS.ProcessEnv = {};
-  let pathKey = "PATH";
-  let foundPathKey = false;
-  const existingEntries: string[] = [];
-  for (const [key, value] of Object.entries(env)) {
-    const isPathKey = isWin ? key.toUpperCase() === "PATH" : key === "PATH";
-    if (isPathKey) {
-      if (!foundPathKey) {
-        pathKey = key;
-        foundPathKey = true;
-      }
-      if (value) {
-        for (const segment of value.split(delimiter)) {
-          if (segment.trim()) existingEntries.push(segment);
-        }
-      }
-      continue;
-    }
-    nextEnv[key] = value;
-  }
-
-  const directories = [...existingEntries];
-  const userHome =
-    lookupEnvValue(env, "HOME", isWin) ||
-    lookupEnvValue(env, "USERPROFILE", isWin) ||
-    options.homedir ||
-    os.homedir();
+): Promise<{ nextEnv: NodeJS.ProcessEnv; directories: string[] }> {
+  const { PATH: pathValue, ...nextEnv } = env;
+  const directories = (pathValue ?? "")
+    .split(":")
+    .filter((segment) => segment.trim());
+  const userHome = env.HOME || options.homedir || os.homedir();
   if (userHome) {
     const localBin = path.join(userHome, ".local", "bin");
     if (await isExistingDirectory(localBin)) {
       directories.push(localBin);
     }
   }
-  if (isWin) {
-    const appData = lookupEnvValue(env, "APPDATA", true);
-    if (appData) {
-      const npmBin = path.join(appData, "npm");
-      if (await isExistingDirectory(npmBin)) {
-        directories.push(npmBin);
-      }
-    }
-  }
-  return { pathKey, nextEnv, directories };
+  return { nextEnv, directories };
 }
 
 async function findPiInDirectory(
   directory: string,
-  platform: NodeJS.Platform,
 ): Promise<string | undefined> {
-  const names =
-    platform === "win32" ? WINDOWS_PI_EXECUTABLES : (["pi"] as const);
-  for (const name of names) {
-    const candidate = path.join(directory, name);
-    try {
-      const info = await stat(candidate);
-      if (!info.isFile()) continue;
-      if (platform !== "win32" && process.platform !== "win32") {
-        await access(candidate, fsConstants.X_OK);
-      }
-      return candidate;
-    } catch {
-      continue;
-    }
+  const candidate = path.join(directory, "pi");
+  try {
+    const info = await stat(candidate);
+    if (!info.isFile()) return undefined;
+    await access(candidate, fsConstants.X_OK);
+    return candidate;
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 /**
@@ -478,82 +383,62 @@ export async function findHigherPrecedencePi(
   env: NodeJS.ProcessEnv,
   options: WithBundledPiPathOptions,
 ): Promise<string | undefined> {
-  const platform = options.platform ?? process.platform;
-  const isWin = platform === "win32";
-
-  const simplexPiPath = lookupEnvValue(env, "SIMPLEX_PI_PATH", isWin)?.trim();
+  const simplexPiPath = env.SIMPLEX_PI_PATH?.trim();
   if (simplexPiPath) return simplexPiPath;
 
   const ignoredDirs = new Set<string>([
-    pathKeyForComparison(options.bundledPi.binDir, isWin),
+    pathKeyForComparison(options.bundledPi.binDir),
   ]);
   if (options.home.trim()) {
     ignoredDirs.add(
       pathKeyForComparison(
         path.join(path.resolve(options.home), "runtime", "bundled-pi", "bin"),
-        isWin,
       ),
     );
   }
 
-  const lingerPiPath = lookupEnvValue(env, "LINGER_PI_PATH", isWin)?.trim();
-  if (lingerPiPath) {
-    const parentDir = isWin
-      ? path.win32.dirname(lingerPiPath)
-      : path.posix.dirname(lingerPiPath);
-    if (!ignoredDirs.has(pathKeyForComparison(parentDir, isWin))) {
-      return lingerPiPath;
-    }
+  const lingerPiPath = env.LINGER_PI_PATH?.trim();
+  if (
+    lingerPiPath &&
+    !ignoredDirs.has(pathKeyForComparison(path.posix.dirname(lingerPiPath)))
+  ) {
+    return lingerPiPath;
   }
 
-  const { directories } = await collectUserSearchDirs(env, options, platform);
+  const { directories } = await collectUserSearchDirs(env, options);
   const seen = new Set<string>();
   for (const entry of directories) {
-    if (!entry.trim()) continue;
-    const key = pathKeyForComparison(entry, isWin);
+    const key = pathKeyForComparison(entry);
     if (seen.has(key) || ignoredDirs.has(key)) continue;
     seen.add(key);
-    const found = await findPiInDirectory(entry, platform);
+    const found = await findPiInDirectory(entry);
     if (found) return found;
   }
 
   const newerDirs = await newerHarnessPiDirs(
     options.home,
     options.bundledPi.version,
-    platform,
   );
   if (newerDirs.length > 0) {
-    return path.join(newerDirs[0]!, isWin ? "pi.exe" : "pi");
+    return path.join(newerDirs[0]!, "pi");
   }
   return undefined;
 }
 
 /**
  * Appends fallback Pi lookup directories to PATH so user PATH, ~/.local/bin,
- * Windows %APPDATA%\npm, and strictly newer harness-managed Pi installs take
- * precedence over the bundled Pi, while bundled Pi supersedes older or equal
- * harness copies without touching SIMPLEX_PI_PATH.
+ * and strictly newer harness-managed Pi installs take precedence over the
+ * bundled Pi, while bundled Pi supersedes older or equal harness copies
+ * without touching SIMPLEX_PI_PATH.
  */
 export async function withBundledPiPath(
   env: NodeJS.ProcessEnv,
   options: WithBundledPiPathOptions,
 ): Promise<NodeJS.ProcessEnv> {
-  const platform = options.platform ?? process.platform;
-  const isWin = platform === "win32";
-  const delimiter = isWin ? ";" : ":";
-
-  const { pathKey, nextEnv, directories } = await collectUserSearchDirs(
-    env,
-    options,
-    platform,
-  );
+  const { nextEnv, directories } = await collectUserSearchDirs(env, options);
   const candidates = [
     ...directories,
-    ...(await newerHarnessPiDirs(
-      options.home,
-      options.bundledPi.version,
-      platform,
-    )),
+    ...(await newerHarnessPiDirs(options.home, options.bundledPi.version)),
     options.bundledPi.binDir,
   ];
 
@@ -561,11 +446,11 @@ export async function withBundledPiPath(
   const deduped: string[] = [];
   for (const entry of candidates) {
     if (!entry.trim()) continue;
-    const key = pathKeyForComparison(entry, isWin);
+    const key = pathKeyForComparison(entry);
     if (seen.has(key)) continue;
     seen.add(key);
     deduped.push(entry);
   }
-  nextEnv[pathKey] = deduped.join(delimiter);
+  nextEnv.PATH = deduped.join(":");
   return nextEnv;
 }

@@ -74,7 +74,7 @@ func TestPiHistoryCurrentBranchFrozenPaginationAndRedaction(t *testing.T) {
 	if err := os.WriteFile(outside, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestFileLink(t, outside, file); err != nil {
+	if err := os.Symlink(outside, file); err != nil {
 		t.Fatal(err)
 	}
 	if got := InspectPi(context.Background(), Request{CodexHome: home, ThreadID: id}); got.Status != "unavailable" {

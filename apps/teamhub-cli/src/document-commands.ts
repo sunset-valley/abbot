@@ -472,10 +472,7 @@ export const documentCommandDefinitions: readonly CommandDefinition[] = [
         `File: ${displayText(result.file_path)}`,
         result.save_command === undefined
           ? undefined
-          : `${result.save_command_shell === "powershell" ? "Save (PowerShell)" : "Save"}: ${displayText(result.save_command)}`,
-        result.save_command_bash === undefined
-          ? undefined
-          : `Save (Git Bash): ${displayText(result.save_command_bash)}`,
+          : `Save: ${displayText(result.save_command)}`,
       ]),
   },
   {

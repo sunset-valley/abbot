@@ -1,4 +1,3 @@
-import { windowsPrivatePath } from "./windows-private.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -32,14 +31,13 @@ export async function readLocalLogin(
   if (
     !info.isFile() ||
     info.isSymbolicLink() ||
-    (process.platform !== "win32" &&
-      (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)) ||
+    info.uid !== process.getuid?.() ||
+    (info.mode & 0o077) !== 0 ||
     info.size > 16384
   )
     throw new Error(
       "The local account file must be private and owned by the current user (chmod 600).",
     );
-  if (process.platform === "win32") await windowsPrivatePath(file, "file");
   try {
     const account = JSON.parse(await readFile(file, "utf8")) as LocalAccount;
     validateLocalCredentials(account);
@@ -236,13 +234,12 @@ async function loadOrInitLocalAccount(
     if (
       !info.isFile() ||
       info.isSymbolicLink() ||
-      (process.platform !== "win32" &&
-        (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0))
+      info.uid !== process.getuid?.() ||
+      (info.mode & 0o077) !== 0
     )
       throw new Error(
         "The local account file must be private and owned by the current user (chmod 600).",
       );
-    if (process.platform === "win32") await windowsPrivatePath(file, "file");
     account = JSON.parse(await readFile(file, "utf8")) as LocalAccount;
     if (
       typeof account.email !== "string" ||

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -39,17 +38,8 @@ func TestCodexRuntimeHomeIsStableIsolatedAndExclusivelyClaimed(t *testing.T) {
 		t.Fatalf("Runtime home path = %q", home.Path)
 	}
 	auth, err := os.Lstat(filepath.Join(home.Path, "auth.json"))
-	if err != nil || (runtime.GOOS != "windows" && auth.Mode()&os.ModeSymlink == 0) {
+	if err != nil || auth.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("Runtime auth link = %+v err=%v", auth, err)
-	}
-	if runtime.GOOS == "windows" {
-		if !auth.Mode().IsRegular() {
-			t.Fatalf("Runtime auth mode = %v, want regular file", auth.Mode())
-		}
-		data, err := os.ReadFile(filepath.Join(home.Path, "auth.json"))
-		if err != nil || string(data) != `{"token":"secret"}` {
-			t.Fatalf("Runtime auth copy = %q err=%v", data, err)
-		}
 	}
 	config, err := os.ReadFile(filepath.Join(home.Path, "config.toml"))
 	var settings struct {
@@ -157,17 +147,13 @@ func TestRuntimeHomeInspectionAndReuseIgnoreRetiredBindingMarker(t *testing.T) {
 func TestAntigravitySourceHomeCaseInsensitiveLookup(t *testing.T) {
 	base := t.TempDir()
 	homeDir := filepath.Join(base, "home-user")
-	profileDir := filepath.Join(base, "profile-user")
+	otherDir := filepath.Join(base, "other-user")
 
-	got, err := AntigravitySourceHome(map[string]string{"UserProfile": "  " + profileDir + "  "})
-	if err != nil || got != filepath.Join(profileDir, ".gemini", "antigravity-cli") {
-		t.Fatalf("UserProfile lookup = %q, %v", got, err)
-	}
-	got, err = AntigravitySourceHome(map[string]string{"Home": homeDir, "UserProfile": profileDir})
+	got, err := AntigravitySourceHome(map[string]string{"Home": "  " + homeDir + "  "})
 	if err != nil || got != filepath.Join(homeDir, ".gemini", "antigravity-cli") {
-		t.Fatalf("Home precedence lookup = %q, %v", got, err)
+		t.Fatalf("folded Home lookup = %q, %v", got, err)
 	}
-	got, err = AntigravitySourceHome(map[string]string{"HOME": homeDir, "Home": profileDir})
+	got, err = AntigravitySourceHome(map[string]string{"HOME": homeDir, "Home": otherDir})
 	if err != nil || got != filepath.Join(homeDir, ".gemini", "antigravity-cli") {
 		t.Fatalf("exact HOME lookup = %q, %v", got, err)
 	}

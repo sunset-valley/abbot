@@ -3,7 +3,6 @@ package workspace
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -86,7 +85,7 @@ func TestClaudeCredentialsAdoptTheHostKeychainWithoutAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode := info.Mode().Perm(); runtime.GOOS != "windows" && mode&0o077 != 0 {
+	if mode := info.Mode().Perm(); mode&0o077 != 0 {
 		t.Fatalf("seeded credential mode = %v, want owner-only", mode)
 	}
 	if err := privatefs.CheckPath(configRoot, "directory", true); err != nil {
@@ -303,13 +302,11 @@ func TestWritePrivateRuntimeFileAtomicAndHardensLegacyPermissions(t *testing.T) 
 	}
 
 	// Simulate a legacy loosely-permitted file and overwrite atomically.
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(path, 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if err := writePrivateRuntimeFile(path, []byte(`{"v":2}`)); err != nil {
 		t.Fatalf("replacement writePrivateRuntimeFile: %v", err)
@@ -351,10 +348,8 @@ func TestClaudeConfigRootEntryPointsProtectDirectoriesAndKeepProbesInStateBase(t
 		if err := os.MkdirAll(configRoot, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if runtime.GOOS != "windows" {
-			if err := os.Chmod(configRoot, 0o755); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.Chmod(configRoot, 0o755); err != nil {
+			t.Fatal(err)
 		}
 		if _, err := ConfigureClaudeContextHome(home, workspaceDir, environment, nil); err != nil {
 			t.Fatal(err)
@@ -435,10 +430,8 @@ func TestClaudeConfigRootEntryPointsProtectDirectoriesAndKeepProbesInStateBase(t
 		if err := os.MkdirAll(configRoot, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if runtime.GOOS != "windows" {
-			if err := os.Chmod(configRoot, 0o755); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.Chmod(configRoot, 0o755); err != nil {
+			t.Fatal(err)
 		}
 		if _, err := ClaudeModelInvokeEnvironment(configRoot, environment); err != nil {
 			t.Fatal(err)
@@ -453,9 +446,6 @@ func TestClaudeConfigRootEntryPointsProtectDirectoriesAndKeepProbesInStateBase(t
 }
 
 func TestClaudeCredentialsRepairLegacyLoosePermissionsOnUnchangedFastPath(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX mode bits test; Windows ACL equivalent is in claude_credentials_windows_test.go")
-	}
 	_, environment := claudeSource(t)
 	token := `{"claudeAiOauth":{"accessToken":"keychain","expiresAt":4102444800000}}`
 	stubClaudeKeychain(t, token)

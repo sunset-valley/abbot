@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,9 +15,6 @@ import (
 )
 
 func TestPiAuthenticationBoundsUnresponsiveModelCatalog(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	root := t.TempDir()
 	executable := filepath.Join(root, "pi")
 	// Priming runs without HOME and exits at once.
@@ -66,9 +62,6 @@ func TestPiAuthenticationBoundsUnresponsiveModelCatalog(t *testing.T) {
 }
 
 func TestPiDiscoveryAndAuthenticationRecovery(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	root := t.TempDir()
 	executable := filepath.Join(root, "pi")
 	script := `#!/bin/sh
@@ -128,9 +121,6 @@ done
 }
 
 func TestPiDiscoveryUsesSingleRPCSessionAndReusesCatalog(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	for _, tc := range []struct {
 		name            string
 		probeReply      string
@@ -263,9 +253,6 @@ done
 }
 
 func TestPiRuntimeProbeFailureModes(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	root := t.TempDir()
 	executable := filepath.Join(root, "pi")
 	script := `#!/bin/sh
@@ -323,9 +310,6 @@ exit 1
 }
 
 func TestPiRuntimeProbeLogsExitCodeAndRedactedStderrOnHandshakeFailure(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	var output bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))

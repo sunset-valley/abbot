@@ -28,7 +28,7 @@ func TestScriptEvidenceReportsWhatItCouldNotRead(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "secret.py"), []byte("print(1)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(outside, filepath.Join(workspace, "linked")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(workspace, "linked")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(workspace, "long.py"), []byte(strings.Repeat("x", maxScriptBytes+10)), 0o600); err != nil {

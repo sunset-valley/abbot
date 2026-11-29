@@ -11,22 +11,15 @@ import (
 )
 
 // childEnvironmentKeys are the only variables browser and desktop children
-// inherit. Windows needs its folder variables: Playwright locates chrome.exe
-// and Node resolves system paths through them.
+// inherit.
 var childEnvironmentKeys = []string{"HOME", "USER", "PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "TZ", "XDG_RUNTIME_DIR",
-	"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE",
-	"USERPROFILE", "USERNAME", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA",
-	"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH"}
+	"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE"}
 
 func childEnvironment(source map[string]string) []string {
 	var result []string
 	for _, key := range childEnvironmentKeys {
-		for name, value := range source {
-			// Windows variable names are case-insensitive: ProgramFiles, Path.
-			if value != "" && (name == key || (runtime.GOOS == "windows" && strings.EqualFold(name, key))) {
-				result = append(result, name+"="+value)
-				break
-			}
+		if value := source[key]; value != "" {
+			result = append(result, key+"="+value)
 		}
 	}
 	return result
@@ -34,8 +27,7 @@ func childEnvironment(source map[string]string) []string {
 
 func environmentValue(env []string, key string) string {
 	for _, entry := range env {
-		name, value, _ := strings.Cut(entry, "=")
-		if name == key || (runtime.GOOS == "windows" && strings.EqualFold(name, key)) {
+		if name, value, _ := strings.Cut(entry, "="); name == key {
 			return value
 		}
 	}
@@ -50,7 +42,7 @@ func chromeExecutable(env []string) string {
 }
 
 // managedBrowserExecutable returns the browser the Agent profile runs in:
-// Google Chrome, or on macOS and Windows Microsoft Edge when Chrome is not
+// Google Chrome, or on macOS Microsoft Edge when Chrome is not
 // installed. Edge is Chromium, so it takes the same flags and CDP.
 func managedBrowserExecutable(env []string) string {
 	if chrome := chromeExecutable(env); chrome != "" {
@@ -59,7 +51,7 @@ func managedBrowserExecutable(env []string) string {
 	return edgeExecutable(env)
 }
 
-// edgeExecutable returns the installed Microsoft Edge on macOS and Windows.
+// edgeExecutable returns the installed Microsoft Edge on macOS.
 func edgeExecutable(env []string) string {
 	_, edge := BrowserCandidates(runtime.GOOS, env)
 	return firstFile(edge)
@@ -67,7 +59,7 @@ func edgeExecutable(env []string) string {
 
 // BrowserCandidates returns, in lookup order, where Google Chrome and
 // Microsoft Edge may be installed on goos. Edge has no Linux candidates
-// because the Agent profile falls back to it only on macOS and Windows.
+// because the Agent profile falls back to it only on macOS.
 // doctor and the browser launch share these lists so they agree on whether
 // a browser is installed.
 func BrowserCandidates(goos string, env []string) (chrome, edge []string) {
@@ -90,17 +82,6 @@ func BrowserCandidates(goos string, env []string) (chrome, edge []string) {
 			chrome = append(chrome, filepath.Join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
 			edge = append(edge, filepath.Join(home, "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"))
 		}
-	case "windows":
-		for _, root := range []string{"LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"} {
-			if base := environmentValue(env, root); base != "" {
-				chrome = append(chrome, filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe"))
-			}
-		}
-		for _, root := range []string{"PROGRAMFILES(X86)", "PROGRAMFILES", "PROGRAMW6432", "LOCALAPPDATA"} {
-			if base := environmentValue(env, root); base != "" {
-				edge = append(edge, filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
-			}
-		}
 	}
 	return chrome, edge
 }
@@ -115,15 +96,11 @@ func firstFile(candidates []string) string {
 }
 
 func chromeUserDataDirectory(env []string) string {
-	switch runtime.GOOS {
-	case "darwin":
-		if home := environmentValue(env, "HOME"); home != "" {
-			return filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
-		}
-	case "windows":
-		if local := environmentValue(env, "LOCALAPPDATA"); local != "" {
-			return filepath.Join(local, "Google", "Chrome", "User Data")
-		}
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	if home := environmentValue(env, "HOME"); home != "" {
+		return filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
 	}
 	return ""
 }
@@ -296,8 +273,6 @@ func defaultBrowserName(env []string) string {
 				return browserFamily(handler.Role)
 			}
 		}
-	case "windows":
-		return browserFamily(windowsDefaultBrowserProgID())
 	}
 	return ""
 }
@@ -315,7 +290,7 @@ func browserFamily(identifier string) string {
 		return "Safari"
 	case strings.Contains(value, "firefox"):
 		return "Firefox"
-	case strings.Contains(value, "edge"), strings.HasPrefix(value, "msedge"):
+	case strings.Contains(value, "edge"):
 		return "Microsoft Edge"
 	case strings.Contains(value, "brave"):
 		return "Brave"

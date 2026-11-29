@@ -58,7 +58,7 @@
     },
     "platform": {
       "owner": "out-of-env",
-      "description": "Variables injected by the runtime environment: image build info, the teamhub-cli runtime, Computer on user machines, deployment platforms, and the Room Document E2E harness. On Linux the Computer reads the desktop session's DISPLAY and WAYLAND_DISPLAY before it opens a browser window. The Desktop WSL launcher and Windows Local Computer Daemon use WSLENV and WSL_DISTRO_NAME to forward TeamHub CLI configuration and resolve local attachment paths across the Windows/WSL boundary. Not part of .env.",
+      "description": "Variables injected by the runtime environment: image build info, the teamhub-cli runtime, Computer on user machines, deployment platforms, and the Room Document E2E harness. On Linux the Computer reads the desktop session's DISPLAY and WAYLAND_DISPLAY before it opens a browser window. Not part of .env.",
       "names": [
         "APP_VERSION",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
@@ -74,7 +74,6 @@
         "LINGER_COMPUTER_CONFIG",
         "LINGER_COMPUTER_CUA_PATH",
         "LINGER_COMPUTER_DATA_DIR",
-        "LINGER_COMPUTER_LAUNCHER",
         "LINGER_COMPUTER_SERVICE_COMMAND",
         "LINGER_DAEMON_LAUNCH_NONCE",
         "LINGER_GO_LOCAL_DAEMON_PATH",
@@ -88,12 +87,11 @@
         "TEAMHUB_STATE_ROOT",
         "TEAMHUB_TENANT_ID",
         "TEAMHUB_TIMING_FILE",
+        "SIMPLEX_PI_PATH",
         "TEAMHUB_TOKEN",
         "TEAMHUB_TOKEN_FILE",
         "TEAMHUB_URL",
-        "WAYLAND_DISPLAY",
-        "WSL_DISTRO_NAME",
-        "WSLENV"
+        "WAYLAND_DISPLAY"
       ]
     },
     "desktop": {
@@ -105,7 +103,6 @@
         "LINGER_COMPUTER_DAEMON",
         "LINGER_DESKTOP_USER_DATA",
         "LINGER_CHECKOUT",
-        "LINGER_NODE",
         "LINGER_SERVER_URL",
         "XDG_STATE_HOME"
       ]

@@ -19,7 +19,7 @@ import (
 // nativeDesktop reports a platform whose browser and desktop tools act on
 // the logged-in user's own desktop rather than on a Personal Cloud container.
 func nativeDesktop() bool {
-	return runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux"
+	return runtime.GOOS == "darwin" || runtime.GOOS == "linux"
 }
 
 // profileWait bounds how long a task waits for another task that holds the

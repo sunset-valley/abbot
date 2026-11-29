@@ -8,8 +8,7 @@ import {
   type ResumeTimings,
 } from "./resume.js";
 
-// Resume compares the resolved checkout, so the fixtures use resolved paths
-// (a drive-letter path on Windows).
+// Resume compares the resolved checkout, so the fixtures use resolved paths.
 const home = path.resolve("/home");
 const source = path.resolve("/source");
 const oldSource = path.resolve("/old-source");

@@ -7,12 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
 )
 
 const seedAccountAuth = `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-A"}}`
@@ -130,13 +127,8 @@ func TestCodexModelsCacheSeedsNewestMatchingSiblingStampedNow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
+	if !info.Mode().IsRegular() || (info.Mode().Perm() != 0600) {
 		t.Fatalf("seeded cache mode=%v, want regular 0600", info.Mode())
-	}
-	if runtime.GOOS == "windows" {
-		if err := privatefs.CheckPath(path, "file", true); err != nil {
-			t.Fatalf("seeded cache ACL: %v", err)
-		}
 	}
 	assertSeededFrom(t, fixture.home, newest, fixture.now)
 	if !strings.Contains(logs, "level=INFO") {
@@ -312,7 +304,7 @@ func TestCodexModelsCacheIgnoresUnreadableAndLinkedSiblings(t *testing.T) {
 	fixture := newSeedFixture(t)
 	valid := seedCache(fixture.now.Add(-20*time.Minute), "0.153.4")
 	// Root reads through mode 0, so the unreadable sibling exists only for other users.
-	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+	if os.Geteuid() != 0 {
 		locked := makeSibling(t, fixture.codexRoot, "locked", seedAccountAuth, "", fixture.now)
 		projectionWrite(t, filepath.Join(locked, codexModelsCacheName), seedCache(fixture.now, "0.153.4"))
 		if err := os.Chmod(locked, 0); err != nil {
@@ -324,7 +316,7 @@ func TestCodexModelsCacheIgnoresUnreadableAndLinkedSiblings(t *testing.T) {
 	if err := os.MkdirAll(fixture.codexRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(target, filepath.Join(fixture.codexRoot, "linked")); err != nil {
+	if err := os.Symlink(target, filepath.Join(fixture.codexRoot, "linked")); err != nil {
 		t.Fatal(err)
 	}
 	projectionWrite(t, filepath.Join(fixture.codexRoot, "plain-file"), "not a directory")

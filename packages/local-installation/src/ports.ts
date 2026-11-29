@@ -13,8 +13,8 @@ const LOOPBACK = ["127.0.0.1", "::1"] as const;
 const UNAVAILABLE_BIND = new Set(["EADDRNOTAVAIL", "EAFNOSUPPORT", "EINVAL"]);
 const MAX_PORT_ATTEMPTS = 100;
 const EPHEMERAL_UDP_ATTEMPTS = 50;
-// Unprivileged ports outside the Windows dynamic ephemeral range (49152-65535),
-// which Hyper-V, WSL2, and VPNs frequently exclude for UDP.
+// Unprivileged ports below the IANA dynamic range (49152-65535), which VPNs
+// and virtualization software frequently exclude for UDP.
 const NON_EPHEMERAL_MIN = 10_240;
 const NON_EPHEMERAL_MAX = 49_151;
 
@@ -220,8 +220,8 @@ async function freeUdpPort(
     lastPort = preferred;
   }
   // Hold the OS-assigned IPv4 UDP socket open while probing ::1 instead of
-  // closing and rebinding 127.0.0.1:port, which fails with EADDRINUSE on
-  // Windows under excluded port ranges or firewall/socket-close hooks.
+  // closing and rebinding 127.0.0.1:port, which another program could take
+  // in between.
   let ephemeralFailed = false;
   const triedNonEphemeral = new Set<number>();
   for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {

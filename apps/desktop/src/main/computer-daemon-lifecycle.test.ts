@@ -19,10 +19,7 @@ import { spawnDaemon, type DaemonChild } from "./computer-daemon.js";
 // Quit, crash and system-sleep paths of the app-to-daemon link, with real
 // processes. The fake daemon behaves like the real one in Desktop mode: it
 // reports a status line, runs one runtime in its own process group, and on
-// stdin EOF stops that runtime and exits. Windows has no SIGSTOP and cannot
-// exec a script; there the daemon's job object ends its runtimes
-// (internal/process/job_windows.go) and the stdin EOF path is covered by
-// TestDesktopChannelShutsDownOnStdinEOF.
+// stdin EOF stops that runtime and exits.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -90,154 +87,151 @@ async function until(
   }
 }
 
-describe.skipIf(process.platform === "win32")(
-  "Computer daemon across quit, crash and sleep",
-  () => {
-    let directory: string;
-    let executable: string;
-    let appBundle: string;
-    const cleanup: (() => void)[] = [];
+describe("Computer daemon across quit, crash and sleep", () => {
+  let directory: string;
+  let executable: string;
+  let appBundle: string;
+  const cleanup: (() => void)[] = [];
 
-    beforeAll(() => {
-      const build = mkdtempSync(path.join(os.tmpdir(), "daemon-app-"));
-      appBundle = path.join(build, "app.mjs");
-      buildSync({
-        stdin: {
-          contents: APP(path.join(here, "computer-daemon.ts")),
-          resolveDir: here,
-          loader: "ts",
-        },
-        bundle: true,
-        platform: "node",
-        format: "esm",
-        outfile: appBundle,
-        logLevel: "silent",
-      });
-      return () => rmSync(build, { recursive: true, force: true });
+  beforeAll(() => {
+    const build = mkdtempSync(path.join(os.tmpdir(), "daemon-app-"));
+    appBundle = path.join(build, "app.mjs");
+    buildSync({
+      stdin: {
+        contents: APP(path.join(here, "computer-daemon.ts")),
+        resolveDir: here,
+        loader: "ts",
+      },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      outfile: appBundle,
+      logLevel: "silent",
     });
+    return () => rmSync(build, { recursive: true, force: true });
+  });
 
-    const setUp = () => {
-      directory = mkdtempSync(path.join(os.tmpdir(), "daemon-lifecycle-"));
-      executable = path.join(directory, "daemon.mjs");
-      writeFileSync(executable, FAKE_DAEMON);
-      chmodSync(executable, 0o755);
-    };
+  const setUp = () => {
+    directory = mkdtempSync(path.join(os.tmpdir(), "daemon-lifecycle-"));
+    executable = path.join(directory, "daemon.mjs");
+    writeFileSync(executable, FAKE_DAEMON);
+    chmodSync(executable, 0o755);
+  };
 
-    const pids = async (): Promise<Pids> => {
-      const file = path.join(directory, "pids.json");
-      await until(() => existsSync(file), 10_000, "the daemon to start");
-      return JSON.parse(readFileSync(file, "utf8")) as Pids;
-    };
+  const pids = async (): Promise<Pids> => {
+    const file = path.join(directory, "pids.json");
+    await until(() => existsSync(file), 10_000, "the daemon to start");
+    return JSON.parse(readFileSync(file, "utf8")) as Pids;
+  };
 
-    const startDaemon = (): DaemonChild => {
-      const child = spawnDaemon(
+  const startDaemon = (): DaemonChild => {
+    const child = spawnDaemon(
+      executable,
+      path.join(directory, "logs", "computer-daemon.log"),
+    )("config.json", { FAKE_DAEMON_DIR: directory });
+    return child;
+  };
+
+  const exited = (child: DaemonChild) =>
+    new Promise<number | null>((resolve) =>
+      child.onExit((code) => resolve(code)),
+    );
+
+  afterEach(() => {
+    for (const step of cleanup.splice(0)) step();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("ends the daemon and its runtime when the app is killed", async () => {
+    setUp();
+    const app: ChildProcess = spawn(
+      process.execPath,
+      [
+        appBundle,
         executable,
         path.join(directory, "logs", "computer-daemon.log"),
-      )("config.json", { FAKE_DAEMON_DIR: directory });
-      return child;
-    };
-
-    const exited = (child: DaemonChild) =>
-      new Promise<number | null>((resolve) =>
-        child.onExit((code) => resolve(code)),
-      );
-
-    afterEach(() => {
-      for (const step of cleanup.splice(0)) step();
-      rmSync(directory, { recursive: true, force: true });
+        directory,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    cleanup.push(() => app.kill("SIGKILL"));
+    await new Promise<void>((resolve) =>
+      app.stdout!.once("data", () => resolve()),
+    );
+    const { daemon, runtime } = await pids();
+    expect(alive(daemon) && alive(runtime)).toBe(true);
+    cleanup.push(() => {
+      for (const pid of [daemon, runtime]) killQuietly(pid);
     });
 
-    it("ends the daemon and its runtime when the app is killed", async () => {
-      setUp();
-      const app: ChildProcess = spawn(
-        process.execPath,
-        [
-          appBundle,
-          executable,
-          path.join(directory, "logs", "computer-daemon.log"),
-          directory,
-        ],
-        { stdio: ["ignore", "pipe", "inherit"] },
-      );
-      cleanup.push(() => app.kill("SIGKILL"));
-      await new Promise<void>((resolve) =>
-        app.stdout!.once("data", () => resolve()),
-      );
-      const { daemon, runtime } = await pids();
-      expect(alive(daemon) && alive(runtime)).toBe(true);
-      cleanup.push(() => {
-        for (const pid of [daemon, runtime]) killQuietly(pid);
-      });
+    // A crash or force quit: no before-quit, no stop(). The OS closes the
+    // daemon's stdin, and the daemon is not in the app's process group.
+    app.kill("SIGKILL");
 
-      // A crash or force quit: no before-quit, no stop(). The OS closes the
-      // daemon's stdin, and the daemon is not in the app's process group.
-      app.kill("SIGKILL");
+    await until(
+      () => !alive(daemon) && !alive(runtime),
+      5_000,
+      "the daemon and its runtime to exit",
+    );
+    expect(readFileSync(path.join(directory, "shutdown"), "utf8")).toBe(
+      "stdin closed",
+    );
+  }, 15_000);
 
-      await until(
-        () => !alive(daemon) && !alive(runtime),
-        5_000,
-        "the daemon and its runtime to exit",
-      );
-      expect(readFileSync(path.join(directory, "shutdown"), "utf8")).toBe(
-        "stdin closed",
-      );
-    }, 15_000);
+  it("stops a daemon that was frozen and thawed, as across system sleep", async () => {
+    setUp();
+    const child = startDaemon();
+    cleanup.push(() => child.kill());
+    const lines: string[] = [];
+    child.onLine((line) => lines.push(line));
+    const { daemon, runtime } = await pids();
+    cleanup.push(() => {
+      for (const pid of [daemon, runtime]) killQuietly(pid);
+    });
 
-    it("stops a daemon that was frozen and thawed, as across system sleep", async () => {
-      setUp();
-      const child = startDaemon();
-      cleanup.push(() => child.kill());
-      const lines: string[] = [];
-      child.onLine((line) => lines.push(line));
-      const { daemon, runtime } = await pids();
-      cleanup.push(() => {
-        for (const pid of [daemon, runtime]) killQuietly(pid);
-      });
+    // Consume the startup status line before freezing so SIGCONT cannot
+    // deliver it alongside the queued probe.
+    await until(() => lines.length >= 1, 5_000, "the initial status line");
+    expect(JSON.parse(lines[0]!) as unknown).toEqual({
+      type: "status",
+      connection: "connected",
+    });
+    lines.length = 0;
 
-      // Consume the startup status line before freezing so SIGCONT cannot
-      // deliver it alongside the queued probe.
-      await until(() => lines.length >= 1, 5_000, "the initial status line");
-      expect(JSON.parse(lines[0]!) as unknown).toEqual({
-        type: "status",
-        connection: "connected",
-      });
-      lines.length = 0;
+    process.kill(daemon, "SIGSTOP");
+    const probe = JSON.stringify({ type: "probe", n: 1 });
+    child.write(probe);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(lines).toEqual([]);
+    process.kill(daemon, "SIGCONT");
+    await until(() => lines.length >= 1, 5_000, "the queued line");
+    expect(lines).toEqual([probe]);
 
-      process.kill(daemon, "SIGSTOP");
-      const probe = JSON.stringify({ type: "probe", n: 1 });
-      child.write(probe);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(lines).toEqual([]);
-      process.kill(daemon, "SIGCONT");
-      await until(() => lines.length >= 1, 5_000, "the queued line");
-      expect(lines).toEqual([probe]);
+    const code = exited(child);
+    child.stop();
+    expect(await code).toBe(0);
+    await until(() => !alive(runtime), 5_000, "the runtime to exit");
+  }, 15_000);
 
-      const code = exited(child);
-      child.stop();
-      expect(await code).toBe(0);
-      await until(() => !alive(runtime), 5_000, "the runtime to exit");
-    }, 15_000);
+  it("kills a daemon still frozen at quit together with its runtimes", async () => {
+    setUp();
+    const child = startDaemon();
+    const { daemon, runtime } = await pids();
+    cleanup.push(() => {
+      for (const pid of [daemon, runtime]) killQuietly(pid);
+    });
 
-    it("kills a daemon still frozen at quit together with its runtimes", async () => {
-      setUp();
-      const child = startDaemon();
-      const { daemon, runtime } = await pids();
-      cleanup.push(() => {
-        for (const pid of [daemon, runtime]) killQuietly(pid);
-      });
+    // Frozen: stdin EOF cannot be read, so the graceful stop does nothing
+    // and ComputerDaemonModule falls back to kill() after its grace period.
+    process.kill(daemon, "SIGSTOP");
+    const code = exited(child);
+    child.stop();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(alive(daemon)).toBe(true);
+    child.kill();
 
-      // Frozen: stdin EOF cannot be read, so the graceful stop does nothing
-      // and ComputerDaemonModule falls back to kill() after its grace period.
-      process.kill(daemon, "SIGSTOP");
-      const code = exited(child);
-      child.stop();
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(alive(daemon)).toBe(true);
-      child.kill();
-
-      expect(await code).toBeNull();
-      await until(() => !alive(runtime), 5_000, "the runtime to exit");
-      expect(existsSync(path.join(directory, "shutdown"))).toBe(false);
-    }, 15_000);
-  },
-);
+    expect(await code).toBeNull();
+    await until(() => !alive(runtime), 5_000, "the runtime to exit");
+    expect(existsSync(path.join(directory, "shutdown"))).toBe(false);
+  }, 15_000);
+});

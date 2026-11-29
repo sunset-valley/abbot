@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -97,11 +96,9 @@ func TestPrepareRunCLIWritesConfigPointingAtAgentCredential(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(runData)) != `{"run_id":"run_one"}` {
 		t.Fatalf("run.json = %q, %v", runData, err)
 	}
-	if runtime.GOOS != "windows" {
-		info, err := os.Stat(filepath.Join(workspace, cliConfigFile))
-		if err != nil || info.Mode().Perm() != 0o600 {
-			t.Fatalf("config mode = %v, %v", info, err)
-		}
+	info, err := os.Stat(filepath.Join(workspace, cliConfigFile))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("config mode = %v, %v", info, err)
 	}
 }
 
@@ -166,9 +163,6 @@ func TestPrepareRunCLIRotationKeepsTokenFilePath(t *testing.T) {
 }
 
 func TestPrepareRunCLIDoesNotFollowSymlinks(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symbolic links need privileges on Windows")
-	}
 	store := cliTestStore(t)
 	putCLICredential(t, store, cliTestTokenA, 1)
 	payload := json.RawMessage(`{"cli_run_context":{"run_id":"run_one","scope":{"kind":"room","id":"room-1"}}}`)

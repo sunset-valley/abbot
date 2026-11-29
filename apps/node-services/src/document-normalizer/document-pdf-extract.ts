@@ -12,8 +12,7 @@ const PDFJS_MODULE_URL = import.meta.resolve("pdfjs-dist/legacy/build/pdf.mjs");
 // pdfjs-dist rejects factory base paths unless they end with a forward slash,
 // while its Node loader passes `${baseUrl}${filename}` directly to fs.readFile.
 export function pdfjsFactoryDirectoryUrl(directoryPath: string): string {
-  const normalized = directoryPath.replaceAll("\\", "/");
-  return normalized.endsWith("/") ? normalized : `${normalized}/`;
+  return directoryPath.endsWith("/") ? directoryPath : `${directoryPath}/`;
 }
 
 function resolvePdfjsAssetDirectory(relativeDirectory: string): string {

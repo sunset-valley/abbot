@@ -1,6 +1,6 @@
 # BYOK and Model Source
 
-Verify Bring-Your-Own-Key (BYOK) endpoint setup and switching, managed Pi provisioning for BYOK on Pi, Desktop quit/resume with BYOK, and model scheduling across Linux, macOS, and Windows. The local model library is retired: a Computer accepts only `subscription` or `byok` as its model source.
+Verify Bring-Your-Own-Key (BYOK) endpoint setup and switching, managed Pi provisioning for BYOK on Pi, Desktop quit/resume with BYOK, and model scheduling across Linux and macOS. The local model library is retired: a Computer accepts only `subscription` or `byok` as its model source.
 
 Use the [shared execution and evidence rules](README.md).
 Desktop app packaging, installer loopback auth, and native service lifecycle live in [Desktop Client and Local Installer](desktop-and-installer.md).
@@ -17,7 +17,7 @@ Authoritative references:
 
 ## Architecture and control planes
 
-Linger delegates harness provisioning and local Bifrost gateway management to the **pinned, self-contained Python 3.12 `localmodels` kit** (`@simplexai/localmodels-<target>`, pinned in `apps/desktop/distribution/*.json` and `scripts/installs/stack.sh` / `stack.ps1`). Neither system Python nor `uv` is used.
+Linger delegates harness provisioning and local Bifrost gateway management to the **pinned, self-contained Python 3.12 `localmodels` kit** (`@simplexai/localmodels-<target>`, pinned in `apps/desktop/distribution/*.json` and `scripts/installs/stack.sh`). Neither system Python nor `uv` is used.
 
 Two control planes operate on that kit:
 
@@ -44,7 +44,6 @@ Run the cross-platform helper first (`node .agents/skills/verify-linger/scripts/
 | Go Daemon `localmodels` & `model_source` | `(cd apps/computer/local-daemon && go test -count=1 ./internal/localmodels ./internal/daemon -run 'Test(PiProvisioner\|EnsurePi\|Overlay\|ModelSource\|AgentRuntimeModel\|HandleModelSource\|ModelInvoke)')`                           |
 | Agent Service HTTP, gateway & queue      | `pnpm --filter @linger/node-services exec vitest run tests/agent/executor/http/local-computer-model-source-http.test.ts tests/agent/runner-gateway/runner-gateway-model-source.test.ts tests/agent/runner-gateway/model-queue.test.ts` |
 | TeamHub Postgres integration             | `apps/teamhub/scripts/with-test-database.sh go test -C apps/teamhub ./tests/integration -run 'TestLocalComputerModelSource'`                                                                                                           |
-| Windows install script Pester tests      | On Windows x64: `scripts/install/install.tests.ps1` and `pnpm --filter @linger/local-installation exec vitest run src/windows-private.native.test.ts`                                                                                  |
 
 ## BYOK setup and switching
 
@@ -60,7 +59,7 @@ Run the cross-platform helper first (`node .agents/skills/verify-linger/scripts/
 6. Enter valid endpoint, key, and model → click **Test** → confirm success toast shows `Connected`, model ID, context window, wire format, and exact URL.
 7. **Active-Run guard:** Start a long-running Agent Run on this Computer, then click **Save & Switch to BYOK**. Confirm `409 AGENT_HAS_ACTIVE_RUNS` opens **End running tasks?** listing the busy Agent. Click **Cancel** (no switch); retry and confirm **Terminate tasks & Switch** (`force_terminate: true`).
 8. **Origin-scoped saved-key reuse:** Reload **Settings › Models**. Confirm the API key field is empty with the saved-key hint; change only the model ID on the same origin and save without re-entering the key (`reuse_saved_key: true`). Change the Base URL to a different origin and verify the saved key is not reused across origins.
-9. **Execution and secrecy audit:** Open a Room with an Agent on this Computer, confirm its Runtime catalog lists only the BYOK model, send a prompt, and verify the delivered reply (recording both requested and returned model IDs). Audit TeamHub DB, Agent Service logs, installer logs, and Desktop diagnostics zip to confirm the API key is absent everywhere except the owner-only file on the Computer (`0600` POSIX / user+SYSTEM ACL Windows).
+9. **Execution and secrecy audit:** Open a Room with an Agent on this Computer, confirm its Runtime catalog lists only the BYOK model, send a prompt, and verify the delivered reply (recording both requested and returned model IDs). Audit TeamHub DB, Agent Service logs, installer logs, and Desktop diagnostics zip to confirm the API key is absent everywhere except the owner-only file on the Computer (`0600`).
 10. **Managed Pi on BYOK:** On a Computer where Runtime discovery finds no Pi, switch to BYOK on Pi. Confirm the Daemon provisions Pi under `runtime/harness` (`pi_provisioner.ready` in `computer-daemon.log`) and Pi reaches `ready` in Settings → Computers without restarting the Daemon. A failed install shows Pi as failed and retries on its own.
 11. **Retired local source:** `POST .../model-source` with `mode: "local"` returns `400`; a Computer whose kit still records `local` reports `mode: "local"` in `GET .../model-source` until switched.
 
@@ -70,7 +69,7 @@ Run the cross-platform helper first (`node .agents/skills/verify-linger/scripts/
 
 ## Quit, reopen and resume with BYOK
 
-**Setup:** Installed Desktop app on macOS, Linux, or Windows configured in BYOK mode.
+**Setup:** Installed Desktop app on macOS or Linux configured in BYOK mode.
 
 **Journey:**
 
@@ -82,8 +81,8 @@ The release-to-release upgrade of a running gateway is verified in [Upgrade from
 
 **What the code does** (check these against the revision under test):
 
-- `PowerGuard` (`apps/desktop/src/main/power-guard.ts`) holds Electron's `prevent-app-suspension` blocker while Runs, background model calls (and 3 minutes after the last) or an installation run, or while Keep Awake is on. That only stops idle sleep: closing a Mac's lid, the Sleep menu item, Windows' power button and Modern Standby still sleep. `powerMonitor` `suspend`/`resume` are only logged (`power.event`); nothing re-checks the stack on resume.
-- After wake, recovery is timer driven: the daemon pings the Runner Gateway every 10 s and drops a stream silent for 30 s (`internal/linger/transport/gateway.go`), the Agent Service drops a Computer whose heartbeat is 15 s late, and a Run waits 30 s for its Computer to reconnect. The daemon's Go timers do not count time asleep on Linux and macOS, but on Windows Go reads interrupt time, which does, so a long timeout can expire at once on wake there.
+- `PowerGuard` (`apps/desktop/src/main/power-guard.ts`) holds Electron's `prevent-app-suspension` blocker while Runs, background model calls (and 3 minutes after the last) or an installation run, or while Keep Awake is on. That only stops idle sleep: closing a Mac's lid or the Sleep menu item still sleeps. `powerMonitor` `suspend`/`resume` are only logged (`power.event`); nothing re-checks the stack on resume.
+- After wake, recovery is timer driven: the daemon pings the Runner Gateway every 10 s and drops a stream silent for 30 s (`internal/linger/transport/gateway.go`), the Agent Service drops a Computer whose heartbeat is 15 s late, and a Run waits 30 s for its Computer to reconnect. The daemon's Go timers do not count time asleep.
 
 **Automated:**
 
@@ -93,7 +92,7 @@ The release-to-release upgrade of a running gateway is verified in [Upgrade from
 | Desktop-mode daemon shuts down on stdin EOF                                                                                                        | `(cd apps/computer/local-daemon && go test ./cmd/linger-computer-daemon -run TestDesktopChannelShutsDownOnStdinEOF)`    | all                                         |
 | A silent gateway peer (the other side asleep) ends the stream                                                                                      | `(cd apps/computer/local-daemon && go test ./internal/linger/transport -run 'TestGateway(SilentPeer\|IdleConnection)')` | all                                         |
 
-**Manual, on real machines.** Close the lid (or sleep Windows) for 5 minutes while idle and again while a Run streams. After wake the tray shows connected within about a minute, the Run either finishes or ends as stopped or failed in the Room within 2 minutes (never stays "running"), and the next Room message replies.
+**Manual, on real machines.** Close the lid for 5 minutes while idle and again while a Run streams. After wake the tray shows connected within about a minute, the Run either finishes or ends as stopped or failed in the Room within 2 minutes (never stays "running"), and the next Room message replies.
 
 ## Model scheduling and background Pi Memory/Wiki
 

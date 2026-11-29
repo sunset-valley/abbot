@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
@@ -112,10 +111,6 @@ func (j *actionJournal) persist(active *actionIdentity) error {
 		if err := privatefs.WriteFile(j.path, data, false); err != nil {
 			return err
 		}
-	}
-	// Windows cannot open a directory for flushing; NTFS journals the rename.
-	if runtime.GOOS == "windows" {
-		return nil
 	}
 	dir, err := os.Open(filepath.Dir(j.path))
 	if err != nil {

@@ -20,15 +20,14 @@ import { privateDirectory } from "@linger/local-installation/private-files";
 export function readDevLocalmodelsOverride(
   env: Readonly<Record<string, string | undefined>>,
   home: string,
-  platformPath: typeof path = path,
 ): LocalmodelsComputerTool | undefined {
-  const tool = configuredDevTool(env, platformPath);
+  const tool = configuredDevTool(env);
   if (!tool) return undefined;
   return {
     python: tool.python,
     moduleDirectory: tool.moduleDir,
-    stateDirectory: localmodelsStateDirectory(home, platformPath),
-    baseDirectory: localmodelsBaseDirectory(home, platformPath),
+    stateDirectory: localmodelsStateDirectory(home, path),
+    baseDirectory: localmodelsBaseDirectory(home, path),
   };
 }
 
@@ -41,10 +40,9 @@ export function readDevLocalmodelsOverride(
 export function applyDevLocalmodelsEnvironment(
   env: Readonly<Record<string, string>>,
   override: LocalmodelsComputerTool | undefined,
-  platformPath: typeof path = path,
 ): Record<string, string> {
   if (!override) return { ...env };
-  const existing = localmodelsToolFromEnvironment(env, platformPath);
+  const existing = localmodelsToolFromEnvironment(env, path);
   const tool: LocalmodelsComputerTool = {
     python: override.python,
     moduleDirectory: override.moduleDirectory,

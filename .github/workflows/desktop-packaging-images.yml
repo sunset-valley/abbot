@@ -1,14 +1,13 @@
 name: Desktop packaging images
 
-# Publishes the dmgtool and wintool container images to GHCR tagged by their
-# Dockerfile SHA-256 so desktop-release.yml pulls them in seconds instead of
+# Publishes the dmgtool container image to GHCR tagged by its
+# Dockerfile SHA-256 so desktop-release.yml pulls it in seconds instead of
 # rebuilding from scratch when Actions cache misses or is evicted.
 on:
   push:
     branches: [main]
     paths:
       - apps/desktop/packaging/mac/Dockerfile
-      - apps/desktop/packaging/win/Dockerfile
       - .github/workflows/desktop-packaging-images.yml
   workflow_dispatch:
 
@@ -31,8 +30,6 @@ jobs:
         include:
           - image: dmgtool
             dir: apps/desktop/packaging/mac
-          - image: wintool
-            dir: apps/desktop/packaging/win
     steps:
       - uses: actions/checkout@v7
         with:

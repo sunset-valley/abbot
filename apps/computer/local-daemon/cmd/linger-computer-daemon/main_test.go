@@ -39,9 +39,6 @@ import (
 // Extend the transient protocol failure regression through the real discovery
 // and registration projection used by the daemon, including auth failures.
 func TestRuntimeMonitorPreservesCodexRegistrationUntilFailureThreshold(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX scripts and symlinks")
-	}
 	for _, failure := range []struct{ probe, status string }{{"protocol", "incompatible"}, {"auth", "error"}} {
 		t.Run(failure.probe, func(t *testing.T) {
 			root := t.TempDir()
@@ -200,9 +197,6 @@ func TestBoundComputerServiceCommandCannotSelectAnotherConfig(t *testing.T) {
 	bundle := t.TempDir()
 	daemon := filepath.Join(bundle, "daemon", "linger-computer-daemon")
 	cli := filepath.Join(bundle, "cli", "linger-computer")
-	if runtime.GOOS == "windows" {
-		cli += ".exe"
-	}
 	for _, file := range []string{daemon, cli} {
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
@@ -229,17 +223,6 @@ func TestBoundComputerServiceCommandCannotSelectAnotherConfig(t *testing.T) {
 	}
 	if _, err := boundServiceCommand(`{"command":"evil"}`, config, daemon); err == nil {
 		t.Fatal("invalid command accepted")
-	}
-}
-
-func TestHostEnvironmentGuideByOS(t *testing.T) {
-	if got := hostEnvironmentGuide("windows"); got != lingercontext.WindowsHostEnvironmentGuide {
-		t.Fatalf("hostEnvironmentGuide(windows) = %q, want %q", got, lingercontext.WindowsHostEnvironmentGuide)
-	}
-	for _, goos := range []string{"darwin", "linux"} {
-		if got := hostEnvironmentGuide(goos); got != "" {
-			t.Fatalf("hostEnvironmentGuide(%q) = %q, want empty", goos, got)
-		}
 	}
 }
 
@@ -506,9 +489,6 @@ func TestShapeDiscoveredResultReappliesByokOverlayAcrossPeriodicRefreshes(t *tes
 }
 
 func TestPeriodicMonitorPreservesPersistedByokOverlayAfterRestart(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	root := t.TempDir()
 	stateDir := filepath.Join(root, "localmodels")
 	piAgentDir := filepath.Join(stateDir, "byok-home", ".pi", "agent")
@@ -777,13 +757,6 @@ func TestRuntimeCredentialFilesIncludesAntigravity(t *testing.T) {
 	want := filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
 	if files["antigravity"] != want {
 		t.Fatalf("antigravity credential file = %q, want %q", files["antigravity"], want)
-	}
-
-	userProfile := filepath.Join(t.TempDir(), "profile")
-	winFiles := runtimeCredentialFiles(map[string]string{"USERPROFILE": userProfile})
-	wantWin := filepath.Join(userProfile, ".gemini", "antigravity-cli", "antigravity-oauth-token")
-	if winFiles["antigravity"] != wantWin {
-		t.Fatalf("antigravity USERPROFILE credential file = %q, want %q", winFiles["antigravity"], wantWin)
 	}
 
 	emptyFiles := runtimeCredentialFiles(map[string]string{})
@@ -1236,9 +1209,6 @@ func TestApplyRuntimeDiscoveryCommitsOnlyAfterGatewayPublishSucceeds(t *testing.
 }
 
 func TestResidentProcessesRemainReusableAcrossMonitorTicksWithFnmAndShellTimeout(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal and resident fixture")
-	}
 	root := t.TempDir()
 	// Isolate macOS keychain lookups during Claude discovery/probes.
 	if runtime.GOOS == "darwin" {
@@ -1671,9 +1641,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestDaemonPiDiscoveryPrecedence(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX shell scripts")
-	}
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	stateDir := filepath.Join(home, "runtime", "localmodels", "state")
@@ -1872,9 +1839,6 @@ func TestStartupDiscoverySplit(t *testing.T) {
 }
 
 func TestStartupPreferredRuntimeDiscoveryDoesNotWaitForSlowNonPreferredRuntime(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	binDir := filepath.Join(root, "bin")
@@ -2008,9 +1972,6 @@ fi
 }
 
 func TestDeferredPiBackfillReconcilesPiHarness(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	newFakePiProvisioner := func(t *testing.T) (provisioner *localmodels.PiProvisioner, stateDir, harnessDir, callsLog string, runtimeChanged chan struct{}) {
 		t.Helper()
 		root, err := filepath.EvalSymlinks(t.TempDir())
@@ -2136,34 +2097,4 @@ exit 1
 			t.Fatalf("unexpected harness call after Pi was found on backfill: %s", string(rawCalls))
 		}
 	})
-}
-
-func TestWithBundledPowerShellPath(t *testing.T) {
-	pwshDir := filepath.Join(t.TempDir(), "runtime", "pwsh")
-	pwshPath := filepath.Join(pwshDir, "pwsh.exe")
-
-	env := map[string]string{"Path": `C:\Windows\System32;C:\Users\alice\bin`}
-	updated := withBundledPowerShellPath(env, pwshPath, "windows")
-	if got, want := updated["PATH"], `C:\Windows\System32;C:\Users\alice\bin;`+pwshDir; got != want {
-		t.Fatalf("updated Windows PATH = %q, want %q", got, want)
-	}
-	if _, duplicate := updated["Path"]; duplicate {
-		t.Fatalf("unexpected duplicate Path key: %+v", updated)
-	}
-	if env["Path"] != `C:\Windows\System32;C:\Users\alice\bin` || env["PATH"] != "" {
-		t.Fatalf("caller environment map mutated: %+v", env)
-	}
-
-	existingEntry := strings.ToUpper(pwshDir) + `\`
-	alreadyPresent := withBundledPowerShellPath(map[string]string{"PATH": `C:\Windows\System32;` + existingEntry}, pwshPath, "windows")
-	if got, want := alreadyPresent["PATH"], `C:\Windows\System32;`+existingEntry; got != want {
-		t.Fatalf("deduplicated Windows PATH = %q, want %q", got, want)
-	}
-
-	if got := withBundledPowerShellPath(env, pwshPath, "linux"); !reflect.DeepEqual(got, env) {
-		t.Fatalf("non-Windows modified env: %+v", got)
-	}
-	if got := withBundledPowerShellPath(env, "", "windows"); !reflect.DeepEqual(got, env) {
-		t.Fatalf("empty pwsh path modified env: %+v", got)
-	}
 }

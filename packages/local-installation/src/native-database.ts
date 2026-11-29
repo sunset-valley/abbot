@@ -7,7 +7,7 @@ import {
   readPrivate,
   type Instance,
 } from "./instance.js";
-import { removeRetrying, renameRetrying } from "./fs-retry.js";
+import { removeRetrying, renameUnlessCancelled } from "./fs-retry.js";
 import {
   inspectNativeProcess,
   SERVICE_RESTART_POLICY,
@@ -25,37 +25,12 @@ import { runProcess } from "./process.js";
 import { excerptLine, redact } from "./redaction.js";
 import { parseEnv } from "node:util";
 
-/** The PostgreSQL program `name` in `bin`, with `.exe` on Windows. */
-export function postgresProgram(
-  bin: string,
-  name: string,
-  platform: NodeJS.Platform = process.platform,
-) {
-  return path.join(bin, platform === "win32" ? `${name}.exe` : name);
+/** The PostgreSQL program `name` in `bin`. */
+export function postgresProgram(bin: string, name: string) {
+  return path.join(bin, name);
 }
 
-// postgres.exe refuses to run with an elevated token ("Run as administrator",
-// the built-in Administrator, or an administrator account with UAC off), so
-// such a token starts it with Administrators disabled, as pg_ctl does.
-// Elevated tokens carry the High (or System) mandatory label, which `whoami`
-// names by SID in every language.
-export async function windowsElevated(
-  run: typeof runProcess = runProcess,
-): Promise<boolean> {
-  const whoami = path.win32.join(
-    process.env.SystemRoot ?? "C:\\Windows",
-    "System32",
-    "whoami.exe",
-  );
-  const result = await run(whoami, ["/groups", "/fo", "csv", "/nh"], {
-    timeoutMs: 10_000,
-  }).catch(() => undefined);
-  return (
-    result?.code === 0 && /S-1-16-(12288|16384)\b/.test(result.stdout ?? "")
-  );
-}
-
-// Slow HDDs and Windows antivirus scanning can hold PostgreSQL in initial
+// Slow disks and antivirus scanning can hold PostgreSQL in initial
 // data-directory fsync past 30 seconds while the server process stays alive.
 const POSTGRES_READY_TIMEOUT_MS = 120_000;
 const POSTGRES_READY_PROGRESS_MS = 15_000;
@@ -73,7 +48,6 @@ const COLD_CREATE_DATABASE_SQL =
 export async function prepareNativeDatabase(options: {
   instance: Instance;
   postgresBin: string;
-  postgresConfigurationExecutable?: string;
   env: NodeJS.ProcessEnv;
   signal: AbortSignal;
   onOutput: (chunk: string) => void;
@@ -83,8 +57,6 @@ export async function prepareNativeDatabase(options: {
     throw new Error(
       "Native PostgreSQL must run as a normal user; run Linger without sudo.",
     );
-  const withoutAdministrators =
-    process.platform === "win32" && (await windowsElevated());
   if (!instance.source || instance.mode !== "source-native")
     throw new Error("Native database needs a native source instance");
   const port = instance.source.ports.postgres;
@@ -154,8 +126,7 @@ export async function prepareNativeDatabase(options: {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     if (!initialized) {
-      // A forced kill (Windows ends the tree on timeout or cancel) leaves
-      // initdb no time to clean up, so it builds aside and its directory
+      // A forced kill (on timeout or cancel) leaves initdb no time to clean up, so it builds aside and its directory
       // becomes the data directory only once it succeeded.
       const pending = `${data}.partial`;
       await removeRetrying(pending);
@@ -184,13 +155,12 @@ export async function prepareNativeDatabase(options: {
         10 * 60_000,
       );
       await removeRetrying(data);
-      await renameRetrying(pending, data, { signal });
+      await renameUnlessCancelled(pending, data, { signal });
     }
     await startNativeProcess({
       root: instance.root,
       name: "postgres",
       executable: postgresProgram(postgresBin, "postgres"),
-      configurationExecutable: options.postgresConfigurationExecutable,
       args: [
         "-D",
         data,
@@ -211,14 +181,11 @@ export async function prepareNativeDatabase(options: {
       env,
       signal,
       redactions: [password],
-      withoutAdministrators,
       restartOnExit: SERVICE_RESTART_POLICY,
       // A release that repins the PostgreSQL archive unpacks it into a new
       // component folder, so the server an earlier release left running
       // differs only in its executable path. The new server opens the same
-      // data directory: on macOS and Linux the stop is a fast shutdown; on
-      // Windows it terminates the server, which recovers from its WAL on
-      // start, as after any Windows stop.
+      // data directory after a fast shutdown.
       restartOnConfigurationChange: true,
     });
     if (!initialized) {

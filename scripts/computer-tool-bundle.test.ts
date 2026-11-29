@@ -49,9 +49,7 @@ async function stagedBundle(target: string) {
     "extensions/pi-mcp.mjs": Buffer.from("export default {}\n"),
     "node_modules/@playwright/mcp/cli.js": Buffer.from("console.log(1)\n"),
     "node_modules/native/prebuilt.node": macho("native"),
-    [piEntry]: Buffer.from(
-      target.startsWith("win32-") ? "MZ" : "#!/bin/sh\nexit 0\n",
-    ),
+    [piEntry]: Buffer.from("#!/bin/sh\nexit 0\n"),
   };
   for (const name of QUICKJS_TOOL_ASSETS) files[name] = Buffer.from("engine");
   if (target.startsWith("darwin-")) {
@@ -61,8 +59,7 @@ async function stagedBundle(target: string) {
   const assets = [];
   for (const name of Object.keys(files).sort()) {
     const file = path.join(tools, name);
-    const mode =
-      name === piEntry && !target.startsWith("win32-") ? 0o755 : 0o644;
+    const mode = name === piEntry ? 0o755 : 0o644;
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, files[name], { mode });
     if (mode === 0o755) await chmod(file, 0o755);
@@ -211,7 +208,7 @@ describe("Computer tool bundle", () => {
         script,
         "verify",
         bundle,
-        "win32-x64",
+        "darwin-arm64",
       ]),
     ).rejects.toMatchObject({
       stderr: expect.stringContaining("Invalid Computer tool manifest"),

@@ -16,9 +16,6 @@ import (
 )
 
 func TestDiscoverUsesInteractiveTerminalPath(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	isolateClaudeKeychain(t)
 	root := t.TempDir()
 	locations := map[string]string{
@@ -102,9 +99,6 @@ esac
 }
 
 func TestTerminalEnvironmentKeepsInheritedPathOnShellFailure(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	shell := filepath.Join(root, "shell")
 	for _, script := range []string{"#!/bin/sh\nexit 1\n", "#!/bin/sh\nprintf 'unframed startup output\\n'\n"} {
@@ -120,9 +114,6 @@ func TestTerminalEnvironmentKeepsInheritedPathOnShellFailure(t *testing.T) {
 }
 
 func TestTerminalEnvironmentReusesLastCapturedPathWhenTheShellFails(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	shell := filepath.Join(root, "shell")
 	terminalPath := filepath.Join(root, ".nvm-like/bin")
@@ -144,9 +135,6 @@ func TestTerminalEnvironmentReusesLastCapturedPathWhenTheShellFails(t *testing.T
 }
 
 func TestTerminalEnvironmentFindsNodeManagerGlobalInstalls(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX install directories")
-	}
 	root := t.TempDir()
 	older := filepath.Join(root, ".nvm/versions/node/v9.11.2/bin")
 	newer := filepath.Join(root, ".nvm/versions/node/v22.3.0/bin")
@@ -194,9 +182,6 @@ func TestTerminalEnvironmentReadsBashInteractiveStartup(t *testing.T) {
 }
 
 func TestTerminalEnvironmentAppendsCommonRuntimeDirectories(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX install directories")
-	}
 	root := t.TempDir()
 	// A GUI launch has neither a login shell nor the Homebrew or npm directories.
 	environment := terminalEnvironment(t.Context(), map[string]string{"HOME": root, "PATH": "/usr/bin:/bin:/usr/local/bin"})
@@ -221,9 +206,6 @@ func TestTerminalEnvironmentAppendsCommonRuntimeDirectories(t *testing.T) {
 }
 
 func TestTerminalEnvironmentStabilizesFnmMultishellsAndCleansUpSymlink(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	fnmInstall := filepath.Join(root, "fnm", "node-versions", "v22.0.0", "installation")
 	fnmBin := filepath.Join(fnmInstall, "bin")
@@ -359,9 +341,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestTerminalEnvironmentCacheCachesAndWatchesStartupAndVersionPointers(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	dotfiles := filepath.Join(root, "dotfiles")
 	zdotdir := filepath.Join(root, "zdot")
@@ -557,9 +536,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestTerminalEnvironmentCacheCachesStabilizedInheritedPathAcrossTerminalClose(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	parentInstall := filepath.Join(root, "fnm", "node-versions", "v20.0.0", "installation")
 	parentBin := filepath.Join(parentInstall, "bin")
@@ -601,9 +577,6 @@ func TestTerminalEnvironmentCacheCachesStabilizedInheritedPathAcrossTerminalClos
 }
 
 func TestTerminalEnvironmentCacheRecoversFromInitialCaptureFailureWithoutFileEdits(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	modeFile := filepath.Join(root, "mode")
 	if err := os.WriteFile(modeFile, []byte("fail\n"), 0o600); err != nil {
@@ -653,9 +626,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestTerminalEnvironmentCacheNeverDegradesOnTimeoutOrError(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	modeFile := filepath.Join(root, "shell-mode")
 	targetPathFile := filepath.Join(root, "target-path")
@@ -756,9 +726,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestTerminalEnvironmentMetadataNeverLeaksToDiagnosticsJSON(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	isolateClaudeKeychain(t)
 	root := t.TempDir()
 	shell := filepath.Join(root, "meta-shell")
@@ -800,9 +767,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestCaptureTerminalPathPreservesSharedFnmMultishellsOnFailureWithoutMarkers(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 
 	root := t.TempDir()
 	installTarget := filepath.Join(root, "fnm", "node-versions", "v22.0.0", "installation")
@@ -925,9 +889,6 @@ esac
 }
 
 func TestCaptureTerminalPathCleansUpReportedFnmMultishellOnFailureWithMarkers(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 
 	root := t.TempDir()
 	installTarget := filepath.Join(root, "fnm", "node-versions", "v22.0.0", "installation")
@@ -1025,9 +986,6 @@ esac
 }
 
 func TestTerminalEnvironmentCacheFailureBackoffProgressionAndBypass(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	zshrc := filepath.Join(root, ".zshrc")
 	if err := os.WriteFile(zshrc, []byte("# initial\n"), 0o600); err != nil {
@@ -1152,9 +1110,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestTerminalEnvironmentCachePeriodicRecheckPicksUpUnwatchedSourcedFile(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	sourcedFile := filepath.Join(root, "unwatched-sourced.sh")
 	if err := os.WriteFile(sourcedFile, []byte("/unwatched/v1:/usr/bin:/bin\n"), 0o600); err != nil {

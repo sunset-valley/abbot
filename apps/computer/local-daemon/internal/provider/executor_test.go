@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/protocol"
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/provider/native"
 )
@@ -250,13 +248,8 @@ func TestExecutorOwnsOperationTempDirectoryUntilProviderCleanup(t *testing.T) {
 	if relative, err := filepath.Rel(base, temp); err != nil || relative == "." || filepath.IsAbs(relative) || relative == ".." {
 		t.Fatalf("Operation temp path = %q relative=%q err=%v", temp, relative, err)
 	}
-	if info, err := os.Stat(temp); err != nil || !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o700) {
+	if info, err := os.Stat(temp); err != nil || !info.IsDir() || (info.Mode().Perm() != 0o700) {
 		t.Fatalf("Operation temp directory info = %+v err=%v", info, err)
-	}
-	if runtime.GOOS == "windows" {
-		if err := privatefs.CheckPath(temp, "directory", true); err != nil {
-			t.Fatalf("Operation temp directory ACL: %v", err)
-		}
 	}
 	results <- native.Outcome{Status: "completed", Output: "done"}
 	close(results)

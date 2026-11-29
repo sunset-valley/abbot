@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -41,7 +43,7 @@ const (
 // and the app and dependency archives the installer must stage.
 type StageRequest struct {
 	// ID is the release identity the running install is compared with: the
-	// app sha256, or on Windows windowsReleaseID of both archives.
+	// app sha256.
 	ID        string
 	Root      string
 	WebOrigin string
@@ -62,8 +64,6 @@ type Stager interface {
 type Prepared struct {
 	request   StageRequest
 	installer []byte
-	// directory holds the archives and installer WindowsStager downloaded.
-	directory string
 }
 
 // StageError reports which step of staging failed, for structured logs.
@@ -279,4 +279,44 @@ func (w *tailWriter) Write(p []byte) (int, error) {
 
 func (w *tailWriter) String() string {
 	return w.buffer.String()
+}
+
+// download writes source to destination. More than limit bytes, or another
+// sha256 when one is given, fail verification.
+func download(ctx context.Context, client *http.Client, source, destination string, limit int64, digest string) error {
+	if client == nil {
+		client = &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
+	if err != nil {
+		return &StageError{Stage: "download", Err: err}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return &StageError{Stage: stageFor(ctx, "download"), Err: err}
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return &StageError{Stage: "download", Err: fmt.Errorf("%s returned HTTP %d", source, response.StatusCode)}
+	}
+	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return &StageError{Stage: "download", Err: err}
+	}
+	defer func() { _ = file.Close() }()
+	hash := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, limit+1))
+	if err != nil {
+		return &StageError{Stage: stageFor(ctx, "download"), Err: err}
+	}
+	if written > limit {
+		return &StageError{Stage: "verify", Err: fmt.Errorf("%s exceeds %d bytes", filepath.Base(destination), limit)}
+	}
+	if digest != "" && hex.EncodeToString(hash.Sum(nil)) != digest {
+		return &StageError{Stage: "verify", Err: fmt.Errorf("%s sha256 does not match target_release", filepath.Base(destination))}
+	}
+	if err := file.Close(); err != nil {
+		return &StageError{Stage: "download", Err: err}
+	}
+	return nil
 }

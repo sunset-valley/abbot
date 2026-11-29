@@ -455,10 +455,6 @@ func chromeHome(t *testing.T, versions ...string) []string {
 	home := t.TempDir()
 	data := filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
 	env := []string{"HOME=" + home}
-	if runtime.GOOS == "windows" {
-		data = filepath.Join(home, "Google", "Chrome", "User Data")
-		env = []string{"LOCALAPPDATA=" + home}
-	}
 	for _, version := range versions {
 		if err := os.MkdirAll(filepath.Join(data, "Default", "Extensions", playwrightExtensionID, version), 0o700); err != nil {
 			t.Fatal(err)
@@ -468,8 +464,8 @@ func chromeHome(t *testing.T, versions ...string) []string {
 }
 
 func TestExtensionThatKeepsManyClientsGivesEachAgentItsOwnSeat(t *testing.T) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		t.Skip("the everyday Chrome is connected on macOS and Windows")
+	if runtime.GOOS != "darwin" {
+		t.Skip("the everyday Chrome is connected only on macOS")
 	}
 	for _, test := range []struct {
 		versions []string
@@ -529,9 +525,6 @@ func extensionVersions(t *testing.T, chromeEnv string, versions ...string) {
 	t.Helper()
 	_, root, _ := strings.Cut(chromeEnv, "=")
 	data := filepath.Join(root, "Library", "Application Support", "Google", "Chrome")
-	if runtime.GOOS == "windows" {
-		data = filepath.Join(root, "Google", "Chrome", "User Data")
-	}
 	for _, version := range versions {
 		if err := os.MkdirAll(filepath.Join(data, "Default", "Extensions", playwrightExtensionID, version), 0o700); err != nil {
 			t.Fatal(err)

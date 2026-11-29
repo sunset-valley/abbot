@@ -9,7 +9,6 @@ import { loadComputerRelease } from "../../../src/agent/runner-gateway/computer-
 import {
   createComputerInstallRoute,
   renderShellInstallers,
-  renderWindowsInstallers,
   resolveInstallOrigin,
 } from "../../../src/agent/runner-gateway/install-route.js";
 import {
@@ -34,12 +33,7 @@ const serve = async (
     createComputerInstallRoute(
       release && {
         release,
-        ...(origin
-          ? {
-              shell: renderShellInstallers(release, origin),
-              windows: renderWindowsInstallers(release, origin),
-            }
-          : {}),
+        ...(origin ? { shell: renderShellInstallers(release, origin) } : {}),
       },
     ),
   );
@@ -177,51 +171,18 @@ describe("Computer install route", () => {
     );
   });
 
-  it("renders the PowerShell installers with this deployment's origin and Windows archives", async () => {
-    const { root, targets } = await writeComputerRelease({
-      targets: ["linux-x64", "win32-x64"],
-    });
-    const host = await serve(root);
-    const metadataOf = (body: string) =>
-      JSON.parse(
-        Buffer.from(/\$m = '([^']+)'/u.exec(body)![1]!, "base64").toString(),
-      ) as unknown;
-    const install = await raw(host, "/install/linger-computer.ps1");
-    expect(install.status).toBe(200);
-    expect(install.headers["content-type"]).toBe("text/plain; charset=utf-8");
-    expect(install.body.toString()).toContain("Write-Host install");
-    expect(metadataOf(install.body.toString())).toEqual({
-      downloadBaseUrl: "https://app.example.test/install",
-      webOrigin: "https://app.example.test",
-      targets: { "win32-x64": targets["win32-x64"] },
-    });
-    const uninstall = await raw(host, "/install/uninstall-linger-computer.ps1");
-    expect(uninstall.body.toString()).toContain("Write-Host uninstall");
-    expect(metadataOf(uninstall.body.toString())).toEqual(
-      metadataOf(install.body.toString()),
-    );
-    const windowsApp = targets["win32-x64"]!.app!.file;
-    expect((await raw(host, `/install/files/${windowsApp}`)).status).toBe(200);
-    // The bash installer has no Windows line to fill.
-    expect(
-      (await raw(host, "/install/linger-computer.sh")).body.toString(),
-    ).not.toContain("win32");
-  });
-
-  it("serves no PowerShell installer when the image ships no Windows target", async () => {
+  it("answers the PowerShell installer paths with an unsupported 404", async () => {
     const { root } = await writeComputerRelease();
-    const host = await serve(root);
-    for (const requestPath of [
-      "/install/linger-computer.ps1",
-      "/install/uninstall-linger-computer.ps1",
-    ]) {
-      expect((await raw(host, requestPath)).status, requestPath).toBe(404);
+    for (const host of [await serve(root), await serve(root, null)]) {
+      for (const requestPath of [
+        "/install/linger-computer.ps1",
+        "/install/uninstall-linger-computer.ps1",
+      ]) {
+        const response = await raw(host, requestPath);
+        expect(response.status, requestPath).toBe(404);
+        expect(response.body.toString()).toContain("does not support Windows");
+      }
     }
-    const windowsOnly = await writeComputerRelease({ targets: ["win32-x64"] });
-    const unconfigured = await serve(windowsOnly.root, null);
-    expect(
-      (await raw(unconfigured, "/install/linger-computer.ps1")).status,
-    ).toBe(503);
   });
 
   it("fails rendering a template with a missing marker", () => {

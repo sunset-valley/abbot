@@ -7,7 +7,6 @@ import {
   readFile,
   readdir,
   rm,
-  stat,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -57,10 +56,7 @@ const dockerfilePath = path.join(repositoryRoot, "apps/abbot-web/Dockerfile");
 const temporaryRoots: string[] = [];
 const fixtures = {
   stageNodeRuntime: async (bundle: string, target: string) => {
-    const executable = path.join(
-      bundle,
-      target.startsWith("win32-") ? "runtime/bin/node.exe" : "runtime/bin/node",
-    );
+    const executable = path.join(bundle, "runtime/bin/node");
     await mkdir(path.dirname(executable), { recursive: true });
     await writeFile(
       executable,
@@ -73,28 +69,17 @@ const fixtures = {
     );
   },
   stageGoBinaries: async (bundle: string, target: string, version: string) => {
-    const windows = target.startsWith("win32-");
-    const executable = path.join(
-      bundle,
-      `daemon/linger-computer-daemon${windows ? ".exe" : ""}`,
-    );
+    const executable = path.join(bundle, "daemon/linger-computer-daemon");
     await mkdir(path.dirname(executable), { recursive: true });
     await writeFile(executable, `#!/bin/sh\n# Go daemon ${target}\n`);
     await chmod(executable, 0o755);
     // The installer smoke-tests version, help, and daemon status.
-    const cli = path.join(
-      bundle,
-      `cli/linger-computer${windows ? ".exe" : ""}`,
-    );
+    const cli = path.join(bundle, "cli/linger-computer");
     await writeFile(
       cli,
       `#!/bin/sh\n# Go CLI ${target}\ncase "$1" in\n  version) echo "linger-computer ${version}" ;;\n  daemon) echo '{"version":1,"config":{"configured":false},"daemon":{"state":"stopped"}}' ;;\nesac\n`,
     );
     await chmod(cli, 0o755);
-    if (windows) {
-      await writeFile(path.join(bundle, "cli/teamhub.exe"), "MZ launcher\n");
-      await chmod(path.join(bundle, "cli/teamhub.exe"), 0o755);
-    }
   },
   stageToolRuntime: stageFixtureComputerTools,
 };
@@ -119,17 +104,13 @@ afterEach(async () => {
 });
 
 describe("Local Computer release", () => {
-  it("builds macOS, Linux and Windows x64 by default and rejects others", () => {
+  it("builds macOS and Linux by default and rejects others", () => {
     expect(parseReleaseArguments([], {}).targets).toEqual([
       "darwin-arm64",
       "darwin-x64",
       "linux-arm64",
       "linux-x64",
-      "win32-x64",
     ]);
-    expect(
-      parseReleaseArguments(["--targets", "win32-arm64"], {}).targets,
-    ).toEqual(["win32-arm64"]);
     expect(
       parseReleaseArguments([], {
         COMPUTER_RELEASE_TARGETS: "linux-x64, darwin-arm64",
@@ -140,7 +121,7 @@ describe("Local Computer release", () => {
         COMPUTER_RELEASE_TARGETS: "linux-x64",
       }).targets,
     ).toEqual(["linux-arm64"]);
-    for (const target of ["win32-ia32", "linux-ia32", ""]) {
+    for (const target of ["win32-x64", "linux-ia32", ""]) {
       expect(() => parseReleaseArguments(["--targets", target], {})).toThrow(
         /Unsupported Local Computer release target|requires a value/,
       );
@@ -207,10 +188,7 @@ describe("Local Computer release", () => {
     expect(stdout.trim()).toBe("42");
   }, 120_000);
 
-  it("builds byte-identical, reproducible dependency archives from the same inputs", async ({
-    skip,
-  }) => {
-    if (process.platform === "win32") skip();
+  it("builds byte-identical, reproducible dependency archives from the same inputs", async () => {
     const root = await temporaryDirectory();
     const outputs = [path.join(root, "first"), path.join(root, "second")];
     for (const output of outputs) {
@@ -270,10 +248,7 @@ describe("Local Computer release", () => {
     }
   }, 30_000);
 
-  it("settles every target before failing and publishes no partial archives", async ({
-    skip,
-  }) => {
-    if (process.platform === "win32") skip();
+  it("settles every target before failing and publishes no partial archives", async () => {
     const output = path.join(await temporaryDirectory(), "release");
     const finished: string[] = [];
     await expect(
@@ -296,7 +271,6 @@ describe("Local Computer release", () => {
       "darwin-arm64",
       "darwin-x64",
       "linux-arm64",
-      "win32-x64",
     ]);
     const files = await readdir(path.join(output, "files"));
     expect(
@@ -305,10 +279,7 @@ describe("Local Computer release", () => {
     await expect(readFile(path.join(output, "release.json"))).rejects.toThrow();
   }, 30_000);
 
-  it("builds the app part against separately built dependency archives", async ({
-    skip,
-  }) => {
-    if (process.platform === "win32") skip();
+  it("builds the app part against separately built dependency archives", async () => {
     const root = await temporaryDirectory();
     const deps = path.join(root, "deps");
     const output = path.join(root, "app");
@@ -353,10 +324,7 @@ describe("Local Computer release", () => {
     ).rejects.toThrow("Expected one dependency archive for darwin-x64");
   }, 30_000);
 
-  it("builds an installable release whose archives and index match the interface", async ({
-    skip,
-  }) => {
-    if (process.platform === "win32") skip();
+  it("builds an installable release whose archives and index match the interface", async () => {
     const root = await temporaryDirectory();
     const output = path.join(root, "release");
     const home = path.join(root, "home");
@@ -388,19 +356,7 @@ describe("Local Computer release", () => {
       "darwin-x64",
       "linux-arm64",
       "linux-x64",
-      "win32-x64",
     ]);
-    // node-services fills the release metadata line of these at startup.
-    for (const name of [
-      "linger-computer.ps1",
-      "uninstall-linger-computer.ps1",
-    ]) {
-      await expect(
-        readFile(path.join(output, name), "utf8"),
-      ).resolves.toContain("__LINGER_RELEASE_METADATA_BASE64__");
-      // The image runs node-services as an unprivileged user.
-      expect((await stat(path.join(output, name))).mode & 0o004).toBe(0o004);
-    }
     for (const [target, { app, deps }] of Object.entries(release.targets) as [
       string,
       Record<"app" | "deps", { file: string; sha256: string; size: number }>,
@@ -415,21 +371,6 @@ describe("Local Computer release", () => {
       }
       const appEntries = await tarList(path.join(output, "files", app.file));
       expect(appEntries).toEqual([...appEntries].sort());
-      if (target.startsWith("win32-")) {
-        // Windows unpacks both archives into one bundle and has no bash
-        // installer to update itself with.
-        expect(appEntries).toContain("daemon/linger-computer-daemon.exe");
-        expect(appEntries).toContain("cli/linger-computer.exe");
-        expect(appEntries).toContain("cli/teamhub.exe");
-        expect(appEntries).not.toContain("installer/linger-computer.sh");
-        const depsEntries = await tarList(
-          path.join(output, "files", deps.file),
-        );
-        expect(depsEntries).toContain("runtime/bin/node.exe");
-        expect(depsEntries).toContain("cli/computer-tools/manifest.json");
-        expect(depsEntries).toContain("cli/computer-tools/cua/cua-driver.exe");
-        continue;
-      }
       expect(appEntries).toContain("daemon/linger-computer-daemon");
       expect(appEntries).toContain("installer/linger-computer.sh");
       expect(appEntries).toContain("cli/linger-computer");

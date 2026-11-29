@@ -106,12 +106,11 @@ export async function prepareSourceComputer(
   await privateDirectory(directory);
   await privateDirectory(bin);
   await privateDirectory(data);
-  const windows = process.platform === "win32";
-  const script = path.join(directory, windows ? "install.ps1" : "install.sh");
+  const script = path.join(directory, "install.sh");
   await atomicPrivate(
     script,
     await installerScript(
-      `${instance.origin}/install/linger-computer.${windows ? "ps1" : "sh"}`,
+      `${instance.origin}/install/linger-computer.sh`,
       signal,
     ),
   );
@@ -130,31 +129,15 @@ export async function prepareSourceComputer(
   });
   const output = lineRedactor((value) => onOutput?.(value));
   try {
-    const result = await runProcess(
-      windows ? "powershell.exe" : "bash",
-      windows
-        ? [
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            script,
-          ]
-        : [script],
-      {
-        signal,
-        env,
-        timeoutMs: 15 * 60_000,
-        capture: false,
-        onOutput: (value) => output.write(value),
-      },
-    );
+    const result = await runProcess("bash", [script], {
+      signal,
+      env,
+      timeoutMs: 15 * 60_000,
+      capture: false,
+      onOutput: (value) => output.write(value),
+    });
     signal.throwIfAborted();
-    const executable = path.join(
-      bin,
-      windows ? "linger-computer.exe" : "linger-computer",
-    );
+    const executable = path.join(bin, "linger-computer");
     if (result.code !== 0 || !(await suitable(executable)))
       throw new Error(
         `Computer >=${minimum} is not available from this checkout for this platform. Services and instance data have been preserved; check the official release and retry.`,

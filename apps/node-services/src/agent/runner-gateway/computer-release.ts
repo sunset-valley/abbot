@@ -10,13 +10,8 @@ export const COMPUTER_RELEASE_TARGETS = [
   "darwin-x64",
   "linux-arm64",
   "linux-x64",
-  "win32-arm64",
-  "win32-x64",
 ] as const;
 export type ComputerReleaseTarget = (typeof COMPUTER_RELEASE_TARGETS)[number];
-/** Windows installs and upgrades through its PowerShell installer. */
-export const isWindowsTarget = (target: string): boolean =>
-  target.startsWith("win32-");
 
 export interface ComputerReleaseArchive {
   readonly file: string;
@@ -43,19 +38,7 @@ export interface ComputerRelease {
   /** Raw `installer/linger-computer.sh` template; every app archive has the same one. */
   readonly installerTemplate: string;
   readonly uninstallerTemplate: string;
-  /** PowerShell templates whose release metadata marker is still unrendered. */
-  readonly windowsInstallerTemplate: string;
-  readonly windowsUninstallerTemplate: string;
 }
-
-/**
- * Templates are matched line by line when the installers are rendered, and
- * `.gitattributes` declares them LF while a working tree still holds whatever
- * ending it was written with; reading them as LF keeps the markers whole on
- * every checkout and keeps the shell script bash-readable.
- */
-const readTemplate = async (file: string): Promise<string> =>
-  (await readFile(file, "utf8")).replace(/\r\n/gu, "\n");
 
 /**
  * Loads the release once at startup. A missing `release.json` means this
@@ -90,17 +73,13 @@ export async function loadComputerRelease(
     root,
     version,
     targets,
-    installerTemplate: await readTemplate(
+    installerTemplate: await readFile(
       path.join(root, "linger-computer.sh"),
+      "utf8",
     ),
-    uninstallerTemplate: await readTemplate(
+    uninstallerTemplate: await readFile(
       path.join(root, "uninstall-linger-computer.sh"),
-    ),
-    windowsInstallerTemplate: await readTemplate(
-      path.join(root, "linger-computer.ps1"),
-    ),
-    windowsUninstallerTemplate: await readTemplate(
-      path.join(root, "uninstall-linger-computer.ps1"),
+      "utf8",
     ),
   };
 }

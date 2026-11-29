@@ -22,11 +22,7 @@ const repositoryRoot = path.resolve(
   "..",
 );
 // The hosts the desktop installs native source on.
-export const DEPENDENCY_TARGETS = Object.freeze([
-  "darwin-arm64",
-  "linux-x64",
-  "win32-x64",
-]);
+export const DEPENDENCY_TARGETS = Object.freeze(["darwin-arm64", "linux-x64"]);
 
 /**
  * The desktop downloads this archive beside the source package and unpacks

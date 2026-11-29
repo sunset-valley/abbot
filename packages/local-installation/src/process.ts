@@ -1,29 +1,7 @@
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import path from "node:path";
 import { spawn } from "node:child_process";
 import { asError } from "@linger/service-kit";
-export function windowsTreeTermination(
-  child: {
-    pid?: number;
-    exitCode: number | null;
-    signalCode: NodeJS.Signals | null;
-  },
-  systemRoot = process.env.SystemRoot ?? "C:\\Windows",
-): { command: string; args: string[] } | undefined {
-  if (
-    child.pid === undefined ||
-    child.exitCode !== null ||
-    child.signalCode !== null
-  )
-    return;
-  if (!Number.isSafeInteger(child.pid) || child.pid <= 0)
-    throw new Error("Invalid owned process identifier");
-  return {
-    command: path.win32.join(systemRoot, "System32", "taskkill.exe"),
-    args: ["/PID", String(child.pid), "/T", "/F"],
-  };
-}
 export interface ProcessOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
@@ -58,8 +36,7 @@ export async function runProcess(
       cwd: options.cwd,
       env: options.env ?? process.env,
       shell: false,
-      detached: process.platform !== "win32" && !options.inheritInput,
-      windowsHide: true,
+      detached: !options.inheritInput,
       stdio: [
         options.inheritInput
           ? "inherit"
@@ -76,25 +53,6 @@ export async function runProcess(
       killTimer: ReturnType<typeof setTimeout> | undefined;
     const kill = (signal: NodeJS.Signals) => {
       try {
-        if (process.platform === "win32") {
-          const invocation = windowsTreeTermination(child);
-          if (!invocation) return;
-          // Only the child created above is targeted. /T includes native
-          // forwarding launchers' Node children; killing just the wrapper leaks them.
-          const cleanup = spawn(invocation.command, invocation.args, {
-            shell: false,
-            windowsHide: true,
-            stdio: "ignore",
-          });
-          cleanup.once("error", () => {
-            try {
-              child.kill(signal);
-            } catch {
-              /* Already gone. */
-            }
-          });
-          return;
-        }
         if (child.pid)
           process.kill(options.inheritInput ? child.pid : -child.pid, signal);
       } catch {

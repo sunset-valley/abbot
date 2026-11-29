@@ -239,8 +239,8 @@ func (m *Manager) startUserChromeBrowser(ctx context.Context, chrome *browserCon
 	launch.args = []string{"--extension", "--profile-dir-name", chrome.Profile, "--executable-path", executable}
 	launch.secrets = []string{"PLAYWRIGHT_MCP_EXTENSION_TOKEN=" + chrome.Token}
 	// The relay starts a stopped Chrome detached. Owning only the relay keeps
-	// that Chrome open after the task, including outside the Windows job.
-	launch.run = process.RunDirectChild
+	// that Chrome open after the task.
+	launch.run = process.Run
 	return m.startPlaywright(ctx, launch)
 }
 

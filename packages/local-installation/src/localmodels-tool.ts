@@ -29,7 +29,7 @@ import {
   type PublishedServiceSource,
 } from "./published-source.js";
 import type { InstallerEvent } from "./events.js";
-import { renameRetrying } from "./fs-retry.js";
+import { renameUnlessCancelled } from "./fs-retry.js";
 import {
   ensureStableBundledPi,
   resolveBundledPi,
@@ -131,8 +131,7 @@ async function regular(
 }
 // Size and modification time of each asset when it last matched its
 // checksum. An asset whose stamp still matches is not hashed again: the kit
-// has ~4.7k files, and hashing them all made every Windows check of this
-// computer take over a minute.
+// has ~4.7k files, and hashing them all on every check is slow.
 type Stamps = Record<string, [size: number, mtimeMs: number]>;
 const stampsFile = (directory: string) => `${directory}.verified.json`;
 async function readStamps(
@@ -174,7 +173,7 @@ async function verify(
   known: Stamps = {},
 ) {
   const checkedDirs = new Map<string, Promise<void>>();
-  const { file: manifestFile, info: manifestInfo } = await regular(
+  const { file: manifestFile } = await regular(
     directory,
     "tool.json",
     checkedDirs,
@@ -196,9 +195,6 @@ async function verify(
       "Upstream tool distribution target or source does not match.",
     );
   const assets = Object.entries(m.assets);
-  const writable: string[] = [];
-  if (process.platform === "win32" && manifestInfo.mode & 0o200)
-    writable.push(manifestFile);
   const stamps: Stamps = {};
   let hashed = 0;
   // Recovery may move or remove this kit, so wait for all active reads even
@@ -207,7 +203,6 @@ async function verify(
     if (!/^[a-f0-9]{64}$/.test(expected))
       throw new Error("Upstream tool payload checksum mismatch.");
     const { file, info } = await regular(directory, name, checkedDirs);
-    if (process.platform === "win32" && info.mode & 0o200) writable.push(file);
     const stamp: [number, number] = [info.size, info.mtimeMs];
     const seen = known[name];
     if (!seen || seen[0] !== stamp[0] || seen[1] !== stamp[1]) {
@@ -225,7 +220,6 @@ async function verify(
     sourceCommit: m.sourceCommit,
     stamps,
     hashed,
-    writable,
   };
 }
 const location = (tool: Awaited<ReturnType<typeof verify>>) => ({
@@ -280,7 +274,6 @@ async function unpack(archive: string, directory: string) {
  * verification would fail.
  */
 async function setKitMode(directory: string, sealed: boolean) {
-  if (process.platform === "win32") return;
   if (!sealed) await chmod(directory, 0o700);
   const subdirs: string[] = [];
   const files: string[] = [];
@@ -295,15 +288,6 @@ async function setKitMode(directory: string, sealed: boolean) {
   for (const subdir of subdirs) await setKitMode(subdir, sealed);
   await chmod(directory, sealed ? 0o500 : 0o700);
 }
-/** The Windows read-only attribute prevents CPython from replacing a verified cache file. */
-async function sealWindowsFiles(writable: string[]) {
-  for (let offset = 0; offset < writable.length; offset += CONCURRENCY)
-    await Promise.all(
-      writable
-        .slice(offset, offset + CONCURRENCY)
-        .map((file) => chmod(file, 0o400)),
-    );
-}
 async function installedKit(directory: string, source: LocalmodelsToolSource) {
   let info;
   try {
@@ -315,18 +299,15 @@ async function installedKit(directory: string, source: LocalmodelsToolSource) {
   if (
     !info.isDirectory() ||
     info.isSymbolicLink() ||
-    (process.platform !== "win32" && info.uid !== process.getuid?.())
+    info.uid !== process.getuid?.()
   )
     throw new Error("Upstream tool kit must be an owned directory.");
-  if (process.platform === "win32") await privateDirectory(directory);
   const tool = await verify(
     directory,
     source,
     await readStamps(directory, source),
   );
-  if (process.platform !== "win32" && (info.mode & 0o777) !== 0o500)
-    await setKitMode(directory, true);
-  await sealWindowsFiles(tool.writable);
+  if ((info.mode & 0o777) !== 0o500) await setKitMode(directory, true);
   if (tool.hashed > 0) await writeStamps(directory, source, tool.stamps);
   return location(tool);
 }
@@ -447,8 +428,8 @@ async function prepareLocalmodelsTool(
           // macOS also requires the source directory to be writable when moving
           // a sealed directory. Ownership was checked above; reopen only its root
           // before quarantine, then reopen descendants at the quarantined path.
-          if (process.platform !== "win32") await chmod(directory, 0o700);
-          await renameRetrying(directory, invalid, { signal });
+          await chmod(directory, 0o700);
+          await renameUnlessCancelled(directory, invalid, { signal });
           await setKitMode(invalid, false);
           await rm(invalid, { recursive: true, force: true });
         }
@@ -530,23 +511,13 @@ async function prepareLocalmodelsTool(
           const verifyStartedAt = Date.now();
           const tool = await verify(kit, source);
           const verifiedAt = Date.now();
-          if (process.platform !== "win32") await chmod(tool.python, 0o700);
+          await chmod(tool.python, 0o700);
           // The kit manifest is private state; publisher bytes stay unchanged for digest checks.
           const manifest = path.join(kit, "tool.json");
           const body = await readFile(manifest, "utf8");
-          // A read-only archive manifest cannot be replaced on Windows until
-          // it is writable. Seal the replacement as well as the verified assets.
-          if (
-            process.platform === "win32" &&
-            !tool.writable.includes(manifest)
-          ) {
-            await chmod(manifest, 0o600);
-            tool.writable.push(manifest);
-          }
           await atomicPrivate(manifest, body);
-          await sealWindowsFiles(tool.writable);
           signal.throwIfAborted();
-          await renameRetrying(kit, directory, { signal });
+          await renameUnlessCancelled(kit, directory, { signal });
           // Every file and stamp was just verified inside the locked private stage
           // before this atomic rename, so only confirm the published entry path.
           const { file: publishedPython } = await regular(
@@ -633,7 +604,6 @@ export function withLocalmodelsToolCache<T>(run: () => Promise<T>): Promise<T> {
  */
 export function configuredDevTool(
   env: Readonly<Record<string, string | undefined>> = process.env,
-  platformPath: typeof path = path,
 ): LocalmodelsToolLocation | undefined {
   const python = env.LINGER_LOCALMODELS_DEV_PYTHON?.trim();
   const moduleDir = env.LINGER_LOCALMODELS_DEV_MODULE_DIR?.trim();
@@ -642,7 +612,7 @@ export function configuredDevTool(
     throw new Error(
       "LINGER_LOCALMODELS_DEV_PYTHON and LINGER_LOCALMODELS_DEV_MODULE_DIR must be set together.",
     );
-  if (!platformPath.isAbsolute(python) || !platformPath.isAbsolute(moduleDir))
+  if (!path.isAbsolute(python) || !path.isAbsolute(moduleDir))
     throw new Error(
       "LINGER_LOCALMODELS_DEV_PYTHON and LINGER_LOCALMODELS_DEV_MODULE_DIR must be absolute paths.",
     );
@@ -806,7 +776,7 @@ async function readOwnedJson(file: string): Promise<object | undefined> {
       !info.isFile() ||
       info.isSymbolicLink() ||
       info.size > MAX_OWNED_MANIFEST_BYTES ||
-      (process.platform !== "win32" && info.uid !== process.getuid?.())
+      info.uid !== process.getuid?.()
     )
       return undefined;
     const parsed: unknown = JSON.parse(await readFile(file, "utf8"));
@@ -1257,7 +1227,7 @@ async function localmodelsEnvironment(
     PYTHONNOUSERSITE: "1",
     PYTHONDONTWRITEBYTECODE: "1",
     // Force UTF-8 mode so Python reads and writes UTF-8 state files and stdio
-    // instead of falling back to a legacy Windows ANSI code page.
+    // whatever the locale.
     PYTHONUTF8: "1",
     PYTHONIOENCODING: "utf-8",
   };

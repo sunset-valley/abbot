@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
-import { spawn } from "node:child_process";
 
 function readEnvironment(file, allowMissing) {
   try {
@@ -76,29 +75,7 @@ if (
     throw new Error("Expected a command after with-local-env.mjs");
   const environment = localEnvironment(root, optional);
   // Replace the launcher so the command keeps its PID, exit status and signal
-  // handling without a supervisor. Windows has no execve; there the launcher
-  // waits for the command and exits with its status. This file is copied on its
-  // own, so it does not share scripts/replace-process.mjs.
-  if (process.platform === "win32") {
-    const line = args
-      .map((value) => {
-        if (/["%\r\n]/.test(value))
-          throw new Error(
-            "Unsupported character in a Windows command argument.",
-          );
-        return /^[\w./\\:=@+-]+$/.test(value) ? value : `"${value}"`;
-      })
-      .join(" ");
-    spawn(line, {
-      env: environment,
-      shell: true,
-      stdio: "inherit",
-      windowsHide: true,
-    })
-      .once("error", (error) => {
-        console.error(error.message);
-        process.exit(1);
-      })
-      .once("exit", (code) => process.exit(code ?? 1));
-  } else process.execve("/usr/bin/env", ["env", ...args], environment);
+  // handling without a supervisor. This file is copied on its own, so it does
+  // not share scripts/replace-process.mjs.
+  process.execve("/usr/bin/env", ["env", ...args], environment);
 }

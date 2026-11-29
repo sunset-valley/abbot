@@ -4,15 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
 
 func TestDiscoverLiveChecksOnlySelectedReadyRuntime(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	// Every case runs one shared executable that takes its exec reply from
 	// the environment: macOS scans each new executable on its first launch.
 	codex := filepath.Join(t.TempDir(), "codex")
@@ -69,9 +65,6 @@ esac
 }
 
 func TestCheckLiveClaudeDisablesNonessentialTrafficAndPreservesOverride(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")
 	script := `#!/bin/sh

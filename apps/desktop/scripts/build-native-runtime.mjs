@@ -19,7 +19,7 @@
 // there unpacked as runtime/ (RUNTIME_LAYOUTS); packaging/mac/package.py signs
 // both the services and the shared Node.js binary and refreshes the manifest.
 //
-//   node scripts/build-native-runtime.mjs --target win32-x64 --source linger-<label>.tar.gz [--shipped-source ARCHIVE] [--output DIR]
+//   node scripts/build-native-runtime.mjs --target linux-x64 --source linger-<label>.tar.gz [--shipped-source ARCHIVE] [--output DIR]
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import {
@@ -55,7 +55,7 @@ import { resolveSourceArchive } from "./build-teamhub.mjs";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 
-export const RUNTIME_TARGETS = ["win32-x64", "linux-x64", "darwin-arm64"];
+export const RUNTIME_TARGETS = ["linux-x64", "darwin-arm64"];
 // The folder the archive holds, which the desktop unpacks into the source as
 // .simplexai-runtime/offline (packages/local-installation/src/native-runtime.ts).
 const ROOT = "runtime";
@@ -67,14 +67,12 @@ export const RUNTIME_SCHEMA = 1;
 // "archive": runtime.tar.zst.
 // "directory": the unpacked runtime/ folder (signed on macOS).
 export const RUNTIME_LAYOUTS = {
-  "win32-x64": "archive",
   "linux-x64": "archive",
   "darwin-arm64": "directory",
 };
 export const RUNTIME_DIRECTORY = ROOT;
 
 const PLATFORMS = {
-  "win32-x64": { os: "win32", cpu: "x64" },
   "linux-x64": { os: "linux", cpu: "x64", libc: "glibc" },
   "darwin-arm64": { os: "darwin", cpu: "arm64" },
 };
@@ -542,7 +540,7 @@ export async function buildRuntime(
         ROOT,
       ]);
       // zstd keeps a quarter less than gzip -9 and unpacks faster; the desktop
-      // decompresses it with Node's zlib, since Windows' tar may lack zstd.
+      // decompresses it with Node's zlib, since system tar may lack zstd.
       await pipeline(
         createReadStream(path.join(work, "runtime.tar")),
         createZstdCompress({
@@ -623,7 +621,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const value = (name) => args[args.indexOf(name) + 1];
   if (!args.includes("--target") || !args.includes("--source"))
     throw new Error(
-      "Usage: build-native-runtime.mjs --target win32-x64 --source ARCHIVE [--shipped-source ARCHIVE] [--output DIR]",
+      "Usage: build-native-runtime.mjs --target linux-x64 --source ARCHIVE [--shipped-source ARCHIVE] [--output DIR]",
     );
   const hasShipped = args.includes("--shipped-source");
   const shippedArchive = hasShipped ? value("--shipped-source") : undefined;

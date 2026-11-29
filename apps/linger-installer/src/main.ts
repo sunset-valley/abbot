@@ -1,9 +1,5 @@
 import path from "node:path";
 import { lingerHome } from "@linger/local-installation/home";
-import {
-  windowsPrivateRefusal,
-  type WindowsPrivateRefusal,
-} from "@linger/local-installation/windows-private";
 import type { LegacyInstanceSkipped } from "@linger/local-installation/legacy-migration";
 import type { RuntimeDescriptor } from "@linger/local-installation/managed-runtimes";
 import type { RuntimeLookupTimings } from "./server/instance-runtime.js";
@@ -158,17 +154,6 @@ const failedToStart = (error: unknown) => {
   process.stderr.write(`${startFailure(error)}\n`);
   process.exitCode = 1;
 };
-// The line the desktop client reads on stdout when the installer manager
-// could not start, so it acts on the cause by code, not by the words above.
-export function startFailureLine(error: unknown): string | undefined {
-  const refusal = windowsPrivateRefusal(error);
-  return refusal ? `${JSON.stringify({ startFailure: refusal })}\n` : undefined;
-}
-const serveFailed = (error: unknown) => {
-  const line = startFailureLine(error);
-  if (line) process.stdout.write(line);
-  failedToStart(error);
-};
 async function resume(options: ReturnType<typeof parseInstallerArguments>) {
   // Headless restart for the desktop client: progress on stderr, the outcome
   // as one JSON line on stdout.
@@ -239,8 +224,6 @@ async function inspect(options: ReturnType<typeof parseInstallerArguments>) {
     await import("@linger/local-installation/setup-plan");
   const startedAt = Date.now();
   let counted = 0;
-  let refusal: WindowsPrivateRefusal | undefined;
-  let failureMessage: string | undefined;
   const controller = new AbortController();
   const onTerm = () => controller.abort();
   process.once("SIGTERM", onTerm);
@@ -272,10 +255,8 @@ async function inspect(options: ReturnType<typeof parseInstallerArguments>) {
         );
       },
     }).catch((error: unknown) => {
-      refusal = windowsPrivateRefusal(error);
-      failureMessage = error instanceof Error ? error.message : String(error);
       process.stderr.write(
-        `The check failed${refusal ? ` (${refusal.code})` : ""}: ${failureMessage}\n`,
+        `The check failed: ${error instanceof Error ? error.message : String(error)}\n`,
       );
       return null;
     });
@@ -285,9 +266,7 @@ async function inspect(options: ReturnType<typeof parseInstallerArguments>) {
   process.stderr.write(
     `Checked this computer in ${((Date.now() - startedAt) / 1000).toFixed(1)}s.\n`,
   );
-  const output =
-    report ?? (refusal ? { error: failureMessage ?? "", refusal } : null);
-  process.stdout.write(`${JSON.stringify(output)}\n`, () =>
+  process.stdout.write(`${JSON.stringify(report)}\n`, () =>
     process.exit(report ? 0 : 1),
   );
 }
@@ -343,9 +322,7 @@ async function prefetchBifrost(
 export async function saveUserKeys(
   options: { home: string; instanceName?: string },
   input: string,
-): Promise<
-  { saved: string[] } | { error: string; refusal?: WindowsPrivateRefusal }
-> {
+): Promise<{ saved: string[] } | { error: string }> {
   const [{ instanceRoot }, { updateUserKeys }] = await Promise.all([
     import("@linger/local-installation/instance"),
     import("@linger/local-installation/user-environment"),
@@ -363,11 +340,8 @@ export async function saveUserKeys(
     );
     return { saved };
   } catch (error) {
-    // The desktop client acts on a refused folder by its code and reason.
-    const refusal = windowsPrivateRefusal(error);
     return {
       error: error instanceof Error ? error.message : "Cannot save keys",
-      ...(refusal ? { refusal } : {}),
     };
   }
 }
@@ -622,5 +596,5 @@ if (
   else if (options?.prefetchBifrost) await prefetchBifrost(options);
   else if (options?.inspect) await inspect(options);
   else if (options?.resume) await resume(options);
-  else if (options) await serve(options).catch(serveFailed);
+  else if (options) await serve(options).catch(failedToStart);
 }

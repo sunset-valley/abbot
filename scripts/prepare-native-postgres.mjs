@@ -28,46 +28,11 @@ export const SOURCES = Object.freeze({
     sha256: "10bf9938906e5d643bbc4a7eea104b6f57ba4898e5b76b20e60484ea1d5a7f8f",
   },
 });
-// PostgreSQL's own Windows build needs meson and a full MSVC dependency set.
-// Windows uses the EDB binaries the PostgreSQL project links to instead, and
-// builds only pgvector against them with MSVC.
-export const WINDOWS_POSTGRES = Object.freeze({
-  version: "17.10",
-  root: "pgsql",
-  url: "https://get.enterprisedb.com/postgresql/postgresql-17.10-1-windows-x64-binaries.zip",
-  sha256: "f9aafca58e7026a1ef2caeee711acf761671e57904d430adc85f468374f5a821",
-  // Only the server and its client tools; never pgAdmin or StackBuilder.
-  keep: ["bin", "lib", "share", "include", "server_license.txt"],
-});
-// The EDB programs link the Visual C++ runtime but the zip leaves it out (the
-// EDB installer installs it), so a Windows computer without it cannot start
-// PostgreSQL. Ship it beside the programs, from the MSVC toolset that builds
-// pgvector. Its redistribution terms allow this application-local copy.
-export const WINDOWS_RUNTIME = Object.freeze([
-  "msvcp140.dll",
-  "vcruntime140.dll",
-  "vcruntime140_1.dll",
-]);
-export async function windowsRuntimeFiles(redistDirectory) {
-  if (!redistDirectory)
-    throw new Error(
-      "The Visual C++ runtime needs VCToolsRedistDir: run from an x64 Native Tools Command Prompt for Visual Studio.",
-    );
-  const crt = (await readdir(path.join(redistDirectory, "x64")))
-    .filter((name) => /^Microsoft\.VC\d+\.CRT$/.test(name))
-    .sort()
-    .at(-1);
-  if (!crt)
-    throw new Error("The Visual C++ redistributable directory has no x64 CRT.");
-  return WINDOWS_RUNTIME.map((name) =>
-    path.join(redistDirectory, "x64", crt, name),
-  );
-}
 export function assertTarget(
   target,
   host = `${process.platform}-${process.arch}`,
 ) {
-  if (!["darwin-arm64", "linux-x64", "win32-x64"].includes(target))
+  if (!["darwin-arm64", "linux-x64"].includes(target))
     throw new Error(`Unsupported target: ${target}`);
   if (target !== host)
     throw new Error("Native PostgreSQL must be built on the target host");
@@ -102,7 +67,6 @@ export function nativeLibraryChanges(listing, prefix, directory) {
 }
 function run(command, args, cwd, env = {}, capture = false) {
   const result = spawnSync(command, args, {
-    windowsHide: true,
     cwd,
     env: { ...process.env, ...env },
     stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
@@ -114,18 +78,13 @@ function run(command, args, cwd, env = {}, capture = false) {
     throw new Error(`${command} failed (${result.status})`);
   return result.stdout;
 }
-// Windows' bsdtar reads zips and "C:" paths; a GNU tar from Git does neither.
-const tar = () =>
-  process.platform === "win32"
-    ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
-    : "tar";
 export async function createRuntimeArchive(prefix, archive) {
   // cp gives every file a new inode and dereferences library/timezone aliases.
   // tar -h alone still emits hardlink entries, which secure clients reject.
   const staging = await mkdtemp(path.join(path.dirname(archive), ".archive-"));
   try {
     await cp(prefix, staging, { recursive: true, dereference: true });
-    run(tar(), ["-czf", archive, "-C", staging, "."], staging);
+    run("tar", ["-czf", archive, "-C", staging, "."], staging);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
@@ -148,79 +107,15 @@ async function download(source, work, name) {
   );
   verifySource(await readFile(archive), source.sha256);
   assertArchiveEntries(
-    run(tar(), ["-tf", archive], work, {}, true).trim().split(/\r?\n/),
+    run("tar", ["-tf", archive], work, {}, true).trim().split(/\r?\n/),
     source.root,
   );
   return archive;
 }
-async function licenses(prefix, files) {
-  await mkdir(path.join(prefix, "licenses"));
-  for (const [from, to] of files)
-    await cp(from, path.join(prefix, "licenses", to));
-}
-async function prepareWindows(work, prefix) {
-  const archive = await download(
-    WINDOWS_POSTGRES,
-    work,
-    path.basename(new URL(WINDOWS_POSTGRES.url).pathname),
-  );
-  run(
-    tar(),
-    [
-      "-xf",
-      archive,
-      "-C",
-      work,
-      ...WINDOWS_POSTGRES.keep.map((name) => `pgsql/${name}`),
-    ],
-    work,
-  );
-  await rm(archive, { force: true });
-  await cp(path.join(work, "pgsql"), prefix, { recursive: true });
-  const vector = path.join(work, SOURCES.pgvector.root);
-  run(
-    tar(),
-    [
-      "-xf",
-      await download(SOURCES.pgvector, work, "pgvector.tar.gz"),
-      "-C",
-      work,
-    ],
-    work,
-  );
-  // Run from an "x64 Native Tools Command Prompt" so cl and nmake are on PATH.
-  if (spawnSync("cl", [], { windowsHide: true }).error)
-    throw new Error(
-      "pgvector for Windows needs MSVC: run from an x64 Native Tools Command Prompt for Visual Studio.",
-    );
-  run("nmake", ["/NOLOGO", "/F", "Makefile.win"], vector, { PGROOT: prefix });
-  run("nmake", ["/NOLOGO", "/F", "Makefile.win", "install"], vector, {
-    PGROOT: prefix,
-  });
-  for (const file of ["lib/vector.dll", "share/extension/vector.control"])
-    if (!(await stat(path.join(prefix, file)).catch(() => undefined))?.isFile())
-      throw new Error(`pgvector did not install ${file}`);
-  for (const file of await windowsRuntimeFiles(process.env.VCToolsRedistDir))
-    await cp(file, path.join(prefix, "bin", path.basename(file)));
-  await rm(path.join(prefix, "include"), { recursive: true, force: true });
-  await licenses(prefix, [
-    [path.join(prefix, "server_license.txt"), "postgresql.txt"],
-    [path.join(vector, "LICENSE"), "pgvector.txt"],
-  ]);
-  await rm(path.join(prefix, "server_license.txt"));
-  await writeFile(
-    path.join(prefix, "licenses/sources.json"),
-    JSON.stringify(
-      { postgres: WINDOWS_POSTGRES, pgvector: SOURCES.pgvector },
-      null,
-      2,
-    ) + "\n",
-  );
-}
 async function buildFromSource(work, prefix, target) {
   for (const source of Object.values(SOURCES))
     run(
-      tar(),
+      "tar",
       [
         "-xf",
         await download(
@@ -310,8 +205,7 @@ export async function prepareNativePostgres({
   const work = await mkdtemp(path.join(output, ".build-"));
   const prefix = path.join(work, "prefix");
   try {
-    if (target === "win32-x64") await prepareWindows(work, prefix);
-    else await buildFromSource(work, prefix, target);
+    await buildFromSource(work, prefix, target);
     for (const binary of ["postgres", "initdb", "pg_ctl", "createdb", "psql"])
       run(path.join(prefix, "bin", binary), ["--version"], work);
     const pending = path.join(work, "postgres.tar.gz");

@@ -38,7 +38,7 @@ func TestProbeBudgetDefaults(t *testing.T) {
 	for _, scenario := range []struct {
 		goos string
 		want time.Duration
-	}{{"linux", 30 * time.Second}, {"windows", 30 * time.Second}, {"darwin", 15 * time.Second}} {
+	}{{"linux", 30 * time.Second}, {"darwin", 15 * time.Second}} {
 		if got := defaultDiscoveryStageBudget(scenario.goos); got != scenario.want {
 			t.Fatalf("%s discovery stage budget = %v, want %v", scenario.goos, got, scenario.want)
 		}
@@ -240,9 +240,6 @@ read account
 }
 
 func TestCodexManagedProbeLaunchArgs(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	executable := filepath.Join(t.TempDir(), "codex")
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> "$LAUNCH_TRACE"
@@ -277,9 +274,6 @@ fi
 }
 
 func TestCodexAuthenticationUsesActiveProviderAccountState(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	// Every scenario runs the same script: macOS scans each new executable on
 	// its first launch, so one file keeps that wait out of every scenario.
 	executable := filepath.Join(t.TempDir(), "codex")

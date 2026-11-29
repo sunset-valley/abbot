@@ -2,14 +2,10 @@ package localtools
 
 import (
 	"encoding/json"
-	"runtime"
 	"testing"
 )
 
 func TestCuaPermissionAttributionRequiresExplicitEmbedding(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows uses UI Automation rather than macOS permission attribution")
-	}
 	for _, test := range []struct {
 		source   string
 		embedded bool
@@ -38,20 +34,6 @@ func TestCuaPermissionAttributionRequiresExplicitEmbedding(t *testing.T) {
 		permission.IsError = true
 		if cuaPermissionsGranted(permission, test.embedded) {
 			t.Fatal("driver error accepted")
-		}
-	}
-}
-
-func TestCuaWindowsPermissionsRequireUIA(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows UI Automation permission")
-	}
-	for _, test := range []struct{ uia, isError, want bool }{{true, false, true}, {false, false, false}, {true, true, false}} {
-		var permission cuaResult
-		permission.Structured.UIA = test.uia
-		permission.IsError = test.isError
-		if got := cuaPermissionsGranted(permission, false); got != test.want {
-			t.Fatalf("uia=%v isError=%v got=%v", test.uia, test.isError, got)
 		}
 	}
 }

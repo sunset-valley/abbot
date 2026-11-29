@@ -575,10 +575,7 @@ describe("prepareByokNativeRuntime", () => {
     const home = await makeHome();
     const isolatedUserHome = path.join(home, "user-home");
     const bundledBin = path.join(home, "bundled-pi", "bin");
-    const bundledExe = path.join(
-      bundledBin,
-      process.platform === "win32" ? "pi.exe" : "pi",
-    );
+    const bundledExe = path.join(bundledBin, "pi");
     await fs.mkdir(isolatedUserHome, { recursive: true });
     await fs.mkdir(bundledBin, { recursive: true });
     await fs.writeFile(bundledExe, "#!/bin/sh\n", { mode: 0o755 });
@@ -607,7 +604,6 @@ describe("prepareByokNativeRuntime", () => {
         onEvent: () => {},
         env: {
           HOME: isolatedUserHome,
-          USERPROFILE: isolatedUserHome,
           PATH: "",
           SIMPLEX_PI_PATH: "",
           LINGER_PI_PATH: "",
@@ -959,8 +955,7 @@ describe("source apply timeouts and progress", () => {
 });
 
 describe("runtime_paths persistence across model-source apply", () => {
-  const exeName = (runtime: string) =>
-    process.platform === "win32" ? `${runtime}.exe` : runtime;
+  const exeName = (runtime: string) => runtime;
 
   async function writeExecutable(filePath: string): Promise<string> {
     await fs.mkdir(path.dirname(filePath), { recursive: true });

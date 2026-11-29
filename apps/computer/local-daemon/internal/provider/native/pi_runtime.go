@@ -7,39 +7,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
 
 const (
-	piDefaultModel     = "pi-default"
-	piBaseTools        = "read,bash,edit,write,grep,find,ls"
-	piWindowsBaseTools = "read,powershell,edit,write,grep,find,ls"
-	piChildPipeDrain   = time.Second
+	piDefaultModel   = "pi-default"
+	piBaseTools      = "read,bash,edit,write,grep,find,ls"
+	piChildPipeDrain = time.Second
 )
 
-func piUsesPowerShell(goos string) bool {
-	return goos == "windows"
-}
-
-func piBaseToolsFor(goos string) string {
-	if piUsesPowerShell(goos) {
-		return piWindowsBaseTools
-	}
-	return piBaseTools
-}
-
 type piRuntime struct {
-	profile      Profile
-	goosOverride string
-}
-
-func (p *piRuntime) goos() string {
-	if p.goosOverride != "" {
-		return p.goosOverride
-	}
-	return runtime.GOOS
+	profile Profile
 }
 
 func newPiRuntime(profile Profile) Runtime { return &piRuntime{profile: profile} }
@@ -362,12 +341,11 @@ func (p *piRuntime) args(plan piLaunchPlan, instructions string, wired bool) []s
 			args = append(args, "--skill", skills)
 		}
 	}
-	// The managed extension carries bash pipefail, the shell text check (for
-	// both POSIX bash and Windows PowerShell), the consecutive-failure loop
-	// guard, permission review, and the Windows PowerShell UTF-8 override. Its
-	// tool_call hook asks the Daemon over RPC for each bash, powershell, and
-	// MCP call, which the Daemon allows when permission review is off.
-	tools := piBaseToolsFor(p.goos())
+	// The managed extension carries bash pipefail, the shell text check, the
+	// consecutive-failure loop guard, and permission review. Its tool_call
+	// hook asks the Daemon over RPC for each bash and MCP call, which the
+	// Daemon allows when permission review is off.
+	tools := piBaseTools
 	if p.profile.ManagedMCPExtension != "" {
 		args = append(args, "--extension", p.profile.ManagedMCPExtension)
 	}
@@ -384,8 +362,7 @@ func (p *piRuntime) canSyncMCP() bool {
 }
 
 // guardsShellText reports whether the managed extension runs the
-// shell-text-hook before the Run's shell calls (both POSIX bash and Windows
-// PowerShell).
+// shell-text-hook before the Run's bash calls.
 func (p *piRuntime) guardsShellText(spec RunSpec) bool {
 	return spec.ShellTextHook != "" && p.profile.ManagedMCPExtension != ""
 }

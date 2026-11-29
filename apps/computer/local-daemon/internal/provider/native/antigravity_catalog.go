@@ -92,7 +92,7 @@ func prepareAntigravityProbe(tempBase string, env map[string]string, seedCredent
 // ~/.gemini/antigravity-cli store. When tempBase is non-empty, it allocates a
 // lock-tracked private directory via localworkspace.PrivateTempRoot under
 // tempBase; when empty, it falls back to the hardened OS temporary directory.
-// Preparation failures wrap ErrAntigravityProbePrepare. HOME/USERPROFILE stays
+// Preparation failures wrap ErrAntigravityProbePrepare. HOME stays
 // unchanged so OS keyring auth and GEMINI_API_KEY continue working alongside
 // the copied file-based OAuth token and settings.
 func ProbeAntigravity(ctx context.Context, inv Invocation, tempBase string) (AntigravityProbe, error) {

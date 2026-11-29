@@ -32,9 +32,8 @@ func defaultDeps() deps {
 		connectionWait: 15 * time.Second, environment: environment, homeDirectory: home, hostName: host,
 		goos: runtime.GOOS, workingDirectory: workingDirectory,
 		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
-		rawTerminal:      rawStdin,
-		checkUserSession: checkUserSession,
-		checkRuntime:     checkRuntime,
+		rawTerminal:  rawStdin,
+		checkRuntime: checkRuntime,
 		interruptible: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		},
@@ -59,7 +58,7 @@ func defaultDeps() deps {
 	result.setup = func(ctx context.Context, options setupOptions) (setupResult, error) {
 		return runComputerSetup(ctx, options, setupDeps{
 			environment: environment, homeDirectory: home, httpClient: newExchangeClient(),
-			openBrowser: openBrowser(os.Stdout, runtime.GOOS, environment),
+			openBrowser: openBrowser(os.Stdout, runtime.GOOS),
 			startDaemon: result.startDaemon,
 			stopExistingDaemon: func(ctx context.Context, configPath string, ifIdle bool) (bool, error) {
 				return stopConfiguredDaemon(ctx, configPath, ifIdle, environment, newDaemonClient)

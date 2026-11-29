@@ -21,10 +21,7 @@ export type LiveKitDevPlan =
       config: string;
     };
 
-export function planDevLiveKit(
-  environment: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform = process.platform,
-): LiveKitDevPlan {
+export function planDevLiveKit(environment: NodeJS.ProcessEnv): LiveKitDevPlan {
   const url = environment.LIVEKIT_URL?.trim();
   const key = environment.LIVEKIT_API_KEY?.trim();
   const secret = environment.LIVEKIT_API_SECRET?.trim();
@@ -41,16 +38,12 @@ export function planDevLiveKit(
   const httpPort = Number(
     parsed.port || (parsed.protocol === "wss:" ? 443 : 80),
   );
-  const loopbackOnlyRtc = platform !== "win32";
   return {
     action: "run",
     httpPort,
     keys: `${key}: ${secret}`,
-    // Signalling stays on loopback and ICE/TCP stays off, as Native runs it.
-    // On Windows, libwebrtc clients and workers bind non-loopback sockets when
-    // available and cannot exchange UDP with 127.0.0.1, so media UDP binds and
-    // advertises local interfaces alongside loopback with ICE-Lite enabled so
-    // LiveKit does not inject public STUN servers when node_ip is unset.
+    // Signalling, media and ICE candidates stay on loopback and ICE/TCP stays
+    // off, as Native runs it.
     config: JSON.stringify({
       port: httpPort,
       bind_addresses: ["127.0.0.1"],
@@ -58,10 +51,9 @@ export function planDevLiveKit(
         tcp_port: 0,
         udp_port: RTC_UDP_PORT,
         use_external_ip: false,
+        node_ip: "127.0.0.1",
         enable_loopback_candidate: true,
-        ...(loopbackOnlyRtc
-          ? { node_ip: "127.0.0.1", ips: { includes: ["127.0.0.1/32"] } }
-          : { use_ice_lite: true }),
+        ips: { includes: ["127.0.0.1/32"] },
       },
       logging: { level: "info" },
     }),
@@ -69,12 +61,9 @@ export function planDevLiveKit(
 }
 
 function onPath(command: string): boolean {
-  const probe =
-    process.platform === "win32"
-      ? spawnSync("where", [command], { stdio: "ignore" })
-      : spawnSync("sh", ["-c", 'command -v "$1"', "sh", command], {
-          stdio: "ignore",
-        });
+  const probe = spawnSync("sh", ["-c", 'command -v "$1"', "sh", command], {
+    stdio: "ignore",
+  });
   return probe.status === 0;
 }
 
@@ -91,7 +80,7 @@ async function answers(httpPort: number): Promise<boolean> {
 }
 
 const INSTALL_HINT =
-  "Install the LiveKit server: `brew install livekit` on macOS, `curl -sSL https://get.livekit.io | bash` on Linux, or the livekit-server release from https://github.com/livekit/livekit/releases on Windows. Voice cannot connect until livekit-server is on PATH.";
+  "Install the LiveKit server: `brew install livekit` on macOS or `curl -sSL https://get.livekit.io | bash` on Linux. Voice cannot connect until livekit-server is on PATH.";
 
 export async function runDevLiveKit(
   environment: NodeJS.ProcessEnv,
@@ -119,7 +108,6 @@ export async function runDevLiveKit(
     // The keys stay out of the command line.
     env: { ...environment, LIVEKIT_KEYS: plan.keys },
     stdio: "inherit",
-    windowsHide: true,
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const)
     process.on(signal, () => child.kill(signal));

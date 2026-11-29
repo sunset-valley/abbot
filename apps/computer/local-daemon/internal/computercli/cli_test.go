@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -197,53 +196,6 @@ func TestLoginRejectsTheRemovedWorkspaceOption(t *testing.T) {
 	}
 }
 
-func TestElevatedSessionBlocksOnlyStateChangingCommands(t *testing.T) {
-	for _, command := range [][]string{{"login"}, {"daemon", "start"}, {"daemon", "restart"}} {
-		f := newFixture(t)
-		f.stdin = "credential must remain unread"
-		checks := 0
-		f.deps.checkUserSession = func() error {
-			checks++
-			return newError(categoryConfiguration, "Use a non-elevated terminal")
-		}
-		f.deps.newClient = func(string) controlClient { t.Fatal("contacted the daemon"); return nil }
-		args := append(append([]string(nil), command...), "--config", f.configPath)
-		if command[0] == "login" {
-			args = append(args, "--token-stdin")
-		}
-		if code := f.run(args...); code != 10 || checks != 1 {
-			t.Fatalf("%v exit=%d checks=%d", command, code, checks)
-		}
-		if len(f.setupOptions) != 0 || len(f.diagnoseInputs) != 0 || len(f.started) != 0 || f.shutdowns != 0 || f.unreachableStops != 0 {
-			t.Fatalf("%v changed state", command)
-		}
-		contains(t, f.stderr.String(), "non-elevated terminal")
-	}
-	for _, command := range [][]string{{"daemon", "stop"}, {"daemon", "status"}, {"doctor"}, {"daemon", "logs"}, {"auth", "status"}, {"runtime", "check"}, {"help"}, {"version"}} {
-		f := newFixture(t)
-		f.deps.checkUserSession = func() error { t.Fatal("recovery command checked the session"); return nil }
-		args := command
-		if command[0] != "help" && command[0] != "version" {
-			args = append(append([]string(nil), command...), "--config", f.configPath)
-		}
-		if code := f.run(args...); code != 0 {
-			t.Fatalf("%v exit=%d stderr=%s", command, code, f.stderr.String())
-		}
-	}
-}
-
-func TestSessionCheckFailureLeavesTheDaemonAlone(t *testing.T) {
-	f := newFixture(t)
-	f.deps.checkUserSession = func() error { return errors.New("Native token query failed") }
-	if code := f.run("daemon", "restart", "--config", f.configPath); code != 1 {
-		t.Fatalf("exit=%d", code)
-	}
-	if len(f.started) != 0 || f.shutdowns != 0 || f.unreachableStops != 0 {
-		t.Fatal("daemon state changed")
-	}
-	contains(t, f.stderr.String(), "Native token query failed")
-}
-
 func TestDaemonStartShowsProcessConnectionAndRuntimes(t *testing.T) {
 	f := newFixture(t)
 	if code := f.run("daemon", "start", "--config", f.configPath); code != 0 {
@@ -298,14 +250,6 @@ func TestDefaultConfigLocations(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.started, want) {
 		t.Fatalf("started=%v", f.started)
-	}
-	windows := parseOptions{goos: "windows", environment: map[string]string{"LOCALAPPDATA": filepath.Join(f.root, "Local")}, homeDirectory: f.home, workingDirectory: f.root}
-	if got := resolveConfigPath("", windows); got != filepath.Join(f.root, "Local", "Linger", "Computer", "config.json") {
-		t.Fatalf("windows default=%s", got)
-	}
-	windows.environment = map[string]string{}
-	if got := resolveConfigPath("", windows); got != filepath.Join(f.home, "AppData", "Local", "Linger", "Computer", "config.json") {
-		t.Fatalf("windows fallback=%s", got)
 	}
 }
 
@@ -633,19 +577,8 @@ func TestDoctorAndRuntimeCheckForwardValidatedStateTempBase(t *testing.T) {
 	t.Run("unsafe_state_directory_omits_temp_base", func(t *testing.T) {
 		f := newFixture(t)
 		stateDir := filepath.Join(f.root, "state")
-		if runtime.GOOS == "windows" {
-			// Replace the directory with a regular file so privatefs.CheckPath
-			// rejects it deterministically on Windows without touching ACLs.
-			if err := os.RemoveAll(stateDir); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(stateDir, []byte("not-a-dir"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			if err := os.Chmod(stateDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.Chmod(stateDir, 0o755); err != nil {
+			t.Fatal(err)
 		}
 		doctorReq := runtimeRequest{tempBase: "sentinel"}
 		f.deps.diagnoseRuntimes = func(_ context.Context, request runtimeRequest, _ []string) ([]runtimeDiagnostic, error) {
@@ -853,7 +786,7 @@ func TestDoctorPruneRefusals(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(f.root, "state")); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(outside, filepath.Join(f.root, "state")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(f.root, "state")); err != nil {
 		t.Fatal(err)
 	}
 	if code := f.run("doctor", "--prune", "--config", f.configPath); code != 10 {

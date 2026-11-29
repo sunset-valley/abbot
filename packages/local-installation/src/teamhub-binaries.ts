@@ -59,7 +59,7 @@ export function parseTeamhubBinaries(value: unknown): TeamhubBinaries {
       return (
         !!binary &&
         typeof binary.file === "string" &&
-        /^[\w-]+(?:\.exe)?$/.test(binary.file) &&
+        /^[\w-]+$/.test(binary.file) &&
         /^[0-9a-f]{64}$/.test(binary.sha256 ?? "") &&
         Number.isSafeInteger(binary.bytes) &&
         binary.bytes > 0

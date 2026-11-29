@@ -21,7 +21,6 @@ describe("linuxNodeFdHygieneArgs", () => {
     expect(linuxArgs[0]).toBe("--import");
     expect(linuxArgs[1]).toMatch(/^data:text\/javascript,/);
     expect(linuxNodeFdHygieneArgs("darwin")).toEqual([]);
-    expect(linuxNodeFdHygieneArgs("win32")).toEqual([]);
   });
 
   it.skipIf(process.platform !== "linux")(

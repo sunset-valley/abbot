@@ -402,10 +402,8 @@ async function isExecutableFile(
   try {
     const info = await stat(trimmed);
     if (!info.isFile()) return undefined;
-    if (process.platform !== "win32") {
-      if ((info.mode & 0o111) === 0) return undefined;
-      await access(trimmed, constants.X_OK);
-    }
+    if ((info.mode & 0o111) === 0) return undefined;
+    await access(trimmed, constants.X_OK);
     return path.normalize(trimmed);
   } catch {
     return undefined;

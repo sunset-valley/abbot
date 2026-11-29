@@ -2617,7 +2617,7 @@ const stagePiComputerTools = async (root: string): Promise<void> => {
     computerRoot,
     "node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js",
   );
-  const piBinRel = process.platform === "win32" ? "bin/pi.exe" : "bin/pi";
+  const piBinRel = "bin/pi";
   await mkdir(path.join(root, "runtime/bin"), { recursive: true });
   await symlink(process.execPath, path.join(root, "runtime/bin/node"));
 

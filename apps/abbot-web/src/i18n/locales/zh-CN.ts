@@ -34,7 +34,6 @@ export const zhCN: Record<MessageKey, string> = {
   "computers.connectHint":
     "在那台电脑上运行下面的命令。它会安装 Abbot Computer，并打开本网站让你确认连接。",
   "computers.unix": "macOS / Linux",
-  "computers.windows": "Windows",
   "computers.copy": "复制",
   "computers.copied": "已复制",
   "computers.empty": "还没有连接电脑。",

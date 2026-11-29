@@ -155,13 +155,9 @@ func PrepareAntigravityRuntimeHome(
 }
 
 // AntigravityUserAppDataDir returns the user's Antigravity application data
-// directory derived from HOME or USERPROFILE in environment, or empty when
-// neither variable is set.
+// directory derived from HOME in environment, or empty when it is not set.
 func AntigravityUserAppDataDir(environment map[string]string) string {
 	userHome := EnvLookup(environment, "HOME")
-	if userHome == "" {
-		userHome = EnvLookup(environment, "USERPROFILE")
-	}
 	if userHome == "" {
 		return ""
 	}

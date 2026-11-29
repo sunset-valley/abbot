@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -54,7 +53,7 @@ func TestInstalledToolsRejectCorruptOrRedirectedAssets(t *testing.T) {
 	if _, err := Installed(executable); err == nil {
 		t.Fatal("missing pi_entry accepted")
 	}
-	manifest["pi_entry"] = "bin/pi.exe"
+	manifest["pi_entry"] = "bin/pi-other"
 	write()
 	if _, err := Installed(executable); err == nil {
 		t.Fatal("wrong-target pi_entry accepted")
@@ -94,11 +93,7 @@ func TestInstalledToolsIgnoreFileManagerMetadata(t *testing.T) {
 	tools := filepath.Join(root, "cli", "computer-tools")
 	executable := filepath.Join(root, "daemon", "linger-computer-daemon")
 	node := filepath.Join(root, "runtime", "bin", "node")
-	if runtime.GOOS == "windows" {
-		executable += ".exe"
-		node += ".exe"
-	}
-	piBin := piEntry(executable)
+	piBin := piEntry
 	entries := append([]string{"node_modules/@playwright/mcp/cli.js", "extensions/pi-mcp.mjs", piBin}, quickJSAssets...)
 	assets := make([]map[string]any, 0, len(entries))
 	for _, name := range entries {
@@ -124,7 +119,7 @@ func TestInstalledToolsIgnoreFileManagerMetadata(t *testing.T) {
 	if err := os.WriteFile(node, []byte("fixture"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".DS_Store", "node_modules/.DS_Store", "extensions/._pi-mcp.mjs", "Thumbs.db", "node_modules/@playwright/Desktop.ini"} {
+	for _, name := range []string{".DS_Store", "node_modules/.DS_Store", "extensions/._pi-mcp.mjs"} {
 		if err := os.WriteFile(filepath.Join(tools, filepath.FromSlash(name)), []byte("metadata"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -154,9 +149,6 @@ func TestInstalledToolsIgnoreFileManagerMetadata(t *testing.T) {
 // The installer links the bundle's runtime and cli/computer-tools to its
 // deps-<sha16> directory; those links are the installed layout, not redirects.
 func TestInstalledToolsFollowTheBundleDepsLinks(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the Windows installer extracts dependencies into the bundle")
-	}
 	root := t.TempDir()
 	deps := filepath.Join(root, "deps-0123456789abcdef")
 	bundle := filepath.Join(root, "lib-fedcba9876543210-1")
@@ -196,51 +188,6 @@ func TestInstalledToolsFollowTheBundleDepsLinks(t *testing.T) {
 	result, err := Installed(filepath.Join(bundle, "daemon", "linger-computer-daemon"))
 	if err != nil || result == nil {
 		t.Fatalf("linked installation: %+v %v", result, err)
-	}
-}
-
-func TestWindowsInstalledToolsUseExtractedBundle(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows bundle layout")
-	}
-	root := t.TempDir()
-	tools := filepath.Join(root, "cli", "computer-tools")
-	entries := append([]string{"node_modules/@playwright/mcp/cli.js", "extensions/pi-mcp.mjs", "bin/pi.exe"}, quickJSAssets...)
-	assets := make([]map[string]any, 0, len(entries))
-	for _, name := range entries {
-		file := filepath.Join(tools, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte("fixture"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		assets = append(assets, map[string]any{"path": name, "size_bytes": 7})
-	}
-	manifest, err := json.Marshal(map[string]any{"schema_version": 1, "versions": map[string]string{"playwright": "0.0.83", "pi": "1.5.2", "cua": "0.35.4", "quickjs": "3.6.2"}, "playwright_entry": entries[0], "pi_extension": entries[1], "pi_entry": entries[2], "assets": assets})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tools, "manifest.json"), manifest, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	node := filepath.Join(root, "runtime", "bin", "node.exe")
-	if err := os.MkdirAll(filepath.Dir(node), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(node, []byte("fixture"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	executable := filepath.Join(root, "daemon", "linger-computer-daemon.exe")
-	result, err := Installed(executable)
-	if err != nil || result == nil || result.NodePath != node || result.PiEntry != filepath.Join(tools, "bin", "pi.exe") || result.PiVersion != "1.5.2" {
-		t.Fatalf("extracted installation: %+v %v", result, err)
-	}
-	if err := os.WriteFile(filepath.Join(tools, "unexpected.js"), []byte("unlisted"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Installed(executable); err == nil {
-		t.Fatal("unlisted tool asset accepted")
 	}
 }
 
@@ -290,76 +237,5 @@ func TestInstalledToolsInTheDesktopLayout(t *testing.T) {
 	result, err := Installed(executable)
 	if err != nil || result == nil || result.NodePath != node || result.PlaywrightEntry != filepath.Join(tools, filepath.FromSlash(entries[0])) || result.PiEntry != filepath.Join(tools, "bin", "pi") || result.PiVersion != "1.5.2" {
 		t.Fatalf("desktop installation: %+v %v", result, err)
-	}
-}
-
-func TestInstalledToolsDetectsBundledWindowsPowerShell(t *testing.T) {
-	resources, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	stageFixture := func(daemonName, piName, nodeName string) string {
-		tools := filepath.Join(resources, daemonName+"-root", "cli", "computer-tools")
-		entries := append([]string{"node_modules/@playwright/mcp/cli.js", "extensions/pi-mcp.mjs", piName}, quickJSAssets...)
-		assets := make([]map[string]any, 0, len(entries))
-		for _, name := range entries {
-			file := filepath.Join(tools, filepath.FromSlash(name))
-			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(file, []byte("fixture"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			assets = append(assets, map[string]any{"path": name, "size_bytes": 7})
-		}
-		manifest, err := json.Marshal(map[string]any{
-			"schema_version":   1,
-			"versions":         map[string]string{"playwright": "0.0.83", "pi": "1.5.2", "cua": "0.35.4", "quickjs": "3.6.2"},
-			"playwright_entry": entries[0], "pi_extension": entries[1], "pi_entry": entries[2], "assets": assets,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(tools, "manifest.json"), manifest, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		node := filepath.Join(resources, daemonName+"-root", "runtime", "bin", nodeName)
-		if err := os.MkdirAll(filepath.Dir(node), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(node, []byte("fixture"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return filepath.Join(resources, daemonName+"-root", "computer", daemonName)
-	}
-
-	winExecutable := stageFixture("linger-computer-daemon.exe", "bin/pi.exe", "node.exe")
-	result, err := Installed(winExecutable)
-	if err != nil || result == nil || result.PowerShellPath != "" {
-		t.Fatalf("without bundled pwsh = %+v, err=%v", result, err)
-	}
-	pwsh := filepath.Join(filepath.Dir(filepath.Dir(winExecutable)), "runtime", "pwsh", "pwsh.exe")
-	if err := os.MkdirAll(filepath.Dir(pwsh), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pwsh, []byte("MZ"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	result, err = Installed(winExecutable)
-	if err != nil || result == nil || result.PowerShellPath != pwsh {
-		t.Fatalf("with bundled pwsh = %+v, want %q, err=%v", result, pwsh, err)
-	}
-
-	posixExecutable := stageFixture("linger-computer-daemon", "bin/pi", "node")
-	posixPwsh := filepath.Join(filepath.Dir(filepath.Dir(posixExecutable)), "runtime", "pwsh", "pwsh.exe")
-	if err := os.MkdirAll(filepath.Dir(posixPwsh), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(posixPwsh, []byte("MZ"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	result, err = Installed(posixExecutable)
-	if err != nil || result == nil || result.PowerShellPath != "" {
-		t.Fatalf("non-Windows daemon unexpectedly set PowerShellPath: %+v, err=%v", result, err)
 	}
 }

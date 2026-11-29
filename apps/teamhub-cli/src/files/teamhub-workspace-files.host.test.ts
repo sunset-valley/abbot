@@ -5,7 +5,6 @@ import {
   mkdtemp,
   readFile,
   readdir,
-  rename,
   rm,
   symlink,
   writeFile,
@@ -44,7 +43,7 @@ describe("TeamHub CLI Host workspace files", () => {
     const outside = path.join(f.root, "outside");
     await mkdir(playground);
     await mkdir(outside);
-    await symlink(outside, path.join(f.workspace, "playground"), "junction");
+    await symlink(outside, path.join(f.workspace, "playground"));
     const files = createHostTeamHubWorkspaceFiles({
       workspacePath: f.workspace,
       runtimeWorkspacePath: "/workspace",
@@ -72,11 +71,9 @@ describe("TeamHub CLI Host workspace files", () => {
       content: Buffer.from("downloaded"),
       sha256: sha("downloaded"),
     });
-    if (process.platform !== "win32") {
-      expect(
-        (await lstat(path.join(f.workspace, normalized))).mode & 0o777,
-      ).toBe(0o600);
-    }
+    expect((await lstat(path.join(f.workspace, normalized))).mode & 0o777).toBe(
+      0o600,
+    );
     expect(await readdir(f.workspace)).toEqual(["report.md"]);
   });
 
@@ -115,21 +112,11 @@ describe("TeamHub CLI Host workspace files", () => {
   it("rejects symbolic links at the file and parent levels", async () => {
     const f = await fixture();
     await writeFile(path.join(f.root, "secret"), "secret");
-    if (process.platform === "win32") {
-      const fixtureRoot = process.env.LINGER_TEST_WINDOWS_FILE_LINKS;
-      if (!fixtureRoot)
-        throw new Error("LINGER_TEST_WINDOWS_FILE_LINKS is required");
-      await rename(
-        path.join(fixtureRoot, "workspace", "shortcut-original"),
-        path.join(f.workspace, "shortcut"),
-      );
-    } else {
-      await symlink(
-        path.join(f.root, "secret"),
-        path.join(f.workspace, "shortcut"),
-      );
-    }
-    await symlink(f.root, path.join(f.workspace, "parent"), "junction");
+    await symlink(
+      path.join(f.root, "secret"),
+      path.join(f.workspace, "shortcut"),
+    );
+    await symlink(f.root, path.join(f.workspace, "parent"));
     await expect(f.files.read("shortcut")).rejects.toThrow();
     await expect(f.files.read("parent/secret")).rejects.toThrow();
     await expect(

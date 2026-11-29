@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/linger/assignment"
@@ -158,7 +157,6 @@ func TestDebugInspectAntigravityGatedByServiceFeature(t *testing.T) {
 func TestDebugInspectAntigravityIsolatedHomeAndLegacyFallback(t *testing.T) {
 	userHome := t.TempDir()
 	t.Setenv("HOME", userHome)
-	t.Setenv("USERPROFILE", userHome)
 
 	runtimeHomeRoot := filepath.Join(t.TempDir(), "runtime-homes")
 	stream := &fakeStream{}
@@ -275,9 +273,6 @@ func TestDebugInspectAntigravityIsolatedHomeAndLegacyFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outsideFile, filepath.Join(symLogsDir, "transcript.jsonl")); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skipf("symlink unavailable on Windows: %v", err)
-		}
 		t.Fatal(err)
 	}
 	if status, reason, _ := inspectSession("conv-sym-1"); status != "unavailable" || reason != "transcript_symlink" {

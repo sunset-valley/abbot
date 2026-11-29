@@ -31,10 +31,8 @@ const SOURCE_PATHSPECS = [
 
 // Process and toolchain variables that are never product configuration.
 const SYSTEM_VARIABLES = new Set([
-  "APPDATA",
   "CI",
   "COLUMNS",
-  "COMSPEC",
   "DEV",
   "MODE",
   "PROD",
@@ -45,27 +43,20 @@ const SYSTEM_VARIABLES = new Set([
   "HTTPS_PROXY",
   "HTTP_PROXY",
   "LANG",
-  "LOCALAPPDATA",
   "LOGNAME",
   "NODE_ENV",
   "NODE_OPTIONS",
   "NO_COLOR",
   "NO_PROXY",
-  "OS",
   "PATH",
-  "PATHEXT",
-  "PROGRAMFILES",
   "PWD",
   "SHELL",
-  "SYSTEMROOT",
   "TEMP",
   "TERM",
   "TMP",
   "TMPDIR",
   "TZ",
   "USER",
-  "USERPROFILE",
-  "WINDIR",
   "XDG_CONFIG_HOME",
 ]);
 

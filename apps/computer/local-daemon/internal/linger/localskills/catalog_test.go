@@ -45,7 +45,7 @@ func TestCatalogMarksUnsafeSymlinkUnsupported(t *testing.T) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(outside, filepath.Join(root, "outside-skill")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(root, "outside-skill")); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 9, 2, 0, 0, 0, 0, time.UTC)

@@ -43,7 +43,6 @@ export function resolveLocalmodelsPython(
   explicitPython: string | undefined,
   deps?: {
     exists?: (target: string) => boolean;
-    platform?: NodeJS.Platform;
     findOnPath?: (name: string) => string | undefined;
   },
 ): string;

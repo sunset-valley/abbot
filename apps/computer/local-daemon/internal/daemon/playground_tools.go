@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/linger/clicredential"
@@ -228,7 +227,7 @@ func prepareAgentCLIConfig(baseDir string, installation clicredential.Installati
 // that targets roomID, and returns what it printed. The credential stays in
 // its file; the CLI reads it.
 func (d *Daemon) runAgentCLI(ctx context.Context, installation clicredential.Installation, roomID string, arguments []string, stdin string) ([]byte, error) {
-	program, ok := cardCLIProgram(d.teamhubCLIBin, runtime.GOOS)
+	program, ok := cardCLIProgram(d.teamhubCLIBin)
 	if !ok {
 		return nil, &playgroundFailure{"cli_unavailable", "This Computer has no TeamHub CLI; update the Computer."}
 	}
@@ -259,17 +258,12 @@ func (d *Daemon) runAgentCLI(ctx context.Context, installation clicredential.Ins
 }
 
 // cardCLIProgram is how to start the bundled CLI in directory. Both the
-// Computer bundle and Desktop ship a native teamhub.exe on Windows and a
-// teamhub command on other platforms.
-func cardCLIProgram(directory, goos string) (string, bool) {
+// Computer bundle and Desktop ship a teamhub command.
+func cardCLIProgram(directory string) (string, bool) {
 	if directory == "" {
 		return "", false
 	}
-	name := "teamhub"
-	if goos == "windows" {
-		name = "teamhub.exe"
-	}
-	program := filepath.Join(directory, name)
+	program := filepath.Join(directory, "teamhub")
 	return program, regularFile(program)
 }
 

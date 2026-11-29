@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -107,40 +106,5 @@ func TestDaemonExecutableRequiresAnAbsoluteDevelopmentPath(t *testing.T) {
 	}
 	if _, err := daemonExecutable(map[string]string{}); err == nil || err.Error() != "LINGER_GO_LOCAL_DAEMON_PATH is required for source development" {
 		t.Fatalf("source run err=%v", err)
-	}
-}
-
-func TestInstalledServiceCommandBindsTheStableLauncher(t *testing.T) {
-	root := t.TempDir()
-	bundle := "lib-0123456789abcdef-1"
-	executable := filepath.Join(root, bundle, "cli", "linger-computer.exe")
-	if err := os.MkdirAll(filepath.Dir(executable), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, executable, "binary")
-	writeFile(t, filepath.Join(root, "active-bundle"), bundle+"\n")
-	launchers := filepath.Join(t.TempDir(), "bin")
-	if err := os.Mkdir(launchers, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	launcher := filepath.Join(launchers, "linger-computer-dev.exe")
-	writeFile(t, launcher, "MZ linger-native-cli-launcher-v1")
-	writeFile(t, filepath.Join(launchers, "linger-computer-dev.launcher.json"), `{"schemaVersion":1,"dataRoot":`+quote(root)+`}`)
-	resolved, _ := filepath.EvalSymlinks(executable)
-	got, err := boundLauncher(resolved, "/data/config.json", root, launcher)
-	if err != nil || strings.Join(got, " ") != launcher+" --config /data/config.json" {
-		t.Fatalf("command=%v err=%v", got, err)
-	}
-	if got, _ := boundLauncher("/elsewhere/linger-computer.exe", "/data/config.json", root, launcher); got != nil {
-		t.Fatalf("a source launch was bound: %v", got)
-	}
-	writeFile(t, launcher, "not a launcher")
-	if got, _ := boundLauncher(resolved, "/data/config.json", root, launcher); got != nil {
-		t.Fatalf("a foreign launcher was bound: %v", got)
-	}
-	if runtime.GOOS != "windows" {
-		if got, _ := installedWindowsServiceCommand(resolved, "/data/config.json", root, launcher); got != nil {
-			t.Fatal("non-Windows launch bound a Windows launcher")
-		}
 	}
 }

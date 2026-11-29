@@ -56,14 +56,14 @@ const write = (file: string, text: string) => {
 
 describe("excludedFromDiagnostics", () => {
   it.each([
-    "C:\\Users\\me\\.linger\\instances\\desktop\\computer\\Gateway.JSON",
-    "C:\\Users\\me\\.linger\\instances\\desktop\\caller.key",
-    "C:\\Users\\me\\.linger\\instances\\desktop\\control.key",
-    "C:\\Users\\me\\.linger\\instances\\desktop\\compose.env",
-    "C:\\Users\\me\\.linger\\instances\\desktop\\launch.html",
-    "C:\\Users\\me\\.linger\\installer\\jobs\\job_1.input.json",
-    "C:\\Users\\me\\AppData\\Roaming\\Linger\\computer\\credential.json",
-    "C:\\Users\\me\\AppData\\Roaming\\Linger\\Network\\Cookies",
+    "/Users/me/.linger/instances/desktop/computer/Gateway.JSON",
+    "/Users/me/.linger/instances/desktop/caller.key",
+    "/Users/me/.linger/instances/desktop/control.key",
+    "/Users/me/.linger/instances/desktop/compose.env",
+    "/Users/me/.linger/instances/desktop/launch.html",
+    "/Users/me/.linger/installer/jobs/job_1.input.json",
+    "/Users/me/Library/Application Support/Linger/computer/credential.json",
+    "/Users/me/Library/Application Support/Linger/Network/Cookies",
     "/home/me/.linger/instances/desktop/.env.local",
     "/home/me/.linger/instances/desktop/postgres-password",
     "/home/me/.linger/runtime/localmodels/state/byok.json",
@@ -75,8 +75,8 @@ describe("excludedFromDiagnostics", () => {
   });
 
   it.each([
-    "C:\\Users\\me\\.linger\\installer\\jobs\\job_1.json",
-    "C:\\Users\\me\\AppData\\Roaming\\Linger\\logs\\computer-daemon.log",
+    "/Users/me/.linger/installer/jobs/job_1.json",
+    "/Users/me/Library/Application Support/Linger/logs/computer-daemon.log",
     "/home/me/.linger/instances/desktop/instance.json",
     "/home/me/.linger/runtime/localmodels/state/model-source.json",
     "/home/me/.linger/runtime/localmodels/state/library/models/qwen-4b.json",
@@ -86,13 +86,12 @@ describe("excludedFromDiagnostics", () => {
 });
 
 describe("diagnosticsEntry", () => {
-  it("names Windows files with forward slashes below the prefix", () => {
+  it("names files with forward slashes below the prefix", () => {
     expect(
       diagnosticsEntry(
         "linger-home",
-        "C:\\Users\\me\\.linger",
-        "C:\\Users\\me\\.linger\\installer\\jobs\\job_1.json",
-        path.win32,
+        "/Users/me/.linger",
+        "/Users/me/.linger/installer/jobs/job_1.json",
       ),
     ).toBe("linger-home/installer/jobs/job_1.json");
   });
@@ -119,23 +118,6 @@ describe("homeRedactor", () => {
     );
     // Another account whose name starts the same stays.
     expect(strip("/Users/alice2/notes")).toBe("/Users/alice2/notes");
-  });
-
-  it("replaces a Windows home in every form a log prints it", () => {
-    const strip = homeRedactor("C:\\Users\\Alice");
-    expect(
-      strip(
-        [
-          "C:\\Users\\Alice\\.linger\\job.log",
-          '{"path":"C:\\\\Users\\\\Alice\\\\.linger"}',
-          "c:/users/alice/AppData",
-        ].join("\n"),
-      ),
-    ).toBe(
-      ["~\\.linger\\job.log", '{"path":"~\\\\.linger"}', "~/AppData"].join(
-        "\n",
-      ),
-    );
   });
 
   it("leaves text alone for a home at the root", () => {
@@ -218,8 +200,7 @@ describe("collectDiagnostics", () => {
     });
 
     expect(path.basename(file)).toBe("linger-diagnostics-20261106-070809.zip");
-    if (process.platform !== "win32")
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
     const entries = unzip(file);
     expect(bytes).toBe(statSync(file).size);
     expect([...listed].sort()).toEqual([...entries.keys()].sort());
@@ -398,29 +379,21 @@ describe("collectDiagnostics", () => {
     );
     const outside = path.join(root, "outside-secret.txt");
     write(outside, "do-not-follow-symlink\n");
-    if (process.platform !== "win32") {
-      symlinkSync(
-        outside,
-        path.join(localmodels, "state", "stacks", "symlinked.run.json"),
-      );
-      symlinkSync(
-        outside,
-        path.join(localmodels, "state", "library", "models", "symlinked.json"),
-      );
-      mkdirSync(path.join(localmodels, "models", "deployments", "sym-llm"), {
-        recursive: true,
-      });
-      symlinkSync(
-        outside,
-        path.join(
-          localmodels,
-          "models",
-          "deployments",
-          "sym-llm",
-          "server.log",
-        ),
-      );
-    }
+    symlinkSync(
+      outside,
+      path.join(localmodels, "state", "stacks", "symlinked.run.json"),
+    );
+    symlinkSync(
+      outside,
+      path.join(localmodels, "state", "library", "models", "symlinked.json"),
+    );
+    mkdirSync(path.join(localmodels, "models", "deployments", "sym-llm"), {
+      recursive: true,
+    });
+    symlinkSync(
+      outside,
+      path.join(localmodels, "models", "deployments", "sym-llm", "server.log"),
+    );
 
     const { file } = await collectDiagnostics({
       userData: path.join(root, "userData"),
@@ -542,12 +515,7 @@ describe("collectDiagnostics", () => {
     }
     const outside = path.join(root, "outside-model-source.json");
     write(outside, JSON.stringify({ secret: "never-read-symlink" }));
-    if (process.platform !== "win32") {
-      symlinkSync(
-        outside,
-        path.join(localmodels, "state", "model-source.json"),
-      );
-    }
+    symlinkSync(outside, path.join(localmodels, "state", "model-source.json"));
 
     const { file } = await collectDiagnostics({
       userData: path.join(root, "userData"),

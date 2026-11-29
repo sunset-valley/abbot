@@ -45,8 +45,8 @@ starting sign-in for the new runtime stops the previous runtime's pending login.
 A Codex start may name its login method: `browser` (localhost callback; on
 Linux it runs with `BROWSER=true` so only the caller opens the link, elsewhere
 the CLI opens its own page) or `device` (device code).
-Without one, macOS and Windows use the browser login, which opens its own
-page, and other platforms the device code. A start with another method replaces
+Without one, macOS uses the browser login, which opens its own page, and
+other platforms the device code. A start with another method replaces
 the running login. A failed login carries its `reason`; a timeout stays
 `timed_out` after the process exits.
 
@@ -78,8 +78,7 @@ checkout preparation and runtime setup ran in parallel. A BYOK mount failure
 belongs to runtime and keeps the redacted provider error in the job.
 A failed job's `errorCode` is the runtime's cause when it
 has one (`RUNTIME_PLAN_REFUSED`, a harness plan refused before anything
-changed, such as an unusable `SIMPLEX_PI_PATH` or a Windows runtime root too
-long for Pi without long paths; `RUNTIME_ACTION_FAILED`;
+changed, such as an unusable `SIMPLEX_PI_PATH`; `RUNTIME_ACTION_FAILED`;
 `RUNTIME_EXTENSIONS_FAILED`), otherwise `INSTALL_FAILED`. With
 `--external-computer`, a successful outcome carries `runtime`, the same instance runtime as
 `GET /api/instances/{name}/runtime` (runtime and localmodels tool paths), so
@@ -111,7 +110,7 @@ over. Starting or finishing an install, or saving a runtime key, forgets it.
 The runtime descriptors an install inspected answer the lookup in place of a
 second status probe, as on the resume path.
 
-`--stop` (with `--instance`) is the desktop uninstall's and Windows setup's: it stops the
+`--stop` (with `--instance`) is the desktop uninstall's: it stops the
 manager the desktop started for that instance (its `/api/stop` cancels a
 running job) and the instance's services, deletes nothing, and prints one
 JSON line with what failed. It needs nothing beside `installer.js`, so
@@ -132,15 +131,13 @@ to 2 s, because the Computer Daemon probes it for a moment after it starts. A ki
 is a stop failure, so the helper logs the repair guidance, prints a JSON
 failure and exits nonzero without running or downloading that tool. This
 helper is detached: Linger quits and its log records that the models may
-still be running. The full `--stop` command reports the same failure. Windows
-uninstall aborts on that failure; replacement setup reports it and proceeds.
+still be running. The full `--stop` command reports the same failure.
 A missing pinned kit has nothing to stop.
 
 `--inspect` checks without migrating installations. Its optional
 `--inspect-target` selects the home whose disk and runtimes are checked;
-`--home` still owns the inspection tool cache and state. When `--home` fails
-Windows private-path validation, `--inspect` reports the `WINDOWS_PRIVATE_PATH_UNSAFE`
-code on stderr and writes `{ error, refusal }` on stdout before exiting nonzero.
+`--home` still owns the inspection tool cache and state. A failed check is
+reported on stderr and writes `null` on stdout before exiting nonzero.
 
 `--prepare-voice-tools --home <dir> --instance <name>` is the detached
 background worker spawned on cold first installs without voice provider keys

@@ -149,11 +149,7 @@ func New(options Options) *Manager {
 	manager := &Manager{options: options, logger: options.Logger, skipLogged: map[string]bool{}}
 	manager.layout, manager.layoutErr = layoutFor(options.Executable)
 	if manager.layoutErr == nil {
-		if options.GOOS == "windows" {
-			manager.appSHA256, manager.appSHA256Err = manager.layout.readWindowsReleaseID()
-		} else {
-			manager.appSHA256, manager.appSHA256Err = manager.layout.readAppSHA256(manager.layout.bundle)
-		}
+		manager.appSHA256, manager.appSHA256Err = manager.layout.readAppSHA256(manager.layout.bundle)
 		manager.mu.Lock()
 		manager.loadPending()
 		manager.loadFailed()
@@ -197,9 +193,6 @@ func (o Options) withDefaults() Options {
 // must execute a returned Handoff at once.
 func RecoverAtStartup(options Options) *Handoff {
 	options = options.withDefaults()
-	if options.GOOS == "windows" {
-		return nil
-	}
 	installed, err := layoutFor(options.Executable)
 	if err != nil {
 		return nil //nolint:nilerr // outside the managed install layout there is no upgrade to recover
@@ -499,11 +492,7 @@ func (m *Manager) targetFor(release *protocol.TargetRelease) (StageRequest, stri
 		!digestPattern.MatchString(files.Deps.SHA256) || files.Deps.Size <= 0 {
 		return StageRequest{}, "target_release entry for " + target + " is invalid"
 	}
-	id := files.App.SHA256
-	if m.options.GOOS == "windows" {
-		id = windowsReleaseID(files.App.SHA256, files.Deps.SHA256)
-	}
-	return StageRequest{ID: id, Target: target, App: files.App, Deps: files.Deps}, ""
+	return StageRequest{ID: files.App.SHA256, Target: target, App: files.App, Deps: files.Deps}, ""
 }
 
 // preconditions returns the Web origin to fetch from, or the reason the daemon
@@ -572,7 +561,7 @@ func (m *Manager) upgrade(ctx context.Context, delayStart bool) {
 		// Activate runs no network step, so none of its failures is transient.
 		if err := m.options.Stager.Activate(ctx, prepared); err != nil {
 			if ctx.Err() != nil {
-				// The daemon is stopping; on Windows the installer stopped it.
+				// The daemon is stopping.
 				return
 			}
 			m.fail(ctx, target, err, false)

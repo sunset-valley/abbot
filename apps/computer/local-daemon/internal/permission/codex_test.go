@@ -19,7 +19,7 @@ func TestPatchAllowedOnlyForOrdinaryWorkspaceFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
-	if err := createTestDirectoryLink(outside, filepath.Join(workspace, "linked")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(workspace, "linked")); err != nil {
 		t.Fatal(err)
 	}
 	patch := func(headers ...string) string {
@@ -181,8 +181,7 @@ func TestHooksConfigRunsTheDaemonInHookMode(t *testing.T) {
 	config := endpoint.HooksConfigFor("/Applications/Linger Computer/bin/daemon's", true, false)
 	handler := config["PermissionRequest"].([]any)[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)
 	if handler["type"] != "command" || handler["timeout"] != 90 ||
-		handler["command"] != `'/Applications/Linger Computer/bin/daemon'\''s' permission-hook 'http://127.0.0.1:1/permission-request/secret'` ||
-		handler["commandWindows"] != `& '/Applications/Linger Computer/bin/daemon''s' permission-hook 'http://127.0.0.1:1/permission-request/secret'` {
+		handler["command"] != `'/Applications/Linger Computer/bin/daemon'\''s' permission-hook 'http://127.0.0.1:1/permission-request/secret'` {
 		t.Fatalf("handler = %#v", handler)
 	}
 	if _, hasStop := config["Stop"]; hasStop {
@@ -195,8 +194,7 @@ func TestHooksConfigRunsTheDaemonInHookMode(t *testing.T) {
 	}
 	stopHandler := stopOnly["Stop"].([]any)[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)
 	if stopHandler["type"] != "command" || stopHandler["timeout"] != int(CodexStopHookTimeout/time.Second) ||
-		stopHandler["command"] != `'/Applications/Linger Computer/bin/daemon'\''s' stop-hook 'http://127.0.0.1:1/stop/secret'` ||
-		stopHandler["commandWindows"] != `& '/Applications/Linger Computer/bin/daemon''s' stop-hook 'http://127.0.0.1:1/stop/secret'` {
+		stopHandler["command"] != `'/Applications/Linger Computer/bin/daemon'\''s' stop-hook 'http://127.0.0.1:1/stop/secret'` {
 		t.Fatalf("stopHandler = %#v", stopHandler)
 	}
 }

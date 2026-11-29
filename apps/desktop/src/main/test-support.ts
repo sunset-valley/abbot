@@ -1,4 +1,4 @@
-import { copyFileSync, linkSync, mkdtempSync, symlinkSync } from "node:fs";
+import { mkdtempSync, symlinkSync } from "node:fs";
 import { chmod, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -26,18 +26,12 @@ async function reopenForRemoval(directory: string): Promise<void> {
     entries.map(async (entry) => {
       if (entry.isSymbolicLink()) return;
       const child = path.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        await reopenForRemoval(child);
-      } else if (process.platform === "win32") {
-        await chmod(child, 0o600).catch(() => undefined);
-      }
+      if (entry.isDirectory()) await reopenForRemoval(child);
     }),
   );
 }
 
 afterEach(async () => {
-  // Windows caps hard links per file. Do not let repeated test runs exhaust
-  // the executable's links and fall back to copying it for every fixture.
   await Promise.all(
     tempDirectories.splice(0).map(async (directory) => {
       try {
@@ -61,33 +55,18 @@ export function tempDirectory(): string {
 
 /**
  * Places the running Node.js at a simulated runtime's binary path. The runtime
- * keeps its target layout, but the installer stub runs on the host: Windows
- * can hardlink without Developer Mode and spawns the .exe.
+ * keeps its target layout, but the installer stub runs on the host.
  */
 export function fixtureNode(binary: string): void {
-  if (process.platform !== "win32") {
-    symlinkSync(process.execPath, binary);
-    return;
-  }
-  const put = (file: string) => {
-    try {
-      linkSync(process.execPath, file);
-    } catch {
-      copyFileSync(process.execPath, file);
-    }
-  };
-  put(binary);
-  if (path.extname(binary) !== ".exe") put(binary + ".exe");
+  symlinkSync(process.execPath, binary);
 }
 
 /**
  * Waits for state the installer stub's real subprocess reports. Subprocesses
- * can take longer under load, especially on Windows.
+ * can take longer under load.
  */
 export function waitForInstaller<T>(check: () => T): Promise<T> {
-  return vi.waitFor(check, {
-    timeout: process.platform === "win32" ? 10_000 : 5_000,
-  });
+  return vi.waitFor(check, { timeout: 5_000 });
 }
 
 export const testHost = (

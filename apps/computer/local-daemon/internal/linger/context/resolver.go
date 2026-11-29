@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -74,26 +73,12 @@ const teamHubWebToolGuide = "Web tools: search the web with `teamhub web search 
 // link that still has its own web tools.
 const teamHubWebOverOwnTools = "Use them instead of your built-in web search and fetch tools, which may not work through the API this model is served by."
 
-// piWindowsPowerShellGuide tells Windows Pi Agents to use PowerShell syntax
-// and file/here-string inputs that avoid Windows PowerShell 5.1 argument
-// corruption.
-const piWindowsPowerShellGuide = "Shell on Windows: your shell tool is `powershell` (PowerShell), not bash; do not use POSIX heredocs (`<<'EOF'`), `&&`/`||` (unsupported in Windows PowerShell 5.1), or inline `VAR=val cmd`. Windows PowerShell 5.1 strips embedded `\"` from native command arguments, breaking inline JSON and quoted text: never pass inline JSON (`--questions`, `--message`, `--item`, `--schedule`, `--arguments`, `--segments`) or strings containing `\"`, newlines, `$`, `%`, `&`, or backticks on the command line; assigning JSON to a PowerShell variable (such as `$q` or `@args`) and passing it to an inline flag is corrupted the same way. Instead pipe a PowerShell single-quoted here-string (`@'` on its own line, the text or JSON, then `'@ | teamhub ... --<name>-file -` with `'@` at column 0), or write a UTF-8 file with the `write` tool (never PowerShell `>`, `Out-File`, or `Set-Content` without `-Encoding utf8`) and pass `--<name>-file <path>`. Quote comma-separated values or use repeatable flags such as `--message-id`, since unquoted `,` splits arguments in PowerShell."
-
-// codexWindowsPowerShellGuide tells Windows Codex Agents to avoid PowerShell
-// 5.1 argument quote stripping and default ASCII stdin piping when invoking
-// teamhub.
-const codexWindowsPowerShellGuide = "Shell on Windows: your shell runs PowerShell, not bash; do not use POSIX heredocs (`<<'EOF'`), `&&`/`||` (unsupported in Windows PowerShell 5.1), or inline `VAR=val cmd`. Windows PowerShell 5.1 strips embedded `\"` from native command arguments and defaults piped stdin `$OutputEncoding` to ASCII, so for JSON (`--questions`, `--message`, `--item`, `--schedule`, `--arguments`, `--segments`) or text containing `\"`, newlines, non-ASCII characters, `$`, `%`, `&`, or backticks, never pass it inline or through a PowerShell variable (such as `$q` or `@args`, which is corrupted the same way) — write a UTF-8 file (never PowerShell `>`, `Out-File`, or `Set-Content` without `-Encoding utf8`) and pass `--<name>-file <path>` (or `--file <path>`). Quote comma-separated values or use repeatable flags such as `--message-id`, since unquoted `,` splits arguments in PowerShell."
-
-// WindowsHostEnvironmentGuide describes Windows shell and Python
-// conventions for Operations running on a Windows Local Computer.
-const WindowsHostEnvironmentGuide = "Windows environment: prefer `python` or `py -3` over `python3`, because Windows Python and Miniconda installs often lack `python3.exe` and `python3` may hit the Microsoft Store stub (`Python was not found`). If Python is not on PATH, check `py -3` or common Miniconda/Anaconda paths such as `%USERPROFILE%\\miniconda3\\python.exe`. Avoid piping commands whose failure matters through `| head` or `| tail`, because pipes can mask non-zero exit codes."
-
 // StaticPrefixEndMarker is the internal insertion slot emitted between the
 // static prefix and volatile context sections by node-services. It is consumed
 // and removed by assembleResolvedInstructions so the model never sees it.
 const StaticPrefixEndMarker = "<!-- LINGER_STATIC_PREFIX_END -->"
 
-func daemonStaticGuidesFor(hostAccess, runtimeType, goos string, serviceCommand []string, toolGuide, hostEnvironmentGuide string, apiLink, modelGateway, teamHubCLI bool) []string {
+func daemonStaticGuidesFor(hostAccess, runtimeType string, serviceCommand []string, toolGuide string, apiLink, modelGateway, teamHubCLI bool) []string {
 	var guides []string
 	if hostAccess == "trusted" {
 		guides = append(guides, trustedHostServiceInstructions, boundServiceInstructions(serviceCommand))
@@ -101,30 +86,10 @@ func daemonStaticGuidesFor(hostAccess, runtimeType, goos string, serviceCommand 
 	if toolGuide != "" {
 		guides = append(guides, toolGuide)
 	}
-	if hostEnvironmentGuide != "" {
-		guides = append(guides, hostEnvironmentGuide)
-	}
 	if webGuide := webToolGuide(runtimeType, apiLink, modelGateway, teamHubCLI); webGuide != "" {
 		guides = append(guides, webGuide)
 	}
-	if shellGuide := shellToolGuide(runtimeType, goos, teamHubCLI); shellGuide != "" {
-		guides = append(guides, shellGuide)
-	}
 	return guides
-}
-
-func shellToolGuide(runtimeType, goos string, teamHubCLI bool) string {
-	if goos != "windows" || !teamHubCLI {
-		return ""
-	}
-	switch runtimeType {
-	case "pi":
-		return piWindowsPowerShellGuide
-	case "codex":
-		return codexWindowsPowerShellGuide
-	default:
-		return ""
-	}
 }
 
 // webToolGuide describes the web tools an Operation has. A Runtime on a
@@ -152,30 +117,20 @@ func webToolGuide(runtimeType string, apiLink, modelGateway, teamHubCLI bool) st
 
 type ExecutionResolver struct {
 	// Bound by the local launcher; never accepted from a wire request.
-	ServiceCommand       []string
-	TeamHubCLIBin        string
-	ToolGuide            string // describes the Computer's local tools to every Operation
-	HostEnvironmentGuide string // describes host OS environment caveats to every Operation
-	Providers            map[string]ProviderInstallation
-	ProviderLookup       func(context.Context, string) (ProviderInstallation, bool, error)
-	WorkspaceGrants      map[string]WorkspaceGrant
-	Registrations        map[string]RegistrationBinding
-	RegistrationLookup   func(context.Context, string) (RegistrationBinding, bool, error)
+	ServiceCommand     []string
+	TeamHubCLIBin      string
+	ToolGuide          string // describes the Computer's local tools to every Operation
+	Providers          map[string]ProviderInstallation
+	ProviderLookup     func(context.Context, string) (ProviderInstallation, bool, error)
+	WorkspaceGrants    map[string]WorkspaceGrant
+	Registrations      map[string]RegistrationBinding
+	RegistrationLookup func(context.Context, string) (RegistrationBinding, bool, error)
 	// CLICredentials finds the Agent-level TeamHub CLI credential the Daemon
 	// stored. Nil leaves every Operation without a TeamHub CLI profile.
 	CLICredentials CLICredentialLookup
 	Views          interface {
 		ValidatedView(context.Context, string, json.RawMessage) (ViewRecord, error)
 	}
-	// goos overrides runtime.GOOS in tests.
-	goos string
-}
-
-func (r ExecutionResolver) targetOS() string {
-	if r.goos != "" {
-		return r.goos
-	}
-	return runtime.GOOS
 }
 
 // codexLocalDefaultArgs keep reasoning summaries in the rollout consumed by
@@ -255,10 +210,8 @@ func (r ExecutionResolver) Resolve(ctx context.Context, command protocol.Command
 	daemonStaticGuides := daemonStaticGuidesFor(
 		command.HostAccess,
 		command.RuntimeType,
-		r.targetOS(),
 		r.ServiceCommand,
 		r.ToolGuide,
-		r.HostEnvironmentGuide,
 		installation.APILink,
 		installation.ModelGateway,
 		cliInstalled && r.TeamHubCLIBin != "",
@@ -319,13 +272,6 @@ func (r ExecutionResolver) Resolve(ctx context.Context, command protocol.Command
 		}
 		spec.Environment["TEAMHUB_CONFIG"] = configuration
 		spec.Environment["TEAMHUB_PROFILE"] = "runtime"
-		if r.targetOS() == "windows" {
-			existing, ok := lookupEnvFold(spec.Environment, "WSLENV")
-			if !ok {
-				existing = os.Getenv("WSLENV")
-			}
-			setEnvFold(spec.Environment, "WSLENV", setWSLENV(existing, "TEAMHUB_CONFIG/p", "TEAMHUB_PROFILE"))
-		}
 		searchPath := spec.Environment["PATH"]
 		if searchPath == "" {
 			searchPath = os.Getenv("PATH")
@@ -591,66 +537,6 @@ func cloneEnvironment(input map[string]string) map[string]string {
 		result[key] = value
 	}
 	return result
-}
-
-func lookupEnvFold(env map[string]string, name string) (string, bool) {
-	if value, ok := env[name]; ok {
-		return value, true
-	}
-	for key, value := range env {
-		if strings.EqualFold(key, name) {
-			return value, true
-		}
-	}
-	return "", false
-}
-
-func setEnvFold(env map[string]string, name, value string) {
-	for key := range env {
-		if key != name && strings.EqualFold(key, name) {
-			delete(env, key)
-		}
-	}
-	env[name] = value
-}
-
-// setWSLENV replaces any existing colon-separated WSLENV entries whose
-// variable names (matched case-insensitively before any '/') match entries,
-// preserving unrelated entries in order and appending entries with their
-// canonical names and flags.
-func setWSLENV(existing string, entries ...string) string {
-	replacing := make(map[string]bool, len(entries))
-	for _, entry := range entries {
-		name, _, _ := strings.Cut(entry, "/")
-		if name != "" {
-			replacing[strings.ToUpper(name)] = true
-		}
-	}
-	var result []string
-	for _, item := range strings.Split(existing, ":") {
-		if item == "" {
-			continue
-		}
-		name, _, _ := strings.Cut(item, "/")
-		if name == "" || replacing[strings.ToUpper(name)] {
-			continue
-		}
-		result = append(result, item)
-	}
-	seen := make(map[string]bool, len(entries))
-	for _, entry := range entries {
-		if entry == "" {
-			continue
-		}
-		name, _, _ := strings.Cut(entry, "/")
-		key := strings.ToUpper(name)
-		if name == "" || seen[key] {
-			continue
-		}
-		result = append(result, entry)
-		seen[key] = true
-	}
-	return strings.Join(result, ":")
 }
 
 func boundServiceInstructions(command []string) string {

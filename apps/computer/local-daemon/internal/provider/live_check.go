@@ -30,7 +30,7 @@ var liveCheckArgs = map[string][]string{
 // DiscoverLive diagnoses the selected Runtimes and sends each ready one a
 // fixed prompt through its own non-interactive mode.
 func DiscoverLive(ctx context.Context, options DiscoveryOptions, timeout time.Duration) (DiscoveryResult, map[string]LiveCheck) {
-	options.Environment = terminalEnvironment(ctx, platformEnvironment(options.Environment))
+	options.Environment = terminalEnvironment(ctx, options.Environment)
 	result := discoverResolved(ctx, options)
 	checks := make(map[string]LiveCheck, len(result.Diagnostics))
 	var lock sync.Mutex

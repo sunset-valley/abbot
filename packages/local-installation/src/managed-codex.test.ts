@@ -111,17 +111,10 @@ it("managedRuntimeEnvironment and readManagedModel read descriptors without invo
   );
 
   const marker = path.join(scratch, "daemon-probed");
-  const fakeDaemon = path.join(
-    scratch,
-    process.platform === "win32"
-      ? "linger-computer-daemon.cmd"
-      : "linger-computer-daemon",
-  );
+  const fakeDaemon = path.join(scratch, "linger-computer-daemon");
   await writeFile(
     fakeDaemon,
-    process.platform === "win32"
-      ? `@echo probed > "${marker}"\r\n@exit /b 1\r\n`
-      : `#!/bin/sh\necho probed > ${JSON.stringify(marker)}\nexit 1\n`,
+    `#!/bin/sh\necho probed > ${JSON.stringify(marker)}\nexit 1\n`,
     { mode: 0o700 },
   );
   vi.stubEnv("LINGER_COMPUTER_DAEMON", fakeDaemon);

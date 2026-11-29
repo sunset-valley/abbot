@@ -7,14 +7,11 @@ import (
 	"slices"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/computerconfig"
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/process"
 )
 
 // executeRuntimeLogin opens a Runtime on this terminal so the user can sign in
 // to it. Discovery, environment and launcher handling are the daemon's own, so
-// the user signs in to the process the daemon will later start: on Windows that
-// means the Runtime's native entry point and the Node runtime this Computer
-// ships, not whatever Node the machine happens to have.
+// the user signs in to the process the daemon will later start.
 func (c *cli) executeRuntimeLogin(ctx context.Context, parsed command) (int, error) {
 	name := runtimeNames[parsed.runtime]
 	request, err := c.runtimeRequest(parsed)
@@ -28,7 +25,7 @@ func (c *cli) executeRuntimeLogin(ctx context.Context, parsed command) (int, err
 	switch check.diagnostic.Status {
 	case "ready", "authentication_required":
 	case "not_installed":
-		c.out(name + " is not installed.\n" + installStep(parsed.runtime, c.deps.goos) + "\n")
+		c.out(name + " is not installed.\n" + installStep(parsed.runtime) + "\n")
 		return exitCodes[categoryRuntimeUnavailable], nil
 	case "incompatible":
 		c.out("Upgrade " + name + " before signing in.\n")
@@ -50,7 +47,6 @@ func (c *cli) executeRuntimeLogin(ctx context.Context, parsed command) (int, err
 	cmd := exec.Command(check.diagnostic.ExecutablePath)
 	cmd.Env = environmentList(computerconfig.RuntimeEnvironment(request.environment, ""))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.deps.stdin, c.deps.stdout, c.deps.stderr
-	process.PrepareForeground(cmd)
 	code, err := c.deps.runInteractive(cmd)
 	if err != nil {
 		return 0, wrapError(categoryInternal, "Unable to run "+name+": "+err.Error(), err)
@@ -63,7 +59,7 @@ func (c *cli) executeRuntimeLogin(ctx context.Context, parsed command) (int, err
 	defer stop()
 	after, err := c.deps.checkRuntime(recheck, parsed.runtime, request)
 	if err == nil && recheck.Err() == nil {
-		row := newRuntimeCheckRow(after, c.deps.goos, c.command)
+		row := newRuntimeCheckRow(after)
 		c.out(formatRuntimeProgress(row))
 		if row.Status == "READY" {
 			c.out("\n" + name + " is ready.\n")

@@ -10,21 +10,14 @@ import { formatListTime } from "@/features/rooms/format";
 import { AgentList, agentsByComputer } from "./agent-list";
 import { useAgents, useComputers, type LocalComputer } from "./queries";
 
-type Platform = "unix" | "windows";
-
 /** The release the Agent Service serves at /install/ for this deployment. */
-function installCommand(platform: Platform, origin: string) {
-  return platform === "windows"
-    ? `irm '${origin}/install/linger-computer.ps1' | iex`
-    : `curl -fsSL "${origin}/install/linger-computer.sh" | bash`;
+function installCommand(origin: string) {
+  return `curl -fsSL "${origin}/install/linger-computer.sh" | bash`;
 }
 
 function ConnectPanel() {
-  const [platform, setPlatform] = useState<Platform>(() =>
-    navigator.userAgent.includes("Windows") ? "windows" : "unix",
-  );
   const [copied, setCopied] = useState(false);
-  const command = installCommand(platform, window.location.origin);
+  const command = installCommand(window.location.origin);
 
   const copy = () => {
     void navigator.clipboard.writeText(command).then(() => {
@@ -36,24 +29,9 @@ function ConnectPanel() {
   return (
     <SettingsSection title={t("computers.connect")}>
       <p className="text-muted">{t("computers.connectHint")}</p>
-      <div className="flex gap-1">
-        {(["unix", "windows"] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setPlatform(value)}
-            aria-pressed={platform === value}
-            className={cn(
-              "h-7 rounded-sm px-2.5 text-[12.5px] font-medium",
-              platform === value
-                ? "bg-hover text-ink"
-                : "text-muted hover:text-ink",
-            )}
-          >
-            {t(value === "unix" ? "computers.unix" : "computers.windows")}
-          </button>
-        ))}
-      </div>
+      <p className="text-[12.5px] font-medium text-ink">
+        {t("computers.unix")}
+      </p>
       <div className="flex items-center gap-2 rounded-md border border-line bg-sunken py-1.5 pr-1.5 pl-3">
         <code className="min-w-0 flex-1 truncate font-mono text-[12.5px]">
           {command}

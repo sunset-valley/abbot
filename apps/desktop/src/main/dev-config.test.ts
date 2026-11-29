@@ -77,30 +77,19 @@ describe("parseDevArgs", () => {
 });
 
 describe("resolveLocalmodelsPython", () => {
-  it("prefers the checkout .venv Python on POSIX and Windows", () => {
-    const posixVenv = path.join("/src/lab", ".venv", "bin", "python");
+  it("prefers the checkout .venv Python", () => {
+    const venv = path.join("/src/lab", ".venv", "bin", "python");
     expect(
       resolveLocalmodelsPython("/src/lab", undefined, {
-        platform: "linux",
-        exists: (target) => target === posixVenv,
+        exists: (target) => target === venv,
         findOnPath: () => "/usr/bin/python3",
       }),
-    ).toBe(posixVenv);
-
-    const winVenv = path.join("/src/lab", ".venv", "Scripts", "python.exe");
-    expect(
-      resolveLocalmodelsPython("/src/lab", undefined, {
-        platform: "win32",
-        exists: (target) => target === winVenv,
-        findOnPath: () => "C:\\Python\\python.exe",
-      }),
-    ).toBe(winVenv);
+    ).toBe(venv);
   });
 
   it("falls back to PATH python3 when no .venv exists", () => {
     expect(
       resolveLocalmodelsPython("/src/lab", undefined, {
-        platform: "darwin",
         exists: () => false,
         findOnPath: (name) =>
           name === "python3" ? "/opt/homebrew/bin/python3" : undefined,

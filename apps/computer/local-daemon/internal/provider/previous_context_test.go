@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -285,9 +284,6 @@ func TestExportPreviousContextAntigravityIsolatedHomeAndLegacyFallback(t *testin
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outsideFile, filepath.Join(symLogsDir, "transcript.jsonl")); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skipf("symlink unavailable on Windows: %v", err)
-		}
 		t.Fatal(err)
 	}
 	spec = baseSpec

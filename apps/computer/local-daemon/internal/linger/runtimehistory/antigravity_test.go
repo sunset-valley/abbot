@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -152,45 +151,6 @@ func TestAntigravityHistoryExtractsOptionalToolCallIDs(t *testing.T) {
 	}
 }
 
-func TestAntigravityHistoryRedactsWindowsPaths(t *testing.T) {
-	home := t.TempDir()
-	session := "agy-win-paths"
-	transcript := `{"type":"PLANNER_RESPONSE","step_index":0,"tool_calls":[{"name":"run_command","args":{"Single":"C:\\Users\\alice\\secret.txt","Quoted":"\"C:\\\\Users\\\\alice\\\\secret.txt\""}}]}` + "\n"
-	writeAntigravityTranscript(t, home, session, transcript)
-
-	page := InspectAntigravity(context.Background(), Request{CodexHome: home, ThreadID: session})
-	if page.Status != "available" || len(page.Records) != 1 {
-		t.Fatalf("unexpected page: %+v", page)
-	}
-	encoded, err := json.Marshal(page)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), "alice") || strings.Contains(string(encoded), "secret.txt") {
-		t.Fatalf("Windows user paths leaked in redacted transcript: %s", encoded)
-	}
-	var physicalPaths []string
-	for _, field := range page.Records[0].RedactedFields {
-		if field.Reason == "physical_path" {
-			physicalPaths = append(physicalPaths, field.Path)
-		}
-	}
-	if len(physicalPaths) != 2 {
-		t.Fatalf("redacted physical_path fields = %v, want 2 (%+v)", physicalPaths, page.Records[0].RedactedFields)
-	}
-
-	// Custom Windows home outside C:\Users\... inside JSON-encoded tool_calls args.
-	customHome := `D:\Work\agent\.gemini\antigravity-cli`
-	var redactions []RedactedField
-	sanitized := sanitizeString(`"D:\\Work\\agent\\.gemini\\antigravity-cli\\brain\\s1"`, customHome, "/tool_calls/0/args/Path", &redactions)
-	if strings.Contains(sanitized, `Work`) || !strings.Contains(sanitized, "[REDACTED_PATH]") {
-		t.Fatalf("custom double-escaped Windows home was not redacted: %q", sanitized)
-	}
-	if len(redactions) != 1 || redactions[0].Reason != "physical_path" {
-		t.Fatalf("custom Windows home redactions = %+v, want physical_path", redactions)
-	}
-}
-
 func TestAntigravityHistoryRejectsTraversalMissingAndSymlinks(t *testing.T) {
 	home := t.TempDir()
 	invalid := InspectAntigravity(context.Background(), Request{CodexHome: home, ThreadID: "../escape"})
@@ -206,9 +166,6 @@ func TestAntigravityHistoryRejectsTraversalMissingAndSymlinks(t *testing.T) {
 		t.Fatalf("badLimit = %+v", badLimit)
 	}
 
-	if runtime.GOOS == "windows" {
-		return
-	}
 	// Verify every path segment rejects symlinks with transcript_symlink.
 	outside := t.TempDir()
 	outsideFile := filepath.Join(outside, "transcript.jsonl")
@@ -279,9 +236,6 @@ func TestOpenAntigravityTranscriptPath(t *testing.T) {
 	_ = file.Close()
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		t.Fatalf("unexpected info: mode=%v size=%d", info.Mode(), info.Size())
-	}
-	if runtime.GOOS == "windows" {
-		return
 	}
 	link := filepath.Join(dir, "link.jsonl")
 	if err := os.Symlink(path, link); err != nil {

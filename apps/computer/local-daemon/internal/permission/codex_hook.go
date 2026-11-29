@@ -104,25 +104,21 @@ func newEndpoint() (*CodexEndpoint, error) {
 }
 
 // HooksConfigFor builds the Codex `hooks` configuration for the requested
-// managed hooks through the Daemon's own executable. Codex runs a Windows hook
-// under `powershell -Command`, where a quoted path needs the call operator to
-// run as a command.
+// managed hooks through the Daemon's own executable.
 func (e *CodexEndpoint) HooksConfigFor(daemonExecutable string, includePermission, includeStop bool) map[string]any {
 	config := map[string]any{}
 	if includePermission {
 		config["PermissionRequest"] = []any{map[string]any{"hooks": []any{map[string]any{
-			"type":           "command",
-			"command":        shellQuote(daemonExecutable) + " permission-hook " + shellQuote(e.url),
-			"commandWindows": "& " + powerShellQuote(daemonExecutable) + " permission-hook " + powerShellQuote(e.url),
-			"timeout":        int(CodexHookTimeout / time.Second),
+			"type":    "command",
+			"command": shellQuote(daemonExecutable) + " permission-hook " + shellQuote(e.url),
+			"timeout": int(CodexHookTimeout / time.Second),
 		}}}}
 	}
 	if includeStop {
 		config["Stop"] = []any{map[string]any{"hooks": []any{map[string]any{
-			"type":           "command",
-			"command":        shellQuote(daemonExecutable) + " stop-hook " + shellQuote(e.stopURL),
-			"commandWindows": "& " + powerShellQuote(daemonExecutable) + " stop-hook " + powerShellQuote(e.stopURL),
-			"timeout":        int(CodexStopHookTimeout / time.Second),
+			"type":    "command",
+			"command": shellQuote(daemonExecutable) + " stop-hook " + shellQuote(e.stopURL),
+			"timeout": int(CodexStopHookTimeout / time.Second),
 		}}}}
 	}
 	return config
@@ -276,8 +272,4 @@ func CodexRunHook(stdin io.Reader, stdout, stderr io.Writer, endpointURL string)
 
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
-}
-
-func powerShellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }

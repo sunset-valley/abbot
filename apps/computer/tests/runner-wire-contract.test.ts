@@ -359,52 +359,46 @@ const allShapes = (
     .map(({ name }) => name)
     .sort();
 
-it.skipIf(process.platform === "win32")(
-  "cross-validates every Runner frame through the Go transport and generated contract",
-  async () => {
-    expect(shapesOf("AgentToDaemonEnvelope", agentFrames)).toEqual(
-      allShapes("AgentToDaemonEnvelope"),
-    );
-    const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "runner-wire-"));
-    const agentFile = path.join(fixtureRoot, "agent.json");
-    const daemonFile = path.join(fixtureRoot, "daemon.json");
-    try {
-      await writeFile(agentFile, JSON.stringify(agentFrames), { mode: 0o600 });
-      await promisify(execFile)(
-        "go",
-        [
-          "test",
-          "./internal/linger/transport",
-          "-run",
-          "^TestRunnerWireContractFixtures$",
-          "-count=1",
-        ],
-        {
-          cwd: fileURLToPath(new URL("../local-daemon/", import.meta.url)),
-          env: {
-            ...process.env,
-            LINGER_RUNNER_WIRE_AGENT_FIXTURE: agentFile,
-            LINGER_RUNNER_WIRE_DAEMON_FIXTURE: daemonFile,
-          },
-          timeout: 120_000,
+it("cross-validates every Runner frame through the Go transport and generated contract", async () => {
+  expect(shapesOf("AgentToDaemonEnvelope", agentFrames)).toEqual(
+    allShapes("AgentToDaemonEnvelope"),
+  );
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "runner-wire-"));
+  const agentFile = path.join(fixtureRoot, "agent.json");
+  const daemonFile = path.join(fixtureRoot, "daemon.json");
+  try {
+    await writeFile(agentFile, JSON.stringify(agentFrames), { mode: 0o600 });
+    await promisify(execFile)(
+      "go",
+      [
+        "test",
+        "./internal/linger/transport",
+        "-run",
+        "^TestRunnerWireContractFixtures$",
+        "-count=1",
+      ],
+      {
+        cwd: fileURLToPath(new URL("../local-daemon/", import.meta.url)),
+        env: {
+          ...process.env,
+          LINGER_RUNNER_WIRE_AGENT_FIXTURE: agentFile,
+          LINGER_RUNNER_WIRE_DAEMON_FIXTURE: daemonFile,
         },
-      ).catch((error: Error & { stdout?: string; stderr?: string }) => {
-        throw new Error(
-          [error.message, error.stdout, error.stderr]
-            .filter(Boolean)
-            .join("\n"),
-          { cause: error },
-        );
-      });
-      const daemonFrames = JSON.parse(await readFile(daemonFile, "utf8")).map(
-        parseDaemonToAgentEnvelope,
-      ) as ReturnType<typeof parseDaemonToAgentEnvelope>[];
-      expect(shapesOf("DaemonToAgentEnvelope", daemonFrames)).toEqual(
-        allShapes("DaemonToAgentEnvelope"),
+        timeout: 120_000,
+      },
+    ).catch((error: Error & { stdout?: string; stderr?: string }) => {
+      throw new Error(
+        [error.message, error.stdout, error.stderr].filter(Boolean).join("\n"),
+        { cause: error },
       );
-    } finally {
-      await rm(fixtureRoot, { recursive: true, force: true });
-    }
-  },
-  130_000,
-);
+    });
+    const daemonFrames = JSON.parse(await readFile(daemonFile, "utf8")).map(
+      parseDaemonToAgentEnvelope,
+    ) as ReturnType<typeof parseDaemonToAgentEnvelope>[];
+    expect(shapesOf("DaemonToAgentEnvelope", daemonFrames)).toEqual(
+      allShapes("DaemonToAgentEnvelope"),
+    );
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true });
+  }
+}, 130_000);

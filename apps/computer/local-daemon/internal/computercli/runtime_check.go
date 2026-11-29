@@ -29,19 +29,13 @@ type runtimeCheckRow struct {
 }
 
 // installStep follows the install guidance on the Web Computer page.
-func installStep(runtimeType, goos string) string {
+func installStep(runtimeType string) string {
 	switch runtimeType {
 	case "claude":
-		if goos == "windows" {
-			return "Install: irm https://claude.ai/install.ps1 | iex"
-		}
 		return "Install: curl -fsSL https://claude.ai/install.sh | bash"
 	case "codex":
 		return "Install Codex: https://github.com/openai/codex"
 	case "antigravity":
-		if goos == "windows" {
-			return "Install: irm https://antigravity.google/cli/install.ps1 | iex"
-		}
 		return "Install: curl -fsSL https://antigravity.google/cli/install.sh | bash"
 	default:
 		return "Install: npm install -g @earendil-works/pi-coding-agent"
@@ -58,26 +52,7 @@ var signInSteps = map[string]string{
 	"antigravity": "Run agy and sign in with Google, or set GEMINI_API_KEY",
 }
 
-// signInStep names the command a user follows to sign a Runtime in. On Windows
-// a bare Runtime command can start on the machine's Node and its PowerShell
-// launcher rather than the bundled Node and native entry the Daemon uses, so
-// the user signs in through the CLI entry. Elsewhere the native command signs
-// in to the same Runtime state and matches the Web's guidance.
-func signInStep(runtimeType, goos, commandName string) string {
-	if goos != "windows" {
-		return signInSteps[runtimeType]
-	}
-	step := "Run " + commandName + " runtime login " + runtimeType
-	switch runtimeType {
-	case "pi":
-		step += ", then /login"
-	case "antigravity":
-		step += ", then sign in with Google, or set GEMINI_API_KEY"
-	}
-	return step
-}
-
-func newRuntimeCheckRow(check runtimeCheck, goos, commandName string) runtimeCheckRow {
+func newRuntimeCheckRow(check runtimeCheck) runtimeCheckRow {
 	diagnostic := check.diagnostic
 	name := runtimeNames[diagnostic.Type]
 	row := runtimeCheckRow{Runtime: diagnostic.Type, Name: name, Version: diagnostic.Version}
@@ -95,9 +70,9 @@ func newRuntimeCheckRow(check runtimeCheck, goos, commandName string) runtimeChe
 	switch row.Status {
 	case "READY":
 	case "NOT_INSTALLED":
-		row.NextStep = installStep(diagnostic.Type, goos)
+		row.NextStep = installStep(diagnostic.Type)
 	case "AUTH_REQUIRED":
-		row.NextStep = signInStep(diagnostic.Type, goos, commandName)
+		row.NextStep = signInSteps[diagnostic.Type]
 	case "INCOMPATIBLE":
 		row.NextStep = "Upgrade " + name
 	default:

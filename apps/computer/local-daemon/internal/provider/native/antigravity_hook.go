@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -203,9 +202,6 @@ func newAntigravityHookEndpoint(daemonExecutable, baseDir string) (*AntigravityH
 }
 
 func sealAntigravityHookDir(dir, agentsDir, hooksFile string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
 	if err := os.Chmod(hooksFile, 0o400); err != nil {
 		return err
 	}
@@ -216,7 +212,7 @@ func sealAntigravityHookDir(dir, agentsDir, hooksFile string) error {
 }
 
 func unlockAntigravityHookDir(dir string) {
-	if runtime.GOOS == "windows" || dir == "" {
+	if dir == "" {
 		return
 	}
 	_ = os.Chmod(dir, 0o700) //nolint:gosec // owner-only directory mode before removal; gosec expects a file mode for Chmod
@@ -327,7 +323,7 @@ func (e *AntigravityHookEndpoint) serve(w http.ResponseWriter, r *http.Request) 
 }
 
 func writeAntigravityHooksFile(path, daemonExecutable, endpointURL string) error {
-	doc := antigravityHooksDocument(runtime.GOOS, daemonExecutable, endpointURL)
+	doc := antigravityHooksDocument(daemonExecutable, endpointURL)
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
@@ -335,24 +331,19 @@ func writeAntigravityHooksFile(path, daemonExecutable, endpointURL string) error
 	return privatefs.WriteFile(path, append(encoded, '\n'), true)
 }
 
-func antigravityHooksDocument(goos, daemonExecutable, endpointURL string) map[string]any {
-	cmd := antigravityHookCommandForOS(goos, daemonExecutable, endpointURL)
+func antigravityHooksDocument(daemonExecutable, endpointURL string) map[string]any {
+	cmd := antigravityHookCommand(daemonExecutable, endpointURL)
 	timeoutSeconds := int(AntigravityHookTimeout / time.Second)
 	handler := []any{map[string]any{
 		"type":    "command",
 		"command": cmd,
 		"timeout": timeoutSeconds,
 	}}
+	preToolUseCmd := antigravityHookCommand(daemonExecutable, endpointURL+"?event=PreToolUse")
 	group := map[string]any{
 		"PreInvocation": handler,
 		"Stop":          handler,
-	}
-	// Windows runs PowerShell where ShellTextHook is inactive; omitting
-	// resident PreToolUse avoids spawning a hook subprocess on every command,
-	// while compaction still denies tools via ACP session/request_permission.
-	if goos != "windows" {
-		preToolUseCmd := antigravityHookCommandForOS(goos, daemonExecutable, endpointURL+"?event=PreToolUse")
-		group["PreToolUse"] = []any{
+		"PreToolUse": []any{
 			map[string]any{
 				"matcher": "run_command",
 				"hooks": []any{map[string]any{
@@ -361,7 +352,7 @@ func antigravityHooksDocument(goos, daemonExecutable, endpointURL string) map[st
 					"timeout": timeoutSeconds,
 				}},
 			},
-		}
+		},
 	}
 	return map[string]any{
 		"linger-steer": group,
@@ -374,29 +365,10 @@ func antigravityHookURLIsPreToolUse(rawURL string) bool {
 }
 
 func antigravityHookCommand(daemonExecutable, endpointURL string) string {
-	return antigravityHookCommandForOS(runtime.GOOS, daemonExecutable, endpointURL)
+	return quoteAntigravityHookArg(daemonExecutable) + " antigravity-hook " + quoteAntigravityHookArg(endpointURL)
 }
 
-func antigravityHookCommandForOS(goos, daemonExecutable, endpointURL string) string {
-	if goos == "windows" {
-		quotedExe := quoteAntigravityHookArgForOS(goos, daemonExecutable)
-		if !strings.ContainsAny(daemonExecutable, "&<>()@^|") {
-			// The loopback endpoint URL contains only safe characters, so leaving it
-			// unquoted keeps a 2-quote command that both `cmd /c` and `cmd /d /s /c`
-			// execute without stripping quotes around spaces in daemonExecutable.
-			return quotedExe + " antigravity-hook " + endpointURL
-		}
-		// cmd /c strips the leading and trailing quotes when quoted text contains
-		// special characters (&<>()@^|), so wrap the whole command in outer quotes.
-		return `"` + quotedExe + " antigravity-hook " + quoteAntigravityHookArgForOS(goos, endpointURL) + `"`
-	}
-	return quoteAntigravityHookArgForOS(goos, daemonExecutable) + " antigravity-hook " + quoteAntigravityHookArgForOS(goos, endpointURL)
-}
-
-func quoteAntigravityHookArgForOS(goos, value string) string {
-	if goos == "windows" {
-		return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
-	}
+func quoteAntigravityHookArg(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 

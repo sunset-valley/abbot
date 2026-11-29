@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -449,9 +448,6 @@ func TestClaudeProbesDisableNonessentialTrafficWithoutMutatingCallerEnv(t *testi
 	}
 	if _, mutated := original["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]; mutated {
 		t.Fatal("native.ClaudeEnvironment mutated caller environment map")
-	}
-	if runtime.GOOS == "windows" {
-		return
 	}
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")

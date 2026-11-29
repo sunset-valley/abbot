@@ -78,22 +78,22 @@ afterEach(async () => {
 });
 
 const sourceArchiveSha256 = "c".repeat(64);
-const target = "win32-x64";
+const target = "darwin-arm64";
 
 // A desktop build's binaries for `target`, as build-teamhub.mjs writes them.
 async function bundle() {
   const root = await mkdtemp(path.join(tmpdir(), "teamhub-binaries-"));
   roots.push(root);
-  const from = path.join(root, "native/teamhub-win32-x64");
+  const from = path.join(root, "native/teamhub-darwin-arm64");
   const repo = path.join(root, "source");
   await mkdir(from, { recursive: true });
   await mkdir(repo);
   const binaries: Record<string, object> = {};
   for (const command of TEAMHUB_COMMANDS) {
-    const body = `${command} for windows`;
-    await writeFile(path.join(from, `${command}.exe`), body);
+    const body = `${command} for darwin`;
+    await writeFile(path.join(from, command), body);
     binaries[command] = {
-      file: `${command}.exe`,
+      file: command,
       sha256: createHash("sha256").update(body).digest("hex"),
       bytes: body.length,
     };
@@ -116,8 +116,8 @@ test("copies the binaries of its own source package into the source", async () =
     "installed",
   );
   const directory = path.join(f.repo, TEAMHUB_BINARY_DIRECTORY);
-  expect(await readFile(path.join(directory, "teamhub.exe"), "utf8")).toBe(
-    "teamhub for windows",
+  expect(await readFile(path.join(directory, "teamhub"), "utf8")).toBe(
+    "teamhub for darwin",
   );
   expect(
     JSON.parse(await readFile(path.join(directory, "manifest.json"), "utf8")),
@@ -138,17 +138,17 @@ test.each(["missing", "truncated", "same-sized change"])(
     const f = await bundle();
     const expected = { target, sourceArchiveSha256 };
     await installTeamhubBinaries(f.from, f.repo, expected);
-    const file = path.join(f.repo, TEAMHUB_BINARY_DIRECTORY, "teamhub.exe");
+    const file = path.join(f.repo, TEAMHUB_BINARY_DIRECTORY, "teamhub");
     if (damage === "missing") await rm(file);
     else
       await writeFile(
         file,
-        damage === "truncated" ? "teamhub" : "teamhub for windowz",
+        damage === "truncated" ? "teamhub" : "teamhub for darwim",
       );
     expect(await installTeamhubBinaries(f.from, f.repo, expected)).toBe(
       "installed",
     );
-    expect(await readFile(file, "utf8")).toBe("teamhub for windows");
+    expect(await readFile(file, "utf8")).toBe("teamhub for darwin");
     expect(await checkTeamhubBinaries(f.repo, target)).toBe("verified");
     expect(await installTeamhubBinaries(f.from, f.repo, expected)).toBe(
       "current",
@@ -163,7 +163,7 @@ test("refuses binaries of another target or source package", async () => {
       target: "linux-x64",
       sourceArchiveSha256,
     }),
-  ).rejects.toThrow("are for win32-x64, not linux-x64");
+  ).rejects.toThrow("are for darwin-arm64, not linux-x64");
   await expect(
     installTeamhubBinaries(f.from, f.repo, {
       target,
@@ -175,10 +175,10 @@ test("refuses binaries of another target or source package", async () => {
 
 test("a binary that does not match leaves no manifest behind", async () => {
   const f = await bundle();
-  await writeFile(path.join(f.from, "account.exe"), "account for windowz");
+  await writeFile(path.join(f.from, "account"), "account for darwim");
   await expect(
     installTeamhubBinaries(f.from, f.repo, { target, sourceArchiveSha256 }),
-  ).rejects.toThrow("account.exe does not match");
+  ).rejects.toThrow("account does not match");
   expect(existsSync(path.join(f.repo, TEAMHUB_BINARY_DIRECTORY))).toBe(false);
   expect(await checkTeamhubBinaries(f.repo, target)).toBe("absent");
 });
@@ -190,7 +190,7 @@ test("check removes binaries for another computer or that changed", async () => 
   expect(existsSync(path.join(f.repo, TEAMHUB_BINARY_DIRECTORY))).toBe(false);
   await installTeamhubBinaries(f.from, f.repo, { target, sourceArchiveSha256 });
   await writeFile(
-    path.join(f.repo, TEAMHUB_BINARY_DIRECTORY, "teamhub.exe"),
+    path.join(f.repo, TEAMHUB_BINARY_DIRECTORY, "teamhub"),
     "changed",
   );
   expect(await checkTeamhubBinaries(f.repo, target)).toBe("removed");
@@ -207,8 +207,8 @@ test("a manifest names only plain files", () => {
       TEAMHUB_COMMANDS.map((command) => [command, { ...binary, file }]),
     ),
   });
-  expect(() => parseTeamhubBinaries(manifest("teamhub.exe"))).not.toThrow();
-  for (const file of ["../teamhub.exe", "bin/teamhub", "C:teamhub.exe"])
+  expect(() => parseTeamhubBinaries(manifest("teamhub"))).not.toThrow();
+  for (const file of ["../teamhub", "bin/teamhub", "C:teamhub"])
     expect(() => parseTeamhubBinaries(manifest(file))).toThrow(
       "Invalid TeamHub binary manifest.",
     );
@@ -235,8 +235,8 @@ test("skips re-hashing settled binaries while detecting same-size backdated tamp
   expect(JSON.parse(await readFile(stampFile, "utf8"))).toEqual(recorded);
 
   // Overwrite with identical length and backdate mtime; ctime still invalidates the stamp.
-  const file = path.join(dir, "teamhub.exe");
-  await writeFile(file, "teamhub for windowz");
+  const file = path.join(dir, "teamhub");
+  await writeFile(file, "teamhub for darwim");
   await utimes(file, past, past);
   expect(await checkTeamhubBinaries(f.repo, target)).toBe("removed");
   expect(existsSync(stampFile)).toBe(false);
@@ -255,12 +255,12 @@ test("installTeamhubBinaries drains sibling streams before removing destination 
       resolveWriteOpened = resolve;
     });
     fsHooks.wrapReadStream = (file, stream) => {
-      if (!file.endsWith("migrate.exe")) return stream;
+      if (!file.endsWith("migrate")) return stream;
       stream.destroy();
       return hold;
     };
     fsHooks.onCreateWriteStream = (file, stream) => {
-      if (!file.endsWith("migrate.exe")) return;
+      if (!file.endsWith("migrate")) return;
       resolveWriteOpened();
       stream.once("close", () => {
         writeClosed = true;
@@ -275,8 +275,8 @@ test("installTeamhubBinaries drains sibling streams before removing destination 
 
   // Tamper teamhub bytes keeping identical size so teamhub fails checksum while
   // migrate's write stream is still open.
-  await writeFile(path.join(f.from, "teamhub.exe"), "TEAMHUB for windows");
-  const migrateBody = await readFile(path.join(f.from, "migrate.exe"));
+  await writeFile(path.join(f.from, "teamhub"), "TEAMHUB for darwin");
+  const migrateBody = await readFile(path.join(f.from, "migrate"));
   const phase1 = holdMigrateStream();
   let teamhubClosed!: () => void;
   const waitTeamhubClosed = new Promise<void>((resolve) => {
@@ -287,9 +287,9 @@ test("installTeamhubBinaries drains sibling streams before removing destination 
   const baseWriteHook = fsHooks.onCreateWriteStream!;
   fsHooks.onCreateWriteStream = (file, stream) => {
     baseWriteHook(file, stream);
-    if (file.endsWith("teamhub.exe")) {
+    if (file.endsWith("teamhub")) {
       stream.once("close", () => teamhubClosed());
-    } else if (file.endsWith("migrate.exe")) {
+    } else if (file.endsWith("migrate")) {
       copyStarted = true;
       stream.once("close", () => rmOrder.push("migrate-closed"));
     }
@@ -322,7 +322,7 @@ test("installTeamhubBinaries drains sibling streams before removing destination 
   expect(existsSync(stampFile)).toBe(false);
 
   // Restore valid teamhub bytes and verify AbortSignal cancels open streams and removes destination + stamps.
-  await writeFile(path.join(f.from, "teamhub.exe"), "teamhub for windows");
+  await writeFile(path.join(f.from, "teamhub"), "teamhub for darwin");
   await writeFile(stampFile, "stale");
   const controller = new AbortController();
   const phase2 = holdMigrateStream();
@@ -350,11 +350,11 @@ test("verifyTeamhubBinaries drains sibling read streams before rejecting and bef
   const stampFile = teamhubBinaryStampsFile(dir);
   const parsed = parseTeamhubBinaries(f.manifest);
   await installTeamhubBinaries(f.from, f.repo, expected);
-  const teamhubBody = await readFile(path.join(f.from, "teamhub.exe"));
+  const teamhubBody = await readFile(path.join(f.from, "teamhub"));
 
-  // Truncate account.exe so its stat/size check rejects immediately while
-  // teamhub.exe is still hashing through createReadStream.
-  await writeFile(path.join(dir, "account.exe"), "short");
+  // Truncate account so its stat/size check rejects immediately while
+  // teamhub is still hashing through createReadStream.
+  await writeFile(path.join(dir, "account"), "short");
 
   const holdTeamhubRead = () => {
     const hold = new PassThrough();
@@ -367,7 +367,7 @@ test("verifyTeamhubBinaries drains sibling read streams before rejecting and bef
       closed = true;
     });
     fsHooks.wrapReadStream = (file, stream) => {
-      if (!file.endsWith("teamhub.exe")) return stream;
+      if (!file.endsWith("teamhub")) return stream;
       stream.destroy();
       resolveOpened();
       return hold;
@@ -393,11 +393,11 @@ test("verifyTeamhubBinaries drains sibling read streams before rejecting and bef
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(phase1.isClosed()).toBe(false);
   expect(settled).toBe(false);
-  phase1.hold.end("teamhub for windowz");
+  phase1.hold.end("teamhub for darwim");
   const error = await pendingError;
   expect(phase1.isClosed()).toBe(true);
   expect(error).toBeInstanceOf(Error);
-  expect((error as Error).message).toContain("teamhub.exe does not match");
+  expect((error as Error).message).toContain("teamhub does not match");
 
   // Phase 2: checkTeamhubBinaries closes sibling read streams before rm runs.
   const phase2 = holdTeamhubRead();

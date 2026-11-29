@@ -1,6 +1,5 @@
-// Package process owns command lifetimes and managed child services. Unix
-// commands use a dedicated process group; Windows commands join their
-// configured job before resuming.
+// Package process owns command lifetimes and managed child services. Each
+// owned command runs in a dedicated process group.
 package process
 
 import (
@@ -25,15 +24,11 @@ type ownership struct {
 var launches sync.Map // *exec.Cmd -> *ownership
 
 // Prepare establishes process attributes before Start. It allocates no handles.
-func Prepare(cmd *exec.Cmd) { prepareScriptLauncher(cmd); preparePlatform(cmd) }
+func Prepare(cmd *exec.Cmd) { preparePlatform(cmd) }
 
 // Start registers ownership before exec.Cmd can dispatch cancellation. The
-// per-launch mutex keeps cancellation from racing Windows job assignment.
-func Start(cmd *exec.Cmd) error { return start(cmd, runOptions{}) }
-
-type runOptions struct{ windowed, directChildOnly bool }
-
-func start(cmd *exec.Cmd, options runOptions) error {
+// per-launch mutex keeps cancellation from racing the group's registration.
+func Start(cmd *exec.Cmd) error {
 	lease := &ownership{}
 	lease.mu.Lock()
 	if _, exists := launches.LoadOrStore(cmd, lease); exists {
@@ -41,10 +36,7 @@ func start(cmd *exec.Cmd, options runOptions) error {
 		return errors.New("command already has process ownership")
 	}
 	Prepare(cmd)
-	err := lease.resource.create(cmd, options)
-	if err == nil {
-		err = cmd.Start()
-	}
+	err := cmd.Start()
 	if err == nil {
 		err = lease.resource.attach(cmd)
 		lease.started = err == nil
@@ -107,29 +99,15 @@ func WaitEmpty(cmd *exec.Cmd, budget time.Duration) bool {
 	}
 }
 
-// Release drops the launch record and OS handles after the caller has reaped
+// Release drops the launch record after the caller has reaped
 // the command. Callers requiring cleanup confirmation must use WaitEmpty first.
 func Release(cmd *exec.Cmd) {
-	if v, ok := launches.LoadAndDelete(cmd); ok {
-		lease := v.(*ownership)
-		lease.mu.Lock()
-		defer lease.mu.Unlock()
-		lease.resource.close()
-	}
+	launches.Delete(cmd)
 }
 
 // Run handles a bounded helper operation, including descendants holding pipes.
 // Longer-lived protocol clients use Start/Signal/WaitEmpty/Release directly.
 func Run(ctx context.Context, cmd *exec.Cmd, pipeBudget time.Duration) error {
-	return runOwned(ctx, cmd, pipeBudget, runOptions{})
-}
-func RunWindowed(ctx context.Context, cmd *exec.Cmd, pipeBudget time.Duration) error {
-	return runOwned(ctx, cmd, pipeBudget, runOptions{windowed: true})
-}
-func RunDirectChild(ctx context.Context, cmd *exec.Cmd, pipeBudget time.Duration) error {
-	return runOwned(ctx, cmd, pipeBudget, runOptions{directChildOnly: true})
-}
-func runOwned(ctx context.Context, cmd *exec.Cmd, pipeBudget time.Duration, options runOptions) error {
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
@@ -140,7 +118,7 @@ func runOwned(ctx context.Context, cmd *exec.Cmd, pipeBudget time.Duration, opti
 	if cmd.Cancel != nil {
 		cmd.Cancel = func() error { return Signal(cmd, syscall.SIGKILL) }
 	}
-	if err := start(cmd, options); err != nil {
+	if err := Start(cmd); err != nil {
 		return err
 	}
 	defer Release(cmd)

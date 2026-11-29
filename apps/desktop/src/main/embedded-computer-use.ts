@@ -106,7 +106,6 @@ export class EmbeddedComputerUse {
             CUA_DRIVER_RS_UPDATE_CHECK: "0",
             CUA_DRIVER_WINDOW_CHANGE_TIMEOUT_MS: "0",
           },
-          windowsHide: true,
           stdio: ["pipe", "ignore", "ignore"],
         },
       );

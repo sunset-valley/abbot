@@ -1,7 +1,7 @@
 name: Desktop release
 
-# Pushing a desktop-v<version> tag builds the macOS (Apple silicon), Linux x64
-# and Windows x64 packages and uploads them, with SHA256SUMS.txt, to the
+# Pushing a desktop-v<version> tag builds the macOS (Apple silicon) and Linux
+# x64 packages and uploads them, with SHA256SUMS.txt, to the
 # GitHub Release of that tag in RELEASE_REPO (simplexai-labs/linger unless the
 # variable says otherwise). Stable tags create a draft release so release notes
 # are attached before notifying subscribers or updating releases/latest
@@ -88,8 +88,8 @@ jobs:
 
   build:
     needs: prepare
-    # The packaging scripts build the DMG and the Windows installer on Linux
-    # with Docker, which the macOS and Windows runners do not offer.
+    # The packaging scripts build the DMG on Linux with Docker, which the
+    # macOS runners do not offer.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -121,60 +121,8 @@ jobs:
           macos-developer-id-password: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
           macos-notary-key-json: ${{ secrets.MACOS_NOTARY_KEY_JSON }}
 
-  # Split from the build matrix so windows-smoke starts as soon as win32-x64
-  # finishes instead of waiting for darwin-arm64 packaging and notarization.
-  build-win32:
-    name: build (win32-x64)
-    needs: prepare
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      packages: read
-    env:
-      DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
-      RELEASE_OUT: ${{ github.workspace }}/.linger-runtime/desktop-release
-      LINGER_NATIVE_POSTGRES_DIR: ${{ github.workspace }}/.linger-runtime/native-deps
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/desktop-build
-        with:
-          target: win32-x64
-          docker-image: wintool
-          ghcr-token: ${{ github.token }}
-          diagnostics-upload-url: ${{ secrets.LINGER_DIAGNOSTICS_UPLOAD_URL }}
-          windows-signing-p12-base64: ${{ secrets.WINDOWS_SIGNING_P12_BASE64 }}
-          windows-signing-password: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
-
-  windows-smoke:
-    needs: [prepare, build-win32]
-    runs-on: windows-2022
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: Linger-${{ needs.prepare.outputs.version }}-windows-x64-setup.exe
-          path: candidate
-          skip-decompress: true
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows-setup.sha256
-          path: candidate
-          skip-decompress: true
-      - name: Smoke the packaged Pi runtime with its managed MCP extension
-        shell: powershell
-        env:
-          DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          $setup = "candidate\Linger-$env:DESKTOP_VERSION-windows-x64-setup.exe"
-          $digest = (Get-Content -LiteralPath 'candidate\windows-setup.sha256' -Raw).Split(' ')[0]
-          scripts/ci/windows-desktop-smoke.ps1 -Setup $setup -ExpectedSha256 $digest
-
   release:
-    needs: [prepare, build, build-win32, windows-smoke]
+    needs: [prepare, build]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -188,14 +136,6 @@ jobs:
           path: release
           merge-multiple: true
           skip-decompress: true
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows-setup.sha256
-          path: release
-          skip-decompress: true
-      - name: Verify the Windows Setup that passed smoke
-        working-directory: release
-        run: sha256sum -c windows-setup.sha256 && rm windows-setup.sha256
       # The signed update manifest over every platform's package. Official
       # simplexai-labs/linger releases require the key (prepare checks early);
       # forks without the key still publish with a warning and no manifest.

@@ -19,29 +19,17 @@ var quickJSAssets = []string{
 
 type Installation struct {
 	NodePath, PlaywrightEntry, PiExtension, PiEntry, PiVersion, CuaPath string
-	// PowerShellPath holds the bundled PowerShell 7 executable on Windows when
-	// present under resources/runtime/pwsh/pwsh.exe.
-	PowerShellPath string
 }
 
-func cuaEntry(executable string) string {
-	if strings.HasSuffix(executable, ".exe") {
-		return "cua/cua-driver.exe"
-	}
-	return "cua/cua-driver"
-}
-
-func piEntry(executable string) string {
-	if strings.HasSuffix(executable, ".exe") {
-		return "bin/pi.exe"
-	}
-	return "bin/pi"
-}
+const (
+	cuaEntry = "cua/cua-driver"
+	piEntry  = "bin/pi"
+)
 
 // osMetadataFile reports a file that a file manager writes into any directory it
 // opens, such as Finder's .DS_Store. It names no tool, so it is not an asset.
 func osMetadataFile(name string) bool {
-	return (strings.HasPrefix(name, "._") && len(name) > 2) || strings.EqualFold(name, ".DS_Store") || strings.EqualFold(name, "Thumbs.db") || strings.EqualFold(name, "desktop.ini")
+	return (strings.HasPrefix(name, "._") && len(name) > 2) || strings.EqualFold(name, ".DS_Store")
 }
 
 // ToolsDirectory is where Installed looks for the tools: cli/computer-tools
@@ -83,7 +71,7 @@ func Installed(executable string) (*Installation, error) {
 			Size int64  `json:"size_bytes"`
 		} `json:"assets"`
 	}
-	if json.Unmarshal(data, &manifest) != nil || manifest.Version != 1 || manifest.Versions.Playwright != "0.0.83" || manifest.Versions.Pi != "1.5.2" || manifest.Versions.Cua != "0.35.4" || manifest.Versions.QuickJS != "3.6.2" || manifest.Playwright != "node_modules/@playwright/mcp/cli.js" || manifest.Pi != "extensions/pi-mcp.mjs" || manifest.PiEntry != piEntry(executable) || (manifest.Cua != "" && manifest.Cua != cuaEntry(executable)) {
+	if json.Unmarshal(data, &manifest) != nil || manifest.Version != 1 || manifest.Versions.Playwright != "0.0.83" || manifest.Versions.Pi != "1.5.2" || manifest.Versions.Cua != "0.35.4" || manifest.Versions.QuickJS != "3.6.2" || manifest.Playwright != "node_modules/@playwright/mcp/cli.js" || manifest.Pi != "extensions/pi-mcp.mjs" || manifest.PiEntry != piEntry || (manifest.Cua != "" && manifest.Cua != cuaEntry) {
 		return nil, errors.New("managed Computer tool manifest is invalid")
 	}
 	seen := map[string]bool{}
@@ -100,9 +88,9 @@ func Installed(executable string) (*Installation, error) {
 				return nil, errors.New("managed Computer tool asset is unavailable")
 			}
 		}
-		// The installer verified every asset digest. Reading thousands of
-		// files here made antivirus scan each one before the control socket
-		// opened, so first setup on Windows outlasted the start timeout.
+		// The installer verified every asset digest, so only the size is
+		// checked here: reading thousands of files would delay the control
+		// socket.
 		info, e := os.Lstat(path)
 		if e != nil || !info.Mode().IsRegular() || info.Size() != asset.Size {
 			return nil, errors.New("managed Computer tool asset size mismatch")
@@ -133,9 +121,6 @@ func Installed(executable string) (*Installation, error) {
 		return nil, err
 	}
 	node := filepath.Join(root, "runtime", "bin", "node")
-	if strings.HasSuffix(executable, ".exe") {
-		node += ".exe"
-	}
 	if info, e := os.Stat(node); e != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("managed Computer tools require the bundled Node runtime")
 	}
@@ -145,12 +130,6 @@ func Installed(executable string) (*Installation, error) {
 		PiExtension:     filepath.Join(tools, filepath.FromSlash(manifest.Pi)),
 		PiEntry:         filepath.Join(tools, filepath.FromSlash(manifest.PiEntry)),
 		PiVersion:       manifest.Versions.Pi,
-	}
-	if strings.HasSuffix(strings.ToLower(executable), ".exe") {
-		pwsh := filepath.Join(root, "runtime", "pwsh", "pwsh.exe")
-		if info, e := os.Stat(pwsh); e == nil && info.Mode().IsRegular() {
-			installed.PowerShellPath = pwsh
-		}
 	}
 	if manifest.Cua != "" {
 		// macOS drives the desktop through the signed application.

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1157,9 +1156,6 @@ func TestAntigravityStopHookBlocksOnceAndGuardsReentry(t *testing.T) {
 }
 
 func TestAntigravityPreToolUseShellTextHook(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell text check is disabled on Windows PowerShell")
-	}
 
 	t.Run("denies_rewritten_teamhub_command_before_permission_review", func(t *testing.T) {
 		h := newAgyHarness(t, "pretooluse-shell", map[string]string{

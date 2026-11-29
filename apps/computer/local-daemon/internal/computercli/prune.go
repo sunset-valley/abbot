@@ -54,17 +54,9 @@ func (t pruneTarget) prune() error {
 		return err
 	}
 	if err := removeSealedTree(t.stateDirectory); err != nil {
-		return explainInUse(err)
+		return err
 	}
-	return explainInUse(removeSealedTree(t.setupRevisionsPath))
-}
-
-// explainInUse names the cause of a removal that another program blocks.
-func explainInUse(err error) error {
-	if err != nil && fileInUse(err) {
-		return wrapError(categoryConfiguration, "Close the program that has this file open, then retry: "+err.Error(), err)
-	}
-	return err
+	return removeSealedTree(t.setupRevisionsPath)
 }
 
 // setupPreservedEntries survive an account replacement: the setup lock held
@@ -72,45 +64,33 @@ func explainInUse(err error) error {
 var setupPreservedEntries = map[string]bool{setupLockName: true, "workspaces": true}
 
 // pruneDuringSetup removes the previous enrollment while a replacement setup
-// holds the setup lock. A program the user left open on a file inside a state
-// directory, such as an editor an Agent opened in a Context workspace, must
-// not block the new enrollment: Windows refuses to delete or rename that tree
-// while the handle is open, so it stays in place and its path is returned. The
-// rest of the tree is gone and nothing in the new enrollment names it. Files
-// directly in the state directory are the stores the Daemon opens at startup
-// and must still be removed.
-func (t pruneTarget) pruneDuringSetup() ([]string, error) {
+// holds the setup lock.
+func (t pruneTarget) pruneDuringSetup() error {
 	if err := checkOwnedDirectory(t.dataRoot, "Local Computer data directory"); err != nil {
-		return nil, err
+		return err
 	}
 	if err := t.checkOptionalDirectories(); err != nil {
-		return nil, err
+		return err
 	}
 	if err := os.Remove(t.configPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return err
 	}
 	if err := removeSealedTree(t.setupRevisionsPath); err != nil {
-		return nil, explainInUse(err)
+		return err
 	}
 	entries, err := os.ReadDir(t.stateDirectory)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var leftovers []string
 	for _, entry := range entries {
 		if setupPreservedEntries[entry.Name()] {
 			continue
 		}
-		path := filepath.Join(t.stateDirectory, entry.Name())
-		if err := removeSealedTree(path); err != nil {
-			if entry.IsDir() && fileInUse(err) {
-				leftovers = append(leftovers, path)
-				continue
-			}
-			return nil, explainInUse(err)
+		if err := removeSealedTree(filepath.Join(t.stateDirectory, entry.Name())); err != nil {
+			return err
 		}
 	}
-	return leftovers, nil
+	return nil
 }
 
 // removeSealedTree reopens read-only Context projection directories before

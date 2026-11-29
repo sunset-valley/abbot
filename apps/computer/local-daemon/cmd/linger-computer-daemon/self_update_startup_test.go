@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +13,6 @@ import (
 // An upgraded daemon that exits before it reads its confirmation marker must
 // still return to the previous bundle instead of crash-looping on the new one.
 func TestUnconfirmedUpgradeRollsBackBeforeDaemonInitialization(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("self-update is not supported on Windows")
-	}
 	if testing.Short() {
 		t.Skip("builds the daemon binary")
 	}

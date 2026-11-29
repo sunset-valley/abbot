@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,12 +114,9 @@ func (c *TerminalEnvironmentCache) Discover(ctx context.Context, options Discove
 // watched startup metadata changed, a failed capture's retry backoff elapsed,
 // or the coarse periodic recheck interval elapsed.
 func (c *TerminalEnvironmentCache) Resolve(ctx context.Context, source map[string]string, forceCapture bool) map[string]string {
-	resolved := maps.Clone(platformEnvironment(source))
+	resolved := maps.Clone(source)
 	if resolved == nil {
 		resolved = make(map[string]string)
-	}
-	if runtime.GOOS == "windows" {
-		return c.resolveWindows(resolved)
 	}
 	home := resolved["HOME"]
 	shell := resolved["SHELL"]
@@ -388,7 +384,7 @@ func cleanupFnmMultishellSymlink(childPath, parentPath string) {
 // any leftover from a timed-out probe.
 func captureTerminalPath(ctx context.Context, source map[string]string) (string, map[string]string, bool) {
 	shell := source["SHELL"]
-	if runtime.GOOS == "windows" || !filepath.IsAbs(shell) {
+	if !filepath.IsAbs(shell) {
 		return "", nil, false
 	}
 

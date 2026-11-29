@@ -176,10 +176,8 @@ func runExclusiveSetup(ctx context.Context, normalized normalizedSetup, deps set
 }
 
 func commitSetup(ctx context.Context, normalized normalizedSetup, deps setupDeps, bundle credentialBundle, existingComputerID string, recovered bool, replacement *pruneTarget, existingDaemonStopped bool, pendingRenewalPath string, issued *acquisition) (setupResult, error) {
-	var leftovers []string
 	if replacement != nil {
-		var err error
-		if leftovers, err = replacement.pruneDuringSetup(); err != nil {
+		if err := replacement.pruneDuringSetup(); err != nil {
 			if existingDaemonStopped {
 				return setupResult{}, restartAfterReplacementFailure(ctx, normalized.configPath, deps, err)
 			}
@@ -208,9 +206,6 @@ func commitSetup(ctx context.Context, normalized normalizedSetup, deps setupDeps
 	}
 	if issued != nil {
 		issued.complete()
-	}
-	for _, path := range leftovers {
-		result.warnings = append(result.warnings, "Some files of the previous account are open in another program and were left in "+path+"; close that program and delete the folder to free the space.")
 	}
 	return result, nil
 }
@@ -667,7 +662,7 @@ func stopConfiguredDaemon(ctx context.Context, configPath string, ifIdle bool, e
 }
 
 // openBrowser opens url in the user's browser and always prints it.
-func openBrowser(output io.Writer, goos string, environment map[string]string) func(string) error {
+func openBrowser(output io.Writer, goos string) func(string) error {
 	return func(target string) error {
 		_, _ = fmt.Fprintf(output, "If the browser does not open, visit:\n%s\n", target)
 		var command *exec.Cmd
@@ -676,12 +671,6 @@ func openBrowser(output io.Writer, goos string, environment map[string]string) f
 			command = exec.Command("open", target)
 		case "linux":
 			command = exec.Command("xdg-open", target)
-		case "windows":
-			systemRoot := environment["SYSTEMROOT"]
-			if systemRoot == "" {
-				systemRoot = `C:\Windows`
-			}
-			command = exec.Command(filepath.Join(systemRoot, "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", target)
 		default:
 			return errors.New("Automatic browser setup is unsupported on this platform")
 		}

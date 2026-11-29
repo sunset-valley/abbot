@@ -133,8 +133,8 @@ async function appendLiveKitLog(root: string, message: string): Promise<void> {
       const info = await handle.stat();
       if (
         !info.isFile() ||
-        (process.platform !== "win32" &&
-          (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0))
+        info.uid !== process.getuid?.() ||
+        (info.mode & 0o077) !== 0
       ) {
         return;
       }
@@ -385,7 +385,6 @@ export function createVoiceToolsBackgroundLauncher(
         env: options.env,
         detached: true,
         stdio: ["pipe", "ignore", "ignore"],
-        windowsHide: true,
       },
     );
     child.on("error", () => undefined);
@@ -485,8 +484,7 @@ export async function checkNativeSourceEnvironment(options: {
   options.signal.throwIfAborted();
   const supported =
     (process.platform === "darwin" && process.arch === "arm64") ||
-    (process.platform === "linux" && process.arch === "x64") ||
-    (process.platform === "win32" && process.arch === "x64");
+    (process.platform === "linux" && process.arch === "x64");
   const checks: EnvironmentReport["checks"] = [
     {
       id: "platform",
@@ -494,7 +492,7 @@ export async function checkNativeSourceEnvironment(options: {
       state: supported ? "ready" : "action_required",
       detail: supported
         ? `${process.platform}/${process.arch}`
-        : "Native source currently provides macOS arm64, Linux x64 and Windows x64 components.",
+        : "Native source currently provides macOS arm64 and Linux x64 components.",
     },
   ];
   let ready = false;
@@ -613,12 +611,7 @@ export async function probeNativeSourceServices(
   if (!states) return endpoints.map(([service]) => ({ service, ready: false }));
   return Promise.all(
     endpoints.map(async ([service, , port, endpoint], index) => {
-      const { running, foreign } = states[index]!;
-      // Another process on the port would answer the health check for a
-      // service that cannot listen there.
-      if (foreign !== undefined)
-        return { service, ready: false, foreign, port };
-      if (!running) return { service, ready: false };
+      if (!states[index]!.running) return { service, ready: false };
       return {
         service,
         ready: await probeHttpEndpoint(port, endpoint, signal),
@@ -712,7 +705,6 @@ async function waitHealthy(
   let last = 0;
   let lastSnapshotAt = startedAt;
   let pollAttempt = 0;
-  const occupied = new Map<string, number>();
   const readyAt = new Map<string, string>();
   const recordReady = (service: string, now: number) => {
     if (readyAt.has(service)) return;
@@ -729,13 +721,10 @@ async function waitHealthy(
     const httpChecks = await probeHttpEndpoints(endpoints, signal);
     signal.throwIfAborted();
     const allHttpOk = httpChecks.every((check) => check.ok);
-    // Confirm listener ownership once all HTTP probes pass, track an active
-    // foreign holder for its 15s limit, and periodically snapshot to detect
-    // silent process exits.
+    // Confirm the services run once all HTTP probes pass, and periodically
+    // snapshot to detect silent process exits.
     const shouldSnapshot =
-      allHttpOk ||
-      occupied.size > 0 ||
-      Date.now() - lastSnapshotAt >= LISTENER_SNAPSHOT_INTERVAL_MS;
+      allHttpOk || Date.now() - lastSnapshotAt >= LISTENER_SNAPSHOT_INTERVAL_MS;
     let checks: ServiceReadiness[];
     if (shouldSnapshot) {
       const states = await snapshotNativeListeners(instance, endpoints);
@@ -747,10 +736,7 @@ async function waitHealthy(
           const state = states[index]!;
           return {
             service,
-            ready:
-              httpChecks[index]!.ok &&
-              state.running &&
-              state.foreign === undefined,
+            ready: httpChecks[index]!.ok && state.running,
           };
         });
         if (!allHttpOk) {
@@ -759,7 +745,7 @@ async function waitHealthy(
           }
         }
         if (checks.every((check) => check.ready)) {
-          // Confirm HTTP readiness after the listener snapshot so a foreign
+          // Confirm HTTP readiness after the process snapshot so another
           // process that answered before exiting cannot satisfy readiness for
           // a service that has not bound its port yet.
           const confirmed = await probeHttpEndpoints(endpoints, signal);
@@ -780,21 +766,6 @@ async function waitHealthy(
             return checks;
           }
           checks = confirmed.map(({ service, ok }) => ({ service, ready: ok }));
-        }
-        // A port another process holds never frees up by waiting; the service
-        // that should listen there exits or retries until the deadline.
-        for (const [index, [service, , port]] of endpoints.entries()) {
-          const foreign = states[index]!.foreign;
-          if (foreign === undefined) {
-            occupied.delete(service);
-            continue;
-          }
-          const since = occupied.get(service) ?? Date.now();
-          occupied.set(service, since);
-          if (Date.now() - since >= 15_000)
-            throw new Error(
-              `Native ${service} cannot listen on port ${port}: another program (PID ${foreign}) is using it. End that program, then try again.`,
-            );
         }
         // A failed build exits the service, so its log explains the stop.
         const failure = await startupFailure(instance, ends);
@@ -826,7 +797,7 @@ async function waitHealthy(
       const now = Date.now();
       checks = httpChecks.map(({ service, ok }) => ({
         service,
-        ready: ok && !occupied.has(service),
+        ready: ok,
       }));
       for (const check of checks) {
         if (check.ready) recordReady(check.service, now);
@@ -1074,7 +1045,7 @@ async function runNativeSource(
           configured.liveKit.httpPort,
         );
         if (!reservation.ok) {
-          await reclaimEarlierProcesses(current, home, emit);
+          await reclaimEarlierProcesses(current, emit);
           reservation = await reserveLoopbackPort(configured.liveKit.httpPort);
         }
         if (reservation.ok) {
@@ -1581,9 +1552,9 @@ async function runNativeSource(
           "services",
           "Starting private PostgreSQL and applying migrations…",
         );
-        await reclaimEarlierProcesses(current, home, emit);
+        await reclaimEarlierProcesses(current, emit);
         // Spawn the detached voice-tools worker strictly AFTER orphan cleanup
-        // so Windows orphan reclamation never kills the freshly spawned worker.
+        // so orphan reclamation never kills the freshly spawned worker.
         if (voiceDeferred && configured.liveKit && voiceLauncher) {
           backgroundVoice = voiceLauncher({
             home,
@@ -1682,8 +1653,6 @@ async function runNativeSource(
             prepareNativeDatabase({
               instance: current,
               postgresBin: tools.postgresBin,
-              postgresConfigurationExecutable:
-                tools.postgresConfigurationExecutable,
               env,
               signal,
               onOutput: (chunk) => output.write(chunk),
@@ -2315,18 +2284,10 @@ async function runNativeSource(
  */
 async function reclaimEarlierProcesses(
   instance: Instance,
-  home: string,
   onEvent?: (event: InstallerEvent) => void,
 ) {
-  const source = requireNative(instance);
-  const liveKit = await readLiveKitSettings(instance.root);
-  const ended = await reclaimNativeOrphans(instance.root, {
-    ports: [
-      ...Object.values(source.ports),
-      ...(liveKit ? [liveKit.httpPort] : []),
-    ],
-    paths: [home, instance.root, source.repo],
-  });
+  requireNative(instance);
+  const ended = await reclaimNativeOrphans(instance.root);
   if (ended.length)
     onEvent?.({
       kind: "log",
@@ -2404,7 +2365,7 @@ export async function stopNativeSource(
         );
       }
       await timedStep("orphans", "native orphans", () =>
-        reclaimEarlierProcesses(instance, path.resolve(instance.root, "../..")),
+        reclaimEarlierProcesses(instance),
       );
       await timedStep("gateway", "native model gateway", () =>
         stopModelGateway(instance, signal),
@@ -2455,11 +2416,10 @@ export async function nativeSourceLogs(
         }
         try {
           const info = await handle.stat();
-          // Windows reports no owner or mode; the native directory ACL applies.
           if (
             !info.isFile() ||
-            (process.platform !== "win32" &&
-              (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0))
+            info.uid !== process.getuid?.() ||
+            (info.mode & 0o077) !== 0
           )
             throw new Error("Native logs must be private owned regular files.");
           let offset = positions.get(name);

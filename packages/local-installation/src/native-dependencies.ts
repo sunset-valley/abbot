@@ -24,7 +24,6 @@ import {
   npmTarballUrl,
 } from "./npm-registry.js";
 import { downloadInRegion, resolveRegion } from "./region.js";
-import { extractZip } from "./zip.js";
 import {
   INSTANCE_BUSY,
   privateDirectory,
@@ -34,7 +33,7 @@ import {
 import { runProcess } from "./process.js";
 import { validatePublishedServiceSource } from "./published-source.js";
 import type { InstallerEvent } from "./events.js";
-import { renameRetrying } from "./fs-retry.js";
+import { renameUnlessCancelled } from "./fs-retry.js";
 import {
   readSettledStamps,
   runBounded,
@@ -53,11 +52,7 @@ const postgresPrograms = [
   "createdb",
 ] as const;
 
-export const nativeTargets = [
-  "darwin-arm64",
-  "linux-x64",
-  "win32-x64",
-] as const;
+export const nativeTargets = ["darwin-arm64", "linux-x64"] as const;
 export type NativeTarget = (typeof nativeTargets)[number];
 export interface NativeDependencySource {
   target: NativeTarget;
@@ -66,8 +61,8 @@ export interface NativeDependencySource {
   /** Other hosts serving the same archive, tried in order after `url`. */
   mirrors?: string[];
   /**
-   * An archive shipped with the app (the Windows desktop bundles PostgreSQL).
-   * distribution.json names it relative to itself; once read it is absolute.
+   * An archive shipped with the app. distribution.json names it relative to
+   * itself; once read it is absolute.
    */
   file?: string;
   sha256: string;
@@ -358,10 +353,6 @@ type Artifact = (
   algorithm: "sha256" | "sha512";
   digest: string;
   maxBytes: number;
-  /** Release archives are gzip tarballs unless they say otherwise. */
-  format?: "zip";
-  /** Install UTF-8 process manifests beside the Windows PostgreSQL tools. */
-  windowsPostgres?: boolean;
   /** What a bundled archive holds, for its errors. */
   label?: string;
 };
@@ -470,10 +461,7 @@ export async function acquireNativeArtifact(
     );
   signal.throwIfAborted();
   await privateDirectory(base);
-  // Older installers verify the unmodified archive under its bare digest.
-  const key = artifact.windowsPostgres
-    ? `${artifact.digest}-utf8`
-    : artifact.digest;
+  const key = artifact.digest;
   const locksBase = path.join(base, ".locks");
   const lockDir = path.join(locksBase, key);
   await privateDirectory(locksBase);
@@ -499,10 +487,7 @@ export async function acquireNativeArtifact(
           return directory;
         }
         const stage = path.join(base, `pending-${randomUUID()}`),
-          archive = path.join(
-            base,
-            `${randomUUID()}.${artifact.format === "zip" ? "zip" : "tgz"}`,
-          );
+          archive = path.join(base, `${randomUUID()}.tgz`);
         await privateDirectory(stage);
         try {
           if (artifact.file !== undefined)
@@ -544,53 +529,26 @@ export async function acquireNativeArtifact(
             }
             return !archiveError;
           };
-          if (artifact.format === "zip")
-            await extractZip(archive, stage, (entry) =>
-              admit(
-                entry.name,
-                entry.directory ? "Directory" : "File",
-                entry.size,
-              ),
-            );
-          else
-            await extract({
-              file: archive,
-              cwd: stage,
-              strict: true,
-              preservePaths: false,
-              filter: (name, entry) => {
-                const type =
-                  "type" in entry
-                    ? entry.type
-                    : entry.isDirectory()
-                      ? "Directory"
-                      : entry.isFile()
-                        ? "File"
-                        : "Unsupported";
-                const relative = name.replace(/^\.\//, "").replace(/\/$/, "");
-                if (!relative && type === "Directory") return true;
-                return admit(relative, type, entry.size);
-              },
-            });
+          await extract({
+            file: archive,
+            cwd: stage,
+            strict: true,
+            preservePaths: false,
+            filter: (name, entry) => {
+              const type =
+                "type" in entry
+                  ? entry.type
+                  : entry.isDirectory()
+                    ? "Directory"
+                    : entry.isFile()
+                      ? "File"
+                      : "Unsupported";
+              const relative = name.replace(/^\.\//, "").replace(/\/$/, "");
+              if (!relative && type === "Directory") return true;
+              return admit(relative, type, entry.size);
+            },
+          });
           if (archiveError) throw archiveError;
-          if (artifact.windowsPostgres) {
-            // initdb relaunches itself and starts postgres through narrow Win32 APIs.
-            for (const program of postgresPrograms)
-              await writeFile(
-                path.join(stage, "bin", `${program}.exe.manifest`),
-                `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity name="Linger.PostgreSQL.${program}" version="1.0.0.0" type="win32"/>
-  <application xmlns="urn:schemas-microsoft-com:asm.v3">
-    <windowsSettings>
-      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
-    </windowsSettings>
-  </application>
-</assembly>
-`,
-                { flag: "wx" },
-              );
-          }
           const { hashes, stamps } = await hashTree(stage);
           const manifestBody = JSON.stringify(hashes);
           await writeFile(
@@ -599,7 +557,7 @@ export async function acquireNativeArtifact(
             { mode: 0o600, flag: "wx" },
           );
           signal.throwIfAborted();
-          await renameRetrying(stage, directory, { signal });
+          await renameUnlessCancelled(stage, directory, { signal });
           const manifestDigest = createHash("sha256")
             .update(manifestBody)
             .digest("hex");
@@ -662,14 +620,6 @@ const pinnedGoSources: Readonly<Record<string, Artifact>> = {
     digest: "5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053",
     maxBytes: 66879095,
   },
-  "1.26.5-win32-x64": {
-    url: "https://dl.google.com/go/go1.26.5.windows-amd64.zip",
-    mirrors: ["https://mirrors.aliyun.com/golang/go1.26.5.windows-amd64.zip"],
-    algorithm: "sha256",
-    digest: "97e6b2a833b6d89f9ff17d25419ac0a7e3b482a044e9ab18cdef834bd834fd38",
-    maxBytes: 74927386,
-    format: "zip",
-  },
 };
 export async function prepareNativeDependencies(options: {
   repo: string;
@@ -687,7 +637,6 @@ export async function prepareNativeDependencies(options: {
 }): Promise<{
   env: NodeJS.ProcessEnv;
   postgresBin: string;
-  postgresConfigurationExecutable?: string;
   toolchainRoot: string;
   /** Package registries to install from, in order of preference. */
   registries: string[];
@@ -695,10 +644,8 @@ export async function prepareNativeDependencies(options: {
   const target = `${process.platform}-${process.arch}`;
   if (!(nativeTargets as readonly string[]).includes(target))
     throw new Error(
-      "Native source currently requires macOS arm64, Linux x64 or Windows x64.",
+      "Native source currently requires macOS arm64 or Linux x64.",
     );
-  const windows = process.platform === "win32";
-  const exe = windows ? ".exe" : "";
   const versions = await readNativeToolVersions(options.repo);
   const withGo = options.go ?? true;
   const withPackages = options.packages ?? true;
@@ -819,7 +766,6 @@ export async function prepareNativeDependencies(options: {
         : { url: postgres.url!, mirrors: postgres.mirrors }),
       algorithm: "sha256",
       digest: postgres.sha256,
-      windowsPostgres: windows,
       maxBytes: postgres.bytes,
     },
   );
@@ -828,8 +774,8 @@ export async function prepareNativeDependencies(options: {
   const launchers: Record<string, string[]> = {
     node: [process.execPath],
     ...(go && {
-      go: [path.join(go, `go/bin/go${exe}`)],
-      gofmt: [path.join(go, `go/bin/gofmt${exe}`)],
+      go: [path.join(go, "go/bin/go")],
+      gofmt: [path.join(go, "go/bin/gofmt")],
     }),
     ...(withPackages && {
       pnpm: [
@@ -847,33 +793,23 @@ export async function prepareNativeDependencies(options: {
     }),
   };
   for (const [name, args] of Object.entries(launchers)) {
-    const file = path.join(bin, windows ? `${name}.cmd` : name),
+    const file = path.join(bin, name),
       temporary = `${file}.${randomUUID()}.tmp`;
     await writeFile(
       temporary,
-      windows
-        ? `@echo off\r\n${args.map((arg) => `"${arg}"`).join(" ")} %*\r\n`
-        : `#!/bin/sh\nexec ${args.map(shellQuote).join(" ")} "$@"\n`,
+      `#!/bin/sh\nexec ${args.map(shellQuote).join(" ")} "$@"\n`,
       { mode: 0o700, flag: "wx" },
     );
     await rename(temporary, file);
     await chmod(file, 0o700);
   }
   for (const executable of postgresPrograms) {
-    const info = await lstat(path.join(pg, "bin", `${executable}${exe}`));
-    if (
-      !info.isFile() ||
-      info.isSymbolicLink() ||
-      (!windows && !(info.mode & 0o111))
-    )
+    const info = await lstat(path.join(pg, "bin", executable));
+    if (!info.isFile() || info.isSymbolicLink() || !(info.mode & 0o111))
       throw new Error("Native PostgreSQL archive is missing an executable.");
   }
-  const inherited = { ...process.env };
-  // Windows keeps one case-insensitive Path; a second spelling would shadow ours.
-  for (const key of Object.keys(inherited))
-    if (key !== "PATH" && key.toUpperCase() === "PATH") delete inherited[key];
   const env = {
-    ...inherited,
+    ...process.env,
     PATH: [bin, path.join(pg, "bin"), process.env.PATH ?? ""].join(
       path.delimiter,
     ),
@@ -906,38 +842,24 @@ export async function prepareNativeDependencies(options: {
       ...npmRegistryEnvironment(registries[0]!),
     }),
   };
-  // Node cannot spawn a .cmd without a shell, so check the real executables.
-  const goPlatform = windows ? "windows" : process.platform;
   const checks: [string, string[], string][] = [
     ...(go
       ? [
           [
-            windows ? launchers.go![0]! : path.join(bin, "go"),
+            path.join(bin, "go"),
             ["version"],
-            `go version go${versions.go} ${goPlatform}/${process.arch === "x64" ? "amd64" : process.arch}`,
+            `go version go${versions.go} ${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`,
           ] as [string, string[], string],
         ]
       : []),
     ...(withPackages
       ? ([
-          windows
-            ? [
-                process.execPath,
-                launchers.pnpm!.slice(1).concat("--version"),
-                versions.pnpm,
-              ]
-            : [path.join(bin, "pnpm"), ["--version"], versions.pnpm],
-          windows
-            ? [
-                process.execPath,
-                launchers.npm!.slice(1).concat("--version"),
-                npmSources.npm.version,
-              ]
-            : [path.join(bin, "npm"), ["--version"], npmSources.npm.version],
+          [path.join(bin, "pnpm"), ["--version"], versions.pnpm],
+          [path.join(bin, "npm"), ["--version"], npmSources.npm.version],
         ] as [string, string[], string][])
       : []),
     [
-      path.join(pg, `bin/postgres${exe}`),
+      path.join(pg, "bin/postgres"),
       ["--version"],
       `postgres (PostgreSQL) ${postgres.postgresVersion}`,
     ],
@@ -958,16 +880,6 @@ export async function prepareNativeDependencies(options: {
   return {
     env,
     postgresBin: path.join(pg, "bin"),
-    // Keep the service identity of a running server from this exact archive.
-    ...(windows && {
-      postgresConfigurationExecutable: path.join(
-        nativeRoot,
-        "components",
-        postgres.sha256,
-        "bin",
-        "postgres.exe",
-      ),
-    }),
     toolchainRoot,
     registries,
   };
@@ -1011,8 +923,7 @@ export async function resolveNativeVoiceToolsPlan(
     tools.sha256,
   );
   const bin = path.join(directory, "bin");
-  const exe = process.platform === "win32" ? ".exe" : "";
-  const livekit = path.join(bin, `livekit-server${exe}`);
+  const livekit = path.join(bin, "livekit-server");
   const dirExists = await lstat(directory).then(
     () => true,
     (error: NodeJS.ErrnoException) => {
@@ -1023,8 +934,8 @@ export async function resolveNativeVoiceToolsPlan(
   const required = [
     path.join(directory, ".simplex-files.json"),
     livekit,
-    path.join(bin, `ffmpeg${exe}`),
-    path.join(bin, `ffprobe${exe}`),
+    path.join(bin, "ffmpeg"),
+    path.join(bin, "ffprobe"),
   ];
   const exists = await Promise.all(
     required.map((file) =>
@@ -1096,7 +1007,6 @@ export async function prepareNativeVoiceTools(options: {
     message: `Prepared private ${name} in ${((Date.now() - startedAt) / 1000).toFixed(1)}s.\n`,
   });
   const bin = path.join(directory, "bin");
-  const exe = process.platform === "win32" ? ".exe" : "";
   const checks: [string, string][] = [
     ["livekit-server", `livekit-server version ${tools.livekitVersion}\n`],
     ["ffmpeg", `ffmpeg version ${tools.ffmpegVersion} `],
@@ -1105,7 +1015,7 @@ export async function prepareNativeVoiceTools(options: {
   await Promise.all(
     checks.map(async ([program, expected]) => {
       const result = await runProcess(
-        path.join(bin, `${program}${exe}`),
+        path.join(bin, program),
         [program === "livekit-server" ? "--version" : "-version"],
         { signal: options.signal, timeoutMs: 30000 },
       );
@@ -1118,5 +1028,5 @@ export async function prepareNativeVoiceTools(options: {
         );
     }),
   );
-  return { bin, livekit: path.join(bin, `livekit-server${exe}`) };
+  return { bin, livekit: path.join(bin, "livekit-server") };
 }

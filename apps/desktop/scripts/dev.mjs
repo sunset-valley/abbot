@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import { context as esbuildContext } from "esbuild";
 
-import { buildDaemon, daemonFileName } from "./build-daemon.mjs";
+import { buildDaemon, DAEMON_FILE_NAME } from "./build-daemon.mjs";
 import {
   buildInstallerBundle,
   buildTeamhubCli,
@@ -77,7 +77,7 @@ function daemonBinaryPath(hostTarget) {
     "dist",
     "computer",
     hostTarget,
-    daemonFileName(hostTarget),
+    DAEMON_FILE_NAME,
   );
 }
 
@@ -317,7 +317,7 @@ async function main() {
       allowMissingNativeArchives,
       log,
     }),
-    buildTeamhubCli({ desktopDir, daemonTargets: [hostTarget] }),
+    buildTeamhubCli({ desktopDir }),
     (async () => {
       if (shouldBuildDaemonInitial) {
         await buildDaemon([hostTarget]);
@@ -390,10 +390,7 @@ async function main() {
                 log,
               });
             } else if (target === "teamhub-cli") {
-              await buildTeamhubCli({
-                desktopDir,
-                daemonTargets: [hostTarget],
-              });
+              await buildTeamhubCli({ desktopDir });
             } else if (target === "daemon") {
               await buildDaemon([hostTarget]);
               await syncCachedOrRequestedComputerTools(

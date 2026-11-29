@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -280,12 +279,6 @@ func TestProjectedAuthenticationIsReadableInCodexAndInvokeHomes(t *testing.T) {
 		info, err := os.Lstat(projected)
 		if err != nil {
 			t.Fatalf("lstat projected auth.json: %v", err)
-		}
-		if runtime.GOOS == "windows" {
-			if !info.Mode().IsRegular() {
-				t.Fatalf("Windows auth.json mode = %v, want regular file", info.Mode())
-			}
-			return
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			t.Fatalf("auth.json mode = %v, want symlink", info.Mode())

@@ -8,7 +8,6 @@ import {
   recommendRuntimeFromDaemon,
   type DaemonRuntimeStatus,
 } from "./daemon-runtime-probe.js";
-import { windowsPrivateRefusal } from "./windows-private.js";
 
 export type SetupChoice = "codex" | "claude" | "pi";
 export type RuntimeChoice = SetupChoice;
@@ -53,7 +52,6 @@ export interface SetupOptions {
   targetHome?: string;
   userHome?: string;
   env?: NodeJS.ProcessEnv;
-  platform?: NodeJS.Platform;
   daemonExecutable?: string;
   signal?: AbortSignal;
   localmodels?: typeof runLocalmodels;
@@ -136,7 +134,6 @@ export async function inspectSetup(
         runtimes: ["codex", "claude", "pi"],
         env: probeEnv,
         daemonExecutable: options.daemonExecutable,
-        platform: options.platform,
         signal: options.signal,
       }),
     ]);
@@ -237,9 +234,8 @@ export async function inspectSetup(
       runtimes: reportedRuntimes,
       recommendation,
     };
-  } catch (error) {
+  } catch {
     options.signal?.throwIfAborted();
-    if (windowsPrivateRefusal(error)) throw error;
     throw Object.assign(
       new Error(
         failure

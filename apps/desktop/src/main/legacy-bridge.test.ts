@@ -72,7 +72,7 @@ afterEach(async () => {
   );
 });
 
-describe.skipIf(process.platform === "win32")("legacy bridge socket", () => {
+describe("legacy bridge socket", () => {
   it("authenticates and asks a running bridge to shut down", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "bridge-"));
     writeFileSync(path.join(dir, "ipc-token"), "secret\n");

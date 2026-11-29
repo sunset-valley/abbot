@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   appendFile,
-  lstat,
   mkdtemp,
   mkdir,
   open,
@@ -50,33 +49,16 @@ describe("exact Host file reads", () => {
     const playground = path.join(root, "playground");
     await mkdir(playground);
     await writeFile(path.join(playground, "large.md"), "1234");
-    const fixtureRoot = process.env.LINGER_TEST_WINDOWS_SYMLINK_FIXTURE;
-    if (process.platform !== "win32") {
-      await symlink(
-        path.join(playground, "large.md"),
-        path.join(playground, "link.md"),
-      );
-    } else if (!fixtureRoot) {
-      throw new Error(
-        "LINGER_TEST_WINDOWS_SYMLINK_FIXTURE is required for Windows file link tests",
-      );
-    } else {
-      expect(
-        (
-          await lstat(path.join(fixtureRoot, "config-link.json"))
-        ).isSymbolicLink(),
-      ).toBe(true);
-    }
+    await symlink(
+      path.join(playground, "large.md"),
+      path.join(playground, "link.md"),
+    );
     const reader = hostReader(playground);
     const signal = new AbortController().signal;
 
     await expect(
-      (process.platform === "win32"
-        ? hostReader(fixtureRoot!)
-        : reader
-      ).readFile({
-        logicalPath:
-          process.platform === "win32" ? "config-link.json" : "link.md",
+      reader.readFile({
+        logicalPath: "link.md",
         maxSizeBytes: 10,
         signal,
       }),
@@ -144,7 +126,7 @@ describe("exact Host file reads", () => {
     await mkdir(playground);
     await mkdir(outside);
     await writeFile(path.join(outside, "secret.md"), "secret");
-    await symlink(outside, path.join(playground, "linked"), "junction");
+    await symlink(outside, path.join(playground, "linked"));
     const reader = hostReader(playground);
 
     await expect(
@@ -166,7 +148,7 @@ describe("exact Host file reads", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
 
     const linkedRoot = path.join(root, "linked-root");
-    await symlink(playground, linkedRoot, "junction");
+    await symlink(playground, linkedRoot);
     const linkedRootReader = hostReader(linkedRoot);
     await expect(
       linkedRootReader.readFile({

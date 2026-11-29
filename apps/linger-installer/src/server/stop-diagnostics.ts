@@ -1,7 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { LOCALMODELS_KIT_VERIFICATION_FAILED } from "@linger/local-installation/localmodels-tool";
-import { NATIVE_PROCESS_IDENTITY_UNVERIFIED } from "@linger/local-installation/native-process";
 import {
   NATIVE_SERVICE_STOP_FAILED,
   nativeServices,
@@ -16,7 +15,6 @@ interface Failure {
 }
 const codes = new Set<string>([
   LOCALMODELS_KIT_VERIFICATION_FAILED,
-  NATIVE_PROCESS_IDENTITY_UNVERIFIED,
   NATIVE_SERVICE_STOP_FAILED,
 ]);
 const services = new Set<string>(nativeServices);

@@ -6,8 +6,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/workspace"
 )
 
 var shellCommands = []TeamHubCommand{
@@ -28,10 +26,7 @@ func shellWorkspace(t *testing.T) (string, bool) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(root, "outside")
-	if err := workspace.CreateDirectoryLink(t.TempDir(), link); err != nil {
-		if runtime.GOOS == "windows" {
-			return root, false
-		}
+	if err := os.Symlink(t.TempDir(), link); err != nil {
 		t.Fatal(err)
 	}
 	return root, true

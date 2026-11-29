@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -93,9 +92,6 @@ func TestClaudeRuntimeAndPrestartDisableNonessentialTraffic(t *testing.T) {
 		t.Fatalf("override active turn outcome = %+v, want completed", outcome)
 	}
 
-	if runtime.GOOS == "windows" {
-		return
-	}
 	// Parked pre-start resident process also receives the default and matches
 	// shape when adopted by the subsequent turn.
 	withResidentCap(t, claudeResidents, DefaultResidentCap)

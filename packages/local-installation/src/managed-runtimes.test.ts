@@ -66,10 +66,7 @@ it("uses upstream status and OAuth descriptors without provider-specific probes"
     installed: true,
     ready: false,
     executable: "/upstream/runtime",
-    loginCommand:
-      process.platform === "win32"
-        ? "& '/upstream/runtime' 'upstream-login'"
-        : "'/upstream/runtime' 'upstream-login'",
+    loginCommand: "'/upstream/runtime' 'upstream-login'",
   });
   expect(localmodels.mock.calls[0]?.slice(0, 2)).toEqual([
     options.home,
@@ -160,11 +157,7 @@ it("keeps runtime plans under private Linger state regardless of the system temp
   const target = path.join(parent, "temp-target");
   const alias = path.join(parent, "temp-alias");
   await mkdir(target);
-  await symlink(
-    target,
-    alias,
-    process.platform === "win32" ? "junction" : "dir",
-  );
+  await symlink(target, alias, "dir");
   for (const key of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(key, alias);
   const localmodels = vi.fn(async (_home: string, args: string[]) => {
     if (args[1] === "plan") {
@@ -344,69 +337,20 @@ function applyFailing(failures: string[]) {
 const applies = (localmodels: ReturnType<typeof applyFailing>) =>
   localmodels.mock.calls.filter(([, args]) => args[1] === "apply");
 
-it("retries a Windows Runtime version execution failure once", async () => {
-  const options = { ...(await fixture()), platform: "win32" as const };
-  const localmodels = applyFailing(["RUNTIME_VERSION_EXECUTION_FAILED"]);
-  expect(
-    await installNativeRuntime("pi", options, {
-      localmodels,
-      probeRuntimes: noDaemon,
-    }),
-  ).toMatchObject({ state: "ready" });
-  expect(applies(localmodels)).toHaveLength(2);
-  expect(applies(localmodels)[1]![1]).toEqual(applies(localmodels)[0]![1]);
-  expect(options.onEvent).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: "log", stage: "runtime" }),
-  );
-});
-
-it("surfaces the second Windows Runtime version execution failure", async () => {
-  const options = { ...(await fixture()), platform: "win32" as const };
-  const localmodels = applyFailing([
-    "RUNTIME_VERSION_EXECUTION_FAILED",
-    "RUNTIME_VERSION_EXECUTION_FAILED",
-  ]);
-  await expect(
-    installNativeRuntime("pi", options, {
-      localmodels,
-      probeRuntimes: noDaemon,
-    }),
-  ).rejects.toMatchObject({ code: "RUNTIME_VERSION_EXECUTION_FAILED" });
-  expect(applies(localmodels)).toHaveLength(2);
-});
-
-it.each([
-  ["linux", "RUNTIME_VERSION_EXECUTION_FAILED"],
-  ["win32", "RUNTIME_VERSION_MISMATCH"],
-] as const)("does not retry on %s for %s", async (platform, code) => {
-  const options = { ...(await fixture()), platform };
-  const localmodels = applyFailing([code]);
-  await expect(
-    installNativeRuntime("pi", options, {
-      localmodels,
-      probeRuntimes: noDaemon,
-    }),
-  ).rejects.toMatchObject({ code });
-  expect(applies(localmodels)).toHaveLength(1);
-});
-
-it("does not retry once the install is cancelled during the wait", async () => {
-  const controller = new AbortController();
-  const options = {
-    ...(await fixture()),
-    signal: controller.signal,
-    platform: "win32" as const,
-    onEvent: vi.fn(() => controller.abort()),
-  };
-  const localmodels = applyFailing(["RUNTIME_VERSION_EXECUTION_FAILED"]);
-  await expect(
-    installNativeRuntime("pi", options, {
-      localmodels,
-      probeRuntimes: noDaemon,
-    }),
-  ).rejects.toThrow();
-  expect(applies(localmodels)).toHaveLength(1);
-});
+it.each(["RUNTIME_VERSION_EXECUTION_FAILED", "RUNTIME_VERSION_MISMATCH"])(
+  "does not retry an apply that fails with %s",
+  async (code) => {
+    const options = await fixture();
+    const localmodels = applyFailing([code]);
+    await expect(
+      installNativeRuntime("pi", options, {
+        localmodels,
+        probeRuntimes: noDaemon,
+      }),
+    ).rejects.toMatchObject({ code });
+    expect(applies(localmodels)).toHaveLength(1);
+  },
+);
 
 // A harness command that fails at `step` with one harness-error/v1 line.
 function harnessFailing(step: "plan" | "apply", code: string, message = "") {
@@ -435,12 +379,12 @@ function harnessFailing(step: "plan" | "apply", code: string, message = "") {
   });
 }
 
-it("reports a plan the harness refused, such as a Windows runtime root too long for Pi", async () => {
+it("reports a plan the harness refused", async () => {
   const options = await fixture();
   const localmodels = harnessFailing(
     "plan",
     "RUNTIME_ACTION_FAILED",
-    "Runtime action failed: The runtime root is 120 characters; Pi's dependency tree fits below a root of at most 90 on Windows unless long paths are enabled. Inspect the plan and retry.",
+    "Runtime action failed: The runtime root is 120 characters; Pi's dependency tree fits below a root of at most 90. Inspect the plan and retry.",
   );
   const failure = await installNativeRuntime("pi", options, {
     localmodels,
@@ -838,17 +782,10 @@ it("refuses to reuse an incompatible local runtime and passes managed harness pa
 it("inspectRuntimeDescriptors reads localmodels descriptors without invoking local-daemon", async () => {
   const options = await fixture();
   const marker = path.join(options.home, "daemon-probed");
-  const fakeDaemon = path.join(
-    options.home,
-    process.platform === "win32"
-      ? "linger-computer-daemon.cmd"
-      : "linger-computer-daemon",
-  );
+  const fakeDaemon = path.join(options.home, "linger-computer-daemon");
   await writeFile(
     fakeDaemon,
-    process.platform === "win32"
-      ? `@echo probed > "${marker}"\r\n@exit /b 1\r\n`
-      : `#!/bin/sh\necho probed > ${JSON.stringify(marker)}\nexit 1\n`,
+    `#!/bin/sh\necho probed > ${JSON.stringify(marker)}\nexit 1\n`,
     { mode: 0o700 },
   );
   vi.stubEnv("LINGER_COMPUTER_DAEMON", fakeDaemon);
@@ -974,10 +911,7 @@ it("passes includeBundled and stable bundled Pi executable in configuredPaths du
 it("fast-binds verified bundled Pi when skipHarnessWhenBundledPiMatches is enabled and no higher-precedence Pi exists", async () => {
   const options = await fixture();
   const bundledBin = path.join(options.home, "bundled-tools", "bin");
-  const bundledExe = path.join(
-    bundledBin,
-    process.platform === "win32" ? "pi.exe" : "pi",
-  );
+  const bundledExe = path.join(bundledBin, "pi");
   await mkdir(bundledBin, { recursive: true });
   await writeFile(bundledExe, "#!/bin/sh\n", { mode: 0o755 });
   const isolatedHome = path.join(options.home, "user-home");
@@ -998,7 +932,6 @@ it("fast-binds verified bundled Pi when skipHarnessWhenBundledPiMatches is enabl
       ...options,
       env: {
         HOME: isolatedHome,
-        USERPROFILE: isolatedHome,
         PATH: "",
         SIMPLEX_PI_PATH: "",
         LINGER_PI_PATH: "",
@@ -1020,24 +953,19 @@ it("fast-binds verified bundled Pi when skipHarnessWhenBundledPiMatches is enabl
 
   expect(localmodels).not.toHaveBeenCalled();
   expect(probeRuntimes).not.toHaveBeenCalled();
-  const expectedExecutable =
-    process.platform === "win32"
-      ? bundledExe
-      : path.join(
-          path.resolve(options.home),
-          "runtime",
-          "bundled-pi",
-          "bin",
-          "pi",
-        );
+  const expectedExecutable = path.join(
+    path.resolve(options.home),
+    "runtime",
+    "bundled-pi",
+    "bin",
+    "pi",
+  );
   expect(run).toHaveBeenCalledWith(
     expectedExecutable,
     ["--version"],
     expect.objectContaining({ timeoutMs: 15_000 }),
   );
-  if (process.platform !== "win32") {
-    expect(await readlink(expectedExecutable)).toBe(path.resolve(bundledExe));
-  }
+  expect(await readlink(expectedExecutable)).toBe(path.resolve(bundledExe));
   expect(outcome).toEqual({
     code: 0,
     state: "ready",
@@ -1074,10 +1002,7 @@ it.each([
   async (scenario) => {
     const options = await fixture();
     const bundledBin = path.join(options.home, "bundled-tools", "bin");
-    const bundledExe = path.join(
-      bundledBin,
-      process.platform === "win32" ? "pi.exe" : "pi",
-    );
+    const bundledExe = path.join(bundledBin, "pi");
     await mkdir(bundledBin, { recursive: true });
     await writeFile(bundledExe, "#!/bin/sh\n", { mode: 0o755 });
     const isolatedHome = path.join(options.home, "user-home");
@@ -1087,12 +1012,11 @@ it.each([
 
     const env: NodeJS.ProcessEnv = {
       HOME: isolatedHome,
-      USERPROFILE: isolatedHome,
       PATH: userBin,
       SIMPLEX_PI_PATH: "",
       LINGER_PI_PATH: "",
     };
-    const piName = process.platform === "win32" ? "pi.exe" : "pi";
+    const piName = "pi";
     if (scenario === "valid_simplex_pi_path") {
       const customPi = path.join(options.home, "custom", piName);
       await mkdir(path.dirname(customPi), { recursive: true });
@@ -1103,7 +1027,7 @@ it.each([
     } else if (scenario === "user_path_pi") {
       const userPi = path.join(userBin, piName);
       await writeFile(userPi, "#!/bin/sh\n", { mode: 0o755 });
-      if (process.platform !== "win32") await chmod(userPi, 0o755);
+      await chmod(userPi, 0o755);
     } else if (scenario === "newer_harness_pi") {
       const newerPi = path.join(
         options.home,
@@ -1116,7 +1040,7 @@ it.each([
       );
       await mkdir(path.dirname(newerPi), { recursive: true });
       await writeFile(newerPi, "#!/bin/sh\n", { mode: 0o755 });
-      if (process.platform !== "win32") await chmod(newerPi, 0o755);
+      await chmod(newerPi, 0o755);
     }
 
     const id = "e".repeat(64);

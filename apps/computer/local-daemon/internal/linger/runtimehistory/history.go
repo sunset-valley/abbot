@@ -51,14 +51,13 @@ const (
 )
 
 var (
-	cursorSecret  = newCursorSecret()
-	threadIDRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$`)
-	timestampRE   = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$`)
-	bearerRE      = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
-	openAIKeyRE   = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}\b`)
-	inlineSecret  = regexp.MustCompile(`(?i)\b(authorization|cookie|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password)\s*[:=]\s*[^\s,;]+`)
-	unixPathRE    = regexp.MustCompile(`(?:/Users/[^/\s"'` + "`" + `]+|/home/[^/\s"'` + "`" + `]+|/(?:private/)?tmp|/private/var|/var/(?:lib|folders))(?:/[^\s"'` + "`" + `<>]*)?`)
-	windowsPathRE = regexp.MustCompile(`[A-Za-z]:\\{1,2}Users\\{1,2}[^\s"'` + "`" + `<>]*`)
+	cursorSecret = newCursorSecret()
+	threadIDRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$`)
+	timestampRE  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$`)
+	bearerRE     = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
+	openAIKeyRE  = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}\b`)
+	inlineSecret = regexp.MustCompile(`(?i)\b(authorization|cookie|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password)\s*[:=]\s*[^\s,;]+`)
+	unixPathRE   = regexp.MustCompile(`(?:/Users/[^/\s"'` + "`" + `]+|/home/[^/\s"'` + "`" + `]+|/(?:private/)?tmp|/private/var|/var/(?:lib|folders))(?:/[^\s"'` + "`" + `<>]*)?`)
 )
 
 type Request struct {
@@ -544,7 +543,6 @@ func sanitizeString(value, home, pointer string, redactions *[]RedactedField) st
 	result = openAIKeyRE.ReplaceAllString(result, "[REDACTED]")
 	result = inlineSecret.ReplaceAllString(result, "$1=[REDACTED]")
 	result = unixPathRE.ReplaceAllString(result, "[REDACTED_PATH]")
-	result = windowsPathRE.ReplaceAllString(result, "[REDACTED_PATH]")
 	if result != value {
 		reason := "secret"
 		if strings.Contains(result, "[REDACTED_PATH]") {

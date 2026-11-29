@@ -93,7 +93,7 @@ func TestInspectCompressedTailAndSecurityFailures(t *testing.T) {
 
 	linkedHome := t.TempDir()
 	outside := t.TempDir()
-	if err := createTestDirectoryLink(outside, filepath.Join(linkedHome, "sessions")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(linkedHome, "sessions")); err != nil {
 		t.Fatal(err)
 	}
 	linked := Inspect(context.Background(), Request{CodexHome: linkedHome, ThreadID: "thread-link"})

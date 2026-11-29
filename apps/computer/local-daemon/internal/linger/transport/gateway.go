@@ -694,7 +694,7 @@ func (s *gatewayStream) runnerHello() (wire.RunnerHello, error) {
 		Type:            wire.TypeRunnerHello,
 		ProtocolVersion: s.hello.ProtocolVersion,
 		DaemonVersion:   ReleaseVersion,
-		Platform:        nativePlatform(),
+		Platform:        runtime.GOOS,
 		RunnerID:        s.hello.RunnerID,
 		DisplayName:     s.hello.DisplayName,
 		ConnectionNonce: s.hello.ConnectionNonce,
@@ -822,11 +822,4 @@ type AuthenticationError struct {
 
 func (e *AuthenticationError) Error() string {
 	return fmt.Sprintf("Runner Gateway rejected daemon credential with HTTP %d", e.StatusCode)
-}
-
-func nativePlatform() string {
-	if runtime.GOOS == "windows" {
-		return "win32"
-	}
-	return runtime.GOOS
 }

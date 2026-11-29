@@ -36,21 +36,17 @@ async function temporaryRoot() {
 }
 
 describe("Local Computer Node distributions", () => {
-  it("pins all six platform archives and checksums", () => {
+  it("pins all four platform archives and checksums", () => {
     expect(NODE_RUNTIME_VERSION).toBe("26.5.0");
     expect(RELEASE_TARGETS).toEqual([
       "darwin-arm64",
       "darwin-x64",
       "linux-arm64",
       "linux-x64",
-      "win32-arm64",
-      "win32-x64",
     ]);
     for (const target of RELEASE_TARGETS) {
       expect(NODE_RUNTIME_RELEASES[target].archive).toBe(
-        target.startsWith("win32-")
-          ? `node-v26.5.0-${target.replace("win32", "win")}.zip`
-          : `node-v26.5.0-${target}.tar.gz`,
+        `node-v26.5.0-${target}.tar.gz`,
       );
       expect(NODE_RUNTIME_RELEASES[target].sha256).toMatch(/^[0-9a-f]{64}$/);
     }
@@ -100,7 +96,7 @@ describe("Local Computer Node distributions", () => {
       version: "99.1.0",
     });
 
-    expect(fetchImplementation).toHaveBeenCalledTimes(6);
+    expect(fetchImplementation).toHaveBeenCalledTimes(4);
     for (const release of Object.values(releases)) {
       await expect(
         readFile(path.join(root, release.archive), "utf8"),

@@ -97,16 +97,7 @@ export async function executeFileCommand(
         ...(base.readOnly &&
         ["blocks", "html"].includes(String(command.body.format))
           ? {
-              save_command: saveCommand(
-                saveArguments,
-                process.platform === "win32" ? "powershell" : "sh",
-              ),
-              ...(process.platform === "win32"
-                ? {
-                    save_command_shell: "powershell",
-                    save_command_bash: saveCommand(saveArguments, "sh"),
-                  }
-                : {}),
+              save_command: saveCommand(saveArguments),
             }
           : {}),
       });
@@ -152,19 +143,9 @@ export async function executeFileCommand(
     });
   });
 }
-function saveCommand(
-  args: readonly string[],
-  shell: "powershell" | "sh",
-): string {
+function saveCommand(args: readonly string[]): string {
   return `teamhub ${args
-    .map((value) => {
-      // PowerShell treats smart single quotes as delimiters as well.
-      const escaped =
-        shell === "powershell"
-          ? value.replace(/['\u2018-\u201b]/gu, (quote) => quote + quote)
-          : value.replaceAll("'", "'\\''");
-      return `'${escaped}'`;
-    })
+    .map((value) => `'${value.replaceAll("'", "'\\''")}'`)
     .join(" ")}`;
 }
 

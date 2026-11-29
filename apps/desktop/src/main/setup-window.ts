@@ -541,7 +541,6 @@ const localServerState = (
     byokCheck,
     byokModels,
     legacyBackup,
-    refusal,
     failure,
   } = local.status();
   const home = os.homedir();
@@ -573,7 +572,6 @@ const localServerState = (
     ...(byokCheck ? { byokCheck } : {}),
     ...(byokModels ? { byokModels } : {}),
     ...(legacyBackup ? { legacyBackup: shown(legacyBackup) } : {}),
-    ...(refusal ? { refusal } : {}),
     ...(failure ? { failure } : {}),
     ...(account ? { account } : {}),
   };

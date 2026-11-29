@@ -1,5 +1,4 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import path from "node:path";
@@ -10,7 +9,6 @@ import type { ComputerDaemonModule } from "./computer-daemon.js";
 import type { DesktopConfig } from "./config.js";
 import { stubModule, tempDirectory, testHost } from "./test-support.js";
 import {
-  type SpawnSetup,
   type UpdateState,
   type UpdaterOptions,
   UpdaterModule,
@@ -86,7 +84,6 @@ const setup = async (
   const downloads = path.join(root, "updates");
   let running = 0;
   let restarts = 0;
-  let quits = 0;
   const opened: string[] = [];
   const announced: UpdateState[] = [];
   const runtime = {
@@ -101,9 +98,6 @@ const setup = async (
     downloadDirectory: downloads,
     restart: async () => {
       restarts += 1;
-    },
-    quit: async () => {
-      quits += 1;
     },
     openExternal: async (url) => {
       opened.push(url);
@@ -136,7 +130,6 @@ const setup = async (
     opened,
     announced,
     restarts: () => restarts,
-    quits: () => quits,
   };
 };
 
@@ -187,7 +180,6 @@ describe("UpdaterModule", () => {
       install: { kind: "app-bundle", appBundle: bundle },
       downloadDirectory: tempDirectory(),
       restart: async () => {},
-      quit: async () => {},
       openExternal: async () => {},
       checkDelayMs: 60 * 60_000,
       cleanupDelayMs: 0,
@@ -275,7 +267,6 @@ describe("UpdaterModule", () => {
         install: { kind: "download" },
         downloadDirectory: path.join(root, "updates"),
         restart: async () => {},
-        quit: async () => {},
         openExternal: async () => {},
         fetch: failingFetch,
         publicKey: feed.publicKey,
@@ -388,7 +379,6 @@ describe("UpdaterModule", () => {
         install: { kind: "download" },
         downloadDirectory: path.join(root, "updates"),
         restart: async () => {},
-        quit: async () => {},
         openExternal: async () => {},
         fetch: gatedFetch,
         publicKey: feed.publicKey,
@@ -449,7 +439,6 @@ describe("UpdaterModule", () => {
         install: { kind: "download" },
         downloadDirectory: path.join(tempDirectory(), "updates"),
         restart: async () => {},
-        quit: async () => {},
         openExternal: async () => {},
         fetch: (async () => {
           throw new TypeError("offline");
@@ -602,106 +591,6 @@ describe("UpdaterModule", () => {
   });
 });
 
-describe("UpdaterModule with the Windows setup program", () => {
-  const SETUP = "Linger-0.17.0-windows-x64-setup.exe";
-  const windows = async (spawn: SpawnSetup) => {
-    const feed = release("0.17.0", { target: "win32-x64", file: SETUP });
-    return {
-      feed,
-      ...(await setup(feed, {
-        platform: "win32",
-        arch: "x64",
-        install: { kind: "windows-setup" },
-        spawn,
-      })),
-    };
-  };
-  const recorder = () => {
-    const calls: { file: string; args: readonly string[]; options: object }[] =
-      [];
-    const spawn: SpawnSetup = (file, args, options) => {
-      calls.push({ file, args, options });
-      const child = Object.assign(new EventEmitter(), { unref: () => {} });
-      queueMicrotask(() => child.emit("spawn"));
-      return child;
-    };
-    return { calls, spawn };
-  };
-
-  it("runs the verified setup program silently once tasks finish, then quits", async () => {
-    const { calls, spawn } = recorder();
-    const { updater, downloads, feed, setRunning, quits, restarts } =
-      await windows(spawn);
-    await updater.check();
-    expect(feed.requested.at(-1)).toBe(
-      `${RELEASES}/download/desktop-v0.17.0/${SETUP}`,
-    );
-    expect(updater.state()).toEqual({ kind: "ready", version: "0.17.0" });
-    expect(readdirSync(downloads)).toEqual([SETUP]);
-
-    setRunning(2);
-    await updater.install();
-    expect(updater.state()).toEqual({ kind: "waiting", version: "0.17.0" });
-    expect(calls).toEqual([]);
-
-    setRunning(0);
-    await waitFor(() => quits() === 1);
-    expect(calls).toEqual([
-      {
-        file: path.join(downloads, SETUP),
-        args: ["/update", "/relaunch"],
-        options: { detached: true, stdio: "ignore" },
-      },
-    ]);
-    expect(restarts()).toBe(0);
-  });
-
-  it("does not run a setup program that changed after its download", async () => {
-    const { calls, spawn } = recorder();
-    const { updater, downloads, quits } = await windows(spawn);
-    await updater.check();
-    writeFileSync(path.join(downloads, SETUP), "something else");
-    await updater.install();
-    expect(updater.state()).toEqual({
-      kind: "failed",
-      error: "Update package does not match its checksum",
-    });
-    expect(calls).toEqual([]);
-    expect(quits()).toBe(0);
-  });
-
-  it("stays when the setup program cannot start", async () => {
-    const spawn: SpawnSetup = () => {
-      const child = Object.assign(new EventEmitter(), { unref: () => {} });
-      queueMicrotask(() => child.emit("error", new Error("spawn EACCES")));
-      return child;
-    };
-    const { updater, quits } = await windows(spawn);
-    await updater.check();
-    await updater.install();
-    expect(updater.state()).toEqual({
-      kind: "failed",
-      error: "Error: spawn EACCES",
-    });
-    expect(quits()).toBe(0);
-  });
-
-  it("does not invoke prepareUpdate for windows-setup updates", async () => {
-    const feed = release("0.17.0", { target: "win32-x64", file: SETUP });
-    const prepareUpdate = vi.fn(async () => {});
-    const { updater } = await setup(feed, {
-      platform: "win32",
-      arch: "x64",
-      install: { kind: "windows-setup" },
-      spawn: recorder().spawn,
-      prepareUpdate,
-    });
-    await updater.check();
-    expect(updater.state()).toEqual({ kind: "ready", version: "0.17.0" });
-    expect(prepareUpdate).not.toHaveBeenCalled();
-  });
-});
-
 describe("UpdaterModule for a download", () => {
   it("links a newer release without downloading it", async () => {
     const feed = release("0.17.0", {
@@ -781,7 +670,6 @@ describe("UpdaterModule deferred startup cleanup", () => {
     writeFileSync(path.join(bundle, "version"), "0.16.7");
     const downloads = path.join(root, "updates");
     let restarts = 0;
-    let quits = 0;
     const runtime = {
       ...stubModule("ComputerDaemon"),
       running: () => 0,
@@ -794,9 +682,6 @@ describe("UpdaterModule deferred startup cleanup", () => {
       downloadDirectory: downloads,
       restart: async () => {
         restarts += 1;
-      },
-      quit: async () => {
-        quits += 1;
       },
       openExternal: async () => {},
       fetch: feed.fetch,
@@ -817,7 +702,6 @@ describe("UpdaterModule deferred startup cleanup", () => {
       applications,
       downloads,
       restarts: () => restarts,
-      quits: () => quits,
     };
   };
 
@@ -984,10 +868,9 @@ describe("UpdaterModule deferred startup cleanup", () => {
     }
   });
 
-  it("flushes cleanup before downloading in check() and preserves newly staged macOS and Windows updates", async () => {
+  it("flushes cleanup before downloading in check() and preserves a newly staged macOS update", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      // macOS app-bundle path
       const macFeed = release("0.17.0");
       let macCleanedBeforeDownload = false;
       const mac = createDeferred(macFeed, {
@@ -1022,53 +905,6 @@ describe("UpdaterModule deferred startup cleanup", () => {
       await mac.updater.install();
       expect(mac.restarts()).toBe(1);
       await mac.host.stop("quit");
-
-      // Windows setup path
-      const setupExe = "Linger-0.17.0-windows-x64-setup.exe";
-      const winFeed = release("0.17.0", {
-        target: "win32-x64",
-        file: setupExe,
-      });
-      const spawned: string[] = [];
-      const spawn: SpawnSetup = (file) => {
-        spawned.push(file);
-        const child = Object.assign(new EventEmitter(), { unref: () => {} });
-        queueMicrotask(() => child.emit("spawn"));
-        return child;
-      };
-      let winCleanedBeforeDownload = false;
-      const win = createDeferred(winFeed, {
-        platform: "win32",
-        arch: "x64",
-        install: { kind: "windows-setup" },
-        spawn,
-        fetch: (async (url: URL) => {
-          if (url.pathname.endsWith(".exe")) {
-            winCleanedBeforeDownload = readdirSync(win.downloads).length === 0;
-          }
-          return winFeed.fetch(url);
-        }) as unknown as typeof globalThis.fetch,
-      });
-      mkdirSync(win.downloads, { recursive: true });
-      writeFileSync(
-        path.join(win.downloads, "Linger-0.16.0-windows-x64-setup.exe"),
-        "stale setup",
-      );
-
-      await win.host.start();
-      await win.updater.check();
-      expect(winCleanedBeforeDownload).toBe(true);
-      expect(win.updater.state()).toEqual({ kind: "ready", version: "0.17.0" });
-      expect(readdirSync(win.downloads)).toEqual([setupExe]);
-
-      win.host.ctx.bus.emit("local-server.busy", false);
-      await vi.advanceTimersByTimeAsync(120_000);
-      await flushIo();
-      expect(readdirSync(win.downloads)).toEqual([setupExe]);
-      await win.updater.install();
-      expect(spawned).toEqual([path.join(win.downloads, setupExe)]);
-      expect(win.quits()).toBe(1);
-      await win.host.stop("quit");
     } finally {
       vi.useRealTimers();
     }
@@ -1084,39 +920,21 @@ describe("UpdaterModule deferred startup cleanup", () => {
     let staleRmCalls = 0;
     let rmSpy: ReturnType<typeof vi.spyOn> | undefined;
     try {
-      const setupExe = "Linger-0.17.0-windows-x64-setup.exe";
-      const winFeed = release("0.17.0", {
-        target: "win32-x64",
-        file: setupExe,
-      });
-      const spawned: string[] = [];
-      const spawn: SpawnSetup = (file) => {
-        spawned.push(file);
-        const child = Object.assign(new EventEmitter(), { unref: () => {} });
-        queueMicrotask(() => child.emit("spawn"));
-        return child;
-      };
+      const feed = release("0.17.0");
       let downloadStarted = false;
       let cleanedBeforeDownload = false;
-      const win = createDeferred(winFeed, {
-        platform: "win32",
-        arch: "x64",
-        install: { kind: "windows-setup" },
-        spawn,
+      const mac = createDeferred(feed, {
         fetch: (async (url: URL) => {
-          if (url.pathname.endsWith(".exe")) {
+          if (url.pathname.endsWith(".tar.gz")) {
             downloadStarted = true;
-            cleanedBeforeDownload = readdirSync(win.downloads).length === 0;
+            cleanedBeforeDownload = readdirSync(mac.downloads).length === 0;
           }
-          return winFeed.fetch(url);
+          return feed.fetch(url);
         }) as unknown as typeof globalThis.fetch,
       });
-      mkdirSync(win.downloads, { recursive: true });
-      const staleFile = path.join(
-        win.downloads,
-        "Linger-0.16.0-windows-x64-setup.exe",
-      );
-      writeFileSync(staleFile, "stale setup");
+      mkdirSync(mac.downloads, { recursive: true });
+      const staleFile = path.join(mac.downloads, "Linger-0.16.0-stale.tar.gz");
+      writeFileSync(staleFile, "stale archive");
 
       rmSpy = vi
         .spyOn(fsPromises, "rm")
@@ -1130,7 +948,7 @@ describe("UpdaterModule deferred startup cleanup", () => {
           return realRm(target, options);
         });
 
-      await win.host.start();
+      await mac.host.start();
       // Fire the fallback cleanup timer and pause inside #cleanup's rm().
       await vi.advanceTimersByTimeAsync(60_000);
       await waitForIo(() => releaseCleanup !== undefined);
@@ -1138,9 +956,9 @@ describe("UpdaterModule deferred startup cleanup", () => {
 
       // Start check() while #cleanup is in flight: it must coalesce onto the
       // existing cleanup task and wait before downloading.
-      const checking = win.updater.check();
+      const checking = mac.updater.check();
       await flushIo();
-      expect(win.updater.state()).toEqual({
+      expect(mac.updater.state()).toEqual({
         kind: "downloading",
         version: "0.17.0",
       });
@@ -1152,13 +970,12 @@ describe("UpdaterModule deferred startup cleanup", () => {
       expect(downloadStarted).toBe(true);
       expect(cleanedBeforeDownload).toBe(true);
       expect(staleRmCalls).toBe(1);
-      expect(win.updater.state()).toEqual({ kind: "ready", version: "0.17.0" });
-      expect(readdirSync(win.downloads)).toEqual([setupExe]);
+      expect(mac.updater.state()).toEqual({ kind: "ready", version: "0.17.0" });
+      expect(readdirSync(mac.downloads)).toEqual([]);
 
-      await win.updater.install();
-      expect(spawned).toEqual([path.join(win.downloads, setupExe)]);
-      expect(win.quits()).toBe(1);
-      await win.host.stop("quit");
+      await mac.updater.install();
+      expect(mac.restarts()).toBe(1);
+      await mac.host.stop("quit");
     } finally {
       releaseCleanup?.();
       rmSpy?.mockRestore();
@@ -1255,31 +1072,17 @@ describe("UpdaterModule deferred startup cleanup", () => {
 });
 
 describe("updateInstallFor", () => {
-  it("swaps the macOS bundle, runs the Windows setup and links elsewhere", () => {
-    const none = () => false;
+  it("swaps the macOS bundle and links elsewhere", () => {
     expect(
       updateInstallFor(
         "darwin",
         "/Applications/Linger.app/Contents/MacOS/Linger",
-        none,
       ),
     ).toEqual({
       kind: "app-bundle",
       appBundle: path.resolve("/Applications/Linger.app"),
     });
-    const installed = "C:\\Users\\a\\AppData\\Local\\Programs\\Linger";
-    expect(
-      updateInstallFor(
-        "win32",
-        `${installed}\\Linger.exe`,
-        (file) => file === `${installed}\\Uninstall Linger.exe`,
-      ),
-    ).toEqual({ kind: "windows-setup" });
-    // The portable folder has no uninstaller.
-    expect(updateInstallFor("win32", "D:\\Linger\\Linger.exe", none)).toEqual({
-      kind: "download",
-    });
-    expect(updateInstallFor("linux", "/opt/linger/linger", none)).toEqual({
+    expect(updateInstallFor("linux", "/opt/linger/linger")).toEqual({
       kind: "download",
     });
   });

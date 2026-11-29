@@ -69,11 +69,9 @@ func TestBrowserConnectionIsPrivatePerOwnerAndNeverReported(t *testing.T) {
 	if err := m.storeBrowserConnection(connection); err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" {
-		info, err := os.Stat(m.browserConnectionPath("tenant", "owner"))
-		if err != nil || info.Mode().Perm() != 0o600 {
-			t.Fatalf("connection record is not owner-only: %v %v", info.Mode(), err)
-		}
+	info, err := os.Stat(m.browserConnectionPath("tenant", "owner"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("connection record is not owner-only: %v %v", info.Mode(), err)
 	}
 	status, err := m.BrowserConnection(t.Context(), "tenant", "owner", "status", "", "")
 	if err != nil || status.Mode != "user_chrome" || status.State != browserConnected || status.Profile != "Default" {
@@ -213,10 +211,6 @@ func TestBrowserConfigureWaitsForNoTaskOnTheProfile(t *testing.T) {
 		m.env = []string{"HOME=" + home}
 		executable = filepath.Join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 		data = filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
-	case "windows":
-		m.env = []string{"LOCALAPPDATA=" + home}
-		executable = filepath.Join(home, "Google", "Chrome", "Application", "chrome.exe")
-		data = filepath.Join(home, "Google", "Chrome", "User Data")
 	default:
 		t.Skip("everyday Chrome exists only on native desktops")
 	}
@@ -333,10 +327,10 @@ func TestRejectedConnectionRecoversAfterReconnect(t *testing.T) {
 	}
 }
 
-func TestChildEnvironmentKeepsWindowsFolders(t *testing.T) {
-	env := childEnvironment(map[string]string{"PATH": "/bin", "LOCALAPPDATA": `C:\Users\u\AppData\Local`, "NODE_OPTIONS": "--inspect", "GATEWAY_TOKEN": "secret"})
+func TestChildEnvironmentKeepsOnlyAllowedVariables(t *testing.T) {
+	env := childEnvironment(map[string]string{"PATH": "/bin", "DISPLAY": ":0", "NODE_OPTIONS": "--inspect", "GATEWAY_TOKEN": "secret"})
 	joined := strings.Join(env, "\n")
-	if !strings.Contains(joined, "LOCALAPPDATA=") || strings.Contains(joined, "NODE_OPTIONS") || strings.Contains(joined, "secret") {
+	if !strings.Contains(joined, "DISPLAY=:0") || strings.Contains(joined, "NODE_OPTIONS") || strings.Contains(joined, "secret") {
 		t.Fatalf("child environment=%q", env)
 	}
 }
@@ -385,7 +379,7 @@ func TestBrowserToolsBindWithoutDesktopDriver(t *testing.T) {
 
 func TestUnusableSavedConnectionFailsOnlyBrowserCalls(t *testing.T) {
 	if !nativeDesktop() || runtime.GOOS == "linux" {
-		t.Skip("everyday Chrome is connected on macOS and Windows only")
+		t.Skip("everyday Chrome is connected on macOS only")
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -578,8 +572,6 @@ func fakeEverydayChrome(t *testing.T) string {
 	switch runtime.GOOS {
 	case "darwin":
 		chromeEnv, chrome = "HOME="+home, filepath.Join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-	case "windows":
-		chromeEnv, chrome = "LOCALAPPDATA="+home, filepath.Join(home, "Google", "Chrome", "Application", "chrome.exe")
 	default:
 		t.Skip("everyday Chrome exists only on native desktops")
 	}
@@ -719,7 +711,7 @@ func TestBrowserCallNotRunNamesACallThatNeverReachedChrome(t *testing.T) {
 	}
 }
 
-// A Mac or Windows Computer without Chrome runs the Agent profile in Edge;
+// A Mac Computer without Chrome runs the Agent profile in Edge;
 // Chrome wins when it is installed.
 func TestManagedBrowserFallsBackToEdgeWithoutChrome(t *testing.T) {
 	home := t.TempDir()
@@ -730,12 +722,8 @@ func TestManagedBrowserFallsBackToEdgeWithoutChrome(t *testing.T) {
 		env = []string{"HOME=" + home}
 		edge = filepath.Join(home, "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
 		chrome = filepath.Join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-	case "windows":
-		env = []string{"LOCALAPPDATA=" + home}
-		edge = filepath.Join(home, "Microsoft", "Edge", "Application", "msedge.exe")
-		chrome = filepath.Join(home, "Google", "Chrome", "Application", "chrome.exe")
 	default:
-		t.Skip("the Edge fallback exists only on macOS and Windows")
+		t.Skip("the Edge fallback exists only on macOS")
 	}
 	if edgeExecutable(env) != "" {
 		t.Skip("this machine has Edge installed system-wide")
@@ -891,8 +879,8 @@ func TestExtensionFileAccessPreference(t *testing.T) {
 }
 
 func TestFileUploadReportsExtensionWithoutFileAccess(t *testing.T) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		t.Skip("the everyday Chrome is connected on macOS and Windows")
+	if runtime.GOOS != "darwin" {
+		t.Skip("the everyday Chrome is connected only on macOS")
 	}
 	m := newConnectionManager(t)
 	m.env = chromeHome(t, "0.6.0_0")
@@ -911,7 +899,7 @@ func TestFileUploadReportsExtensionWithoutFileAccess(t *testing.T) {
 }
 
 func TestToolGuidesCoverEverydayChromeConnection(t *testing.T) {
-	for name, guide := range map[string]string{"macOS": MacToolGuide, "Windows": WindowsToolGuide} {
+	for name, guide := range map[string]string{"macOS": MacToolGuide} {
 		for _, want := range []string{"teamhub browser connect", "BROWSER_CONNECTION_REQUIRED", "BROWSER_CONNECTION_INVALID"} {
 			if !strings.Contains(guide, want) {
 				t.Fatalf("%s ToolGuide missing %q", name, want)

@@ -6,8 +6,6 @@ import { RuntimeLoginManager } from "./runtime-login.js";
 vi.mock("@linger/local-installation/managed-codex", () => ({
   managedRuntimeEnvironment: async () => ({}),
 }));
-// Fixture logins run their script through Node: Windows cannot execute a
-// shebang script.
 const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of clean.splice(0).reverse()) await fn();

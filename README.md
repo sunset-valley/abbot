@@ -74,11 +74,6 @@ connect, through cloud runtimes. Run the guided installer on that computer:
 ./scripts/install/install.sh
 ```
 
-```powershell
-# Windows (x64, ordinary non-elevated PowerShell)
-powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
-```
-
 It finds or starts your server, then installs and connects the Computer and
 its runtimes. Pass `--help` for day-2 commands, or see
 [docs/model-source.md](docs/model-source.md) for subscription and BYOK model

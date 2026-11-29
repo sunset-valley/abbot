@@ -24,13 +24,11 @@ export const stageFixtureComputerTools = async (
   ];
   if (target.startsWith("darwin-"))
     files.push("cua/cua-driver", "cua/CuaDriver.app/Contents/MacOS/cua-driver");
-  if (target.startsWith("win32-")) files.push("cua/cua-driver.exe");
   const assets = [];
   for (const name of files.sort()) {
     const file = path.join(root, name);
     const content = `// Fixture Computer tool: ${name}\n`;
-    const mode =
-      name === piEntry && !target.startsWith("win32-") ? 0o755 : 0o644;
+    const mode = name === piEntry ? 0o755 : 0o644;
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, content, { mode });
     if (mode === 0o755) await chmod(file, 0o755);
@@ -50,11 +48,7 @@ export const stageFixtureComputerTools = async (
       playwright_entry: "node_modules/@playwright/mcp/cli.js",
       pi_extension: "extensions/pi-mcp.mjs",
       pi_entry: piEntry,
-      cua_entry: target.startsWith("darwin-")
-        ? "cua/cua-driver"
-        : target.startsWith("win32-")
-          ? "cua/cua-driver.exe"
-          : "",
+      cua_entry: target.startsWith("darwin-") ? "cua/cua-driver" : "",
       assets,
       artifact_sha256: createHash("sha256")
         .update(JSON.stringify(assets))

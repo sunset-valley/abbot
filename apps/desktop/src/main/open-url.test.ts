@@ -21,7 +21,7 @@ const opener = async (script: string): Promise<string> => {
   return command;
 };
 
-describe.skipIf(process.platform === "win32")("openWithXdg", () => {
+describe("openWithXdg", () => {
   it("opens when xdg-open exits cleanly", async () => {
     const command = await opener("process.exit(0)");
     await expect(

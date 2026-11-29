@@ -469,8 +469,7 @@ func samePermissionMode(actual, expected os.FileMode) bool {
 }
 
 func chmodOpened(root *os.Root, relative string, mode os.FileMode) error {
-	// Root.Chmod preserves root confinement and obtains the platform's required
-	// attribute access. A read-only Windows handle cannot change file attributes.
+	// Root.Chmod preserves root confinement.
 	return root.Chmod(relative, mode)
 }
 

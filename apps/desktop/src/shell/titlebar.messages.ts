@@ -1,6 +1,6 @@
 import { defineMessages } from "@linger/service-kit/messages";
 
-// The title bar drawn on Windows and Linux (titlebar.html).
+// The title bar drawn on Linux (titlebar.html).
 export const titlebarMessages = defineMessages("titlebar", {
   back: "Back",
   forward: "Forward",

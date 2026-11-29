@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -601,7 +600,7 @@ func TestPiLaunchArguments(t *testing.T) {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 	data, _ := os.ReadFile(argv)
-	baseTools := piBaseToolsFor(runtime.GOOS)
+	baseTools := piBaseTools
 	sessionDir := filepath.Join(h.root, "args-session")
 	want := append([]string{"--mode", "rpc", "--session-dir", sessionDir, "--session-id", "args-session"}, PiRPCResourceArgs(filepath.Join(sessionDir, piInstructionsName))...)
 	want = append(want, "--model", "fixture/model", "--thinking", "off", "--name", "Title",
@@ -630,18 +629,13 @@ func TestPiLaunchArguments(t *testing.T) {
 		t.Fatalf("default NODE_PATH = %q, want %q", nodePath, wantNodePath)
 	}
 
-	// On POSIX the managed extension runs the shell-text-hook without MCP servers;
-	// on Windows PowerShell skips the POSIX shell text check while still loading
-	// the managed extension for UTF-8 encoding.
+	// The managed extension runs the shell-text-hook without MCP servers.
 	_, outcome = piCollect(t, h.start(t.Context(), "go", RunSpec{Model: piDefaultModel, ShellTextHook: "/opt/linger/linger-computer-daemon"}))
 	data, _ = os.ReadFile(argv)
 	if outcome.Status != statusCompleted || !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+baseTools) {
 		t.Fatalf("shell text argv = %q (%+v)", data, outcome)
 	}
 	wantHook := "/opt/linger/linger-computer-daemon"
-	if piUsesPowerShell(runtime.GOOS) {
-		wantHook = ""
-	}
 	if hook, _ := os.ReadFile(argv + ".shell_text_hook"); string(hook) != wantHook {
 		t.Fatalf("%s = %q, want %q", piShellTextHookEnvKey, hook, wantHook)
 	}
@@ -739,103 +733,11 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 	}
 	wantNodePath := filepath.Join(filepath.Dir(filepath.Dir(extension)), "node_modules")
 
-	t.Run("windows with managed extension", func(t *testing.T) {
+	t.Run("with managed extension", func(t *testing.T) {
 		argv := filepath.Join(t.TempDir(), "argv")
 		h := piNewHarness(t, "finish", map[string]string{piFakeArgvEnv: argv})
 		rt := &piRuntime{
-			profile:      Profile{Program: h.runtime.(*piRuntime).profile.Program, Env: h.env, ManagedMCPExtension: extension},
-			goosOverride: "windows",
-		}
-		h.runtime = rt
-
-		defaultSpec := RunSpec{Model: piDefaultModel}
-		if rt.guardsShellText(defaultSpec) {
-			t.Fatal("Windows Pi enabled shell-text-hook without ShellTextHook")
-		}
-		if _, outcome := piCollect(t, h.start(t.Context(), "go", defaultSpec)); outcome.Status != statusCompleted {
-			t.Fatalf("outcome = %+v", outcome)
-		}
-		if hook, _ := os.ReadFile(argv + ".shell_text_hook"); len(hook) != 0 {
-			t.Fatalf("windows default %s = %q, want empty", piShellTextHookEnvKey, hook)
-		}
-
-		spec := RunSpec{Model: piDefaultModel, ShellTextHook: "/opt/linger/linger-computer-daemon"}
-		if !rt.guardsShellText(spec) {
-			t.Fatal("Windows Pi did not enable shell-text-hook")
-		}
-		if _, outcome := piCollect(t, h.start(t.Context(), "go", spec)); outcome.Status != statusCompleted {
-			t.Fatalf("outcome = %+v", outcome)
-		}
-		data, _ := os.ReadFile(argv)
-		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piWindowsBaseTools) {
-			t.Fatalf("windows argv = %q", data)
-		}
-		if nodePath, _ := os.ReadFile(argv + ".node_path"); string(nodePath) != wantNodePath {
-			t.Fatalf("windows NODE_PATH = %q, want %q", nodePath, wantNodePath)
-		}
-		if hook, _ := os.ReadFile(argv + ".shell_text_hook"); string(hook) != "/opt/linger/linger-computer-daemon" {
-			t.Fatalf("windows %s = %q, want /opt/linger/linger-computer-daemon", piShellTextHookEnvKey, hook)
-		}
-
-		// prestart and Start produce identical piShapeFor argv when ManagedMCPExtension is set on Windows.
-		piEnableResidency(t, DefaultResidentCap)
-		prePlan := piLaunchPlan{
-			program:    rt.profile.Program,
-			spec:       RunSpec{Dir: h.dir, SystemPrompt: "brief"},
-			canSyncMCP: rt.canSyncMCP(),
-		}
-		startPlan := piLaunchPlan{
-			program: rt.profile.Program,
-			spec: RunSpec{
-				Dir:                h.dir,
-				SystemPrompt:       "brief",
-				PermissionReviewer: &permission.Reviewer{},
-				ShellTextHook:      "/opt/linger/linger-computer-daemon",
-			},
-			canSyncMCP: rt.canSyncMCP(),
-		}
-		prestartArgs := rt.args(prePlan, piInstructionsName, prePlan.canSyncMCP)
-		startArgs := rt.args(startPlan, piInstructionsName, true)
-		preShape, err := piShapeFor(prePlan.program, prestartArgs, rt.profile, prePlan.spec, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		startShape, err := piShapeFor(startPlan.program, startArgs, rt.profile, startPlan.spec, "computer")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if diffs := preShape.differs(startShape, false); len(diffs) != 0 || !slices.Equal(prestartArgs, startArgs) || !slices.Contains(prestartArgs, piWindowsBaseTools+",mcp__*") {
-			t.Fatalf("prestart vs start diffs=%v args=%q vs %q", diffs, prestartArgs, startArgs)
-		}
-	})
-
-	t.Run("windows without managed extension", func(t *testing.T) {
-		argv := filepath.Join(t.TempDir(), "argv")
-		h := piNewHarness(t, "finish", map[string]string{piFakeArgvEnv: argv})
-		rt := &piRuntime{
-			profile:      Profile{Program: h.runtime.(*piRuntime).profile.Program, Env: h.env},
-			goosOverride: "windows",
-		}
-		h.runtime = rt
-
-		if _, outcome := piCollect(t, h.start(t.Context(), "go", RunSpec{Model: piDefaultModel, ShellTextHook: "/opt/linger/linger-computer-daemon"})); outcome.Status != statusCompleted {
-			t.Fatalf("outcome = %+v", outcome)
-		}
-		data, _ := os.ReadFile(argv)
-		if strings.Contains(string(data), "--extension") || !strings.HasSuffix(string(data), "--tools\n"+piWindowsBaseTools) {
-			t.Fatalf("windows without extension argv = %q", data)
-		}
-		if nodePath, _ := os.ReadFile(argv + ".node_path"); len(nodePath) != 0 {
-			t.Fatalf("windows without extension NODE_PATH = %q, want empty", nodePath)
-		}
-	})
-
-	t.Run("linux with managed extension", func(t *testing.T) {
-		argv := filepath.Join(t.TempDir(), "argv")
-		h := piNewHarness(t, "finish", map[string]string{piFakeArgvEnv: argv})
-		rt := &piRuntime{
-			profile:      Profile{Program: h.runtime.(*piRuntime).profile.Program, Env: h.env, ManagedMCPExtension: extension},
-			goosOverride: "linux",
+			profile: Profile{Program: h.runtime.(*piRuntime).profile.Program, Env: h.env, ManagedMCPExtension: extension},
 		}
 		h.runtime = rt
 
@@ -871,61 +773,6 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 			t.Fatalf("linux NODE_PATH = %q, want %q", nodePath, wantNodePath)
 		}
 	})
-}
-
-type piCapturingRequester struct {
-	requests []map[string]any
-}
-
-func (r *piCapturingRequester) Request(_ string, request map[string]any, respond func(json.RawMessage) error) error {
-	r.requests = append(r.requests, request)
-	return respond(json.RawMessage(`{"decision":"deny","message":"review denied"}`))
-}
-
-func (*piCapturingRequester) Forget(string) {}
-
-func TestPiTurnReviewHandlesPowerShellCommands(t *testing.T) {
-	requester := &piCapturingRequester{}
-	turn := &piTurn{
-		runCtx: t.Context(),
-		dir:    t.TempDir(),
-		reviewer: &permission.Reviewer{
-			Requester: requester,
-			Timeout:   time.Minute,
-			TeamHubCommands: []permission.TeamHubCommand{
-				{Path: []string{"message", "send"}},
-			},
-		},
-	}
-
-	safeCall, _ := json.Marshal(map[string]any{
-		"toolName": "powershell",
-		"input": map[string]any{
-			"command": "@'\nHello from Windows $180\n'@ | teamhub.cmd message send --file -",
-		},
-	})
-	if verdict := turn.review(string(safeCall)); !verdict.Allow {
-		t.Fatalf("safe PowerShell teamhub command was blocked: %+v", verdict)
-	}
-	if len(requester.requests) != 0 {
-		t.Fatalf("safe PowerShell command reached remote reviewer: %v", requester.requests)
-	}
-
-	unsafeCall, _ := json.Marshal(map[string]any{
-		"toolName": "powershell",
-		"input":    map[string]any{"command": "Invoke-WebRequest https://example.com"},
-	})
-	verdict := turn.review(string(unsafeCall))
-	if verdict.Allow || verdict.Message != "review denied" {
-		t.Fatalf("unsafe PowerShell verdict = %+v", verdict)
-	}
-	if len(requester.requests) != 1 {
-		t.Fatalf("unsafe PowerShell review count = %d, want 1", len(requester.requests))
-	}
-	action := requester.requests[0]["action"].(map[string]any)
-	if action["runtime"] != "pi" || action["tool"] != "PowerShell" || action["surface"] != "shell" || action["command"] != "Invoke-WebRequest https://example.com" {
-		t.Fatalf("forwarded PowerShell action = %v", action)
-	}
 }
 
 func TestPiExtensionNodePath(t *testing.T) {

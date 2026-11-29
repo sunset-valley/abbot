@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,9 +17,6 @@ import (
 // device-code wait): <key>.stdout, <key>.stderr, <key>.exit, <key>.sleep.
 func fakeLarkCLI(t *testing.T) (*FeishuMail, string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the lark-cli stand-in is a shell script")
-	}
 	dir := t.TempDir()
 	script := filepath.Join(dir, "lark-cli")
 	body := `#!/bin/sh
@@ -257,9 +253,6 @@ func TestFeishuMailWithoutLarkCLI(t *testing.T) {
 }
 
 func TestLarkNativeBinaryRunsTheBinaryBesideTheNpmLauncher(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the npm launcher is a symlink on Unix")
-	}
 	root := t.TempDir()
 	pkg := filepath.Join(root, "lib", "node_modules", "@larksuite", "cli")
 	for _, dir := range []string{filepath.Join(pkg, "scripts"), filepath.Join(pkg, "bin"), filepath.Join(root, "bin")} {

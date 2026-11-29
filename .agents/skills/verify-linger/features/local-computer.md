@@ -15,7 +15,6 @@ the [Local Computer conventions](../../../../apps/computer/AGENTS.md) and the [D
 Use the current [README quickstart](../../../../README.md) as the user-facing contract. Allocate a clean owned source directory, Compose project and volumes. Copy .env.example, record only the names of filled settings, and build/start with the documented Compose command. Do not silently inherit an older acceptance .env or service overrides.
 Create the disposable owner through the documented account command and sign in through the Web UI. Record migrations, image IDs, source revision, effective public origins and healthy services.
 Install the Computer from this deployment's own /install endpoint on a dedicated platform account, enroll it, and verify the delivered release hash against its manifest. Correlate the first real reply with the Computer ID, Agent, Run and persisted author.
-For Windows, use the PowerShell installer offered by that build and an interactive test desktop for computer-use. SSH process tests do not replace desktop installation and input evidence.
 Test an upgrade separately with a known Document and connected Computer: start the new release, verify migrations and actual Computer upgrade, then reopen the Document and obtain a fresh reply. Retain rollback/recovery failures.
 Compare the installed `app-sha256` with the target platform's release row served
 by that deployment. A service image change does not imply a Computer bundle
@@ -42,7 +41,6 @@ A passing layer does not cover the layers above it.
 | Go Daemon soak         | `pnpm smoke:local-runner:soak`                                              | Go Daemon, Gateway, Context View, Operation ledger | Codex app-server, TeamHub |
 | Real Runtime (Stage C) | `LINGER_LIVE_LOCAL_CODEX=1 pnpm smoke:local-runner:live`                    | Codex app-server and model                         | TeamHub and MCP           |
 | Real Claude lifecycle  | see [Claude live test](#claude-live-lifecycle)                              | Claude Code and model through the Go executor      | Gateway, Web, TeamHub     |
-| Windows native         | see [Windows native](#windows-native)                                       | CLI, installer, named pipes, ACLs on Windows       | Runtime and model         |
 
 Minimum layers by change:
 
@@ -157,7 +155,7 @@ does not vendor Codex; an alias failure alone is not a missing Computer bundle f
 ## Install and lifecycle
 
 **Setup:** Use a temporary `HOME` and a disposable account on the target environment.
-Install with `<web-origin>/install/linger-computer.sh` (Windows: `linger-computer.ps1`).
+Install with `<web-origin>/install/linger-computer.sh`.
 The installed command is per environment, `linger-computer-<environment>`; the steps below write `linger-computer` for it.
 Never reuse another Computer's config or state directory on a shared host.
 
@@ -183,8 +181,9 @@ The new Agent Service marks it `upgrade_required` and the Web offers the install
 After the installer runs, `computer_id`, Agent identity, placement, Runtime config and configuration revision are unchanged.
 The Agent completes a new Run. The installer never calls `login`.
 
-**Self-update (macOS, Linux and Windows, which stages through `internal/selfupdate/windows_stager.go`):** `runner.welcome` carries `target_release`.
+**Self-update (macOS and Linux):** `runner.welcome` carries `target_release`.
 Record the active bundle `app-sha256` before and after; a version string alone is not upgrade evidence. For macOS/Linux, install the same origin into default and isolated roots with separate command directories. Stage and activate a different app package in the isolated root, without supplying a command directory. Compare both active hashes and both directories’ launchers and dispatchers. Only the isolated active package should change.
+Trust the deployed `/install/` response and `release.json` over prose about release targets.
 
 ### Login and account switching
 
@@ -199,63 +198,23 @@ Record the active bundle `app-sha256` before and after; a version string alone i
 | Two `login` on one state directory   | Second is rejected by the setup lock                                     | `TestSetupRejectsAConcurrentSetup`                                                                  |
 | Upgrade with an active Operation     | Rollback before start; after start only with a reliable idle stop        | metadata, rollback and active Operation tests in `scripts/local-computer-installer.test.ts`         |
 
-### Windows native
-
-Run under a dedicated Windows test user with Node 26.5.0, the pinned pnpm, Go, PowerShell 5.1 and 7:
-
-```powershell
-pnpm install --frozen-lockfile --prefer-offline
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-local-computer-windows.ps1
-```
-
-Reports land in `.linger-runtime/windows-verification/` with system, architecture, revision and exit codes.
-When native builds are unavailable, cross-build with `go test -c` and point
-`LINGER_TEST_WINDOWS_LAUNCHER` or `LINGER_TEST_WINDOWS_DAEMON` at the artifacts.
-That proves runtime behavior, not a native source build.
-Under x64 emulation set `LINGER_TEST_WINDOWS_TIMEOUT_SCALE=6` (range 1–20); it changes only test waits.
-Each architecture needs its own report; skips on non-Windows hosts are not passes.
-
-The Agent Service image builds `win32-x64` by default (`COMPUTER_RELEASE_TARGETS` in `apps/node-services/Dockerfile`); it does not build `win32-arm64`.
-`/install/linger-computer.ps1` is served only when the image's release contains Windows (`install-route.ts`); a 404 there means no Windows package, not a failed install.
-Trust the deployed `/install/` response and `release.json` over prose about release targets.
-
-### Windows install, pairing and background run
-
-This manual recipe is the Windows acceptance path.
-Record each step as passed, failed or not run. A Windows Go test that was only compiled or cross-built has not run.
-Use a real Windows 10/11 x64 machine with Defender real-time protection and a disposable account. Record the Smart App Control state; do not disable the installer's checks.
-
-1. Run the official `.ps1` entry from an elevated PowerShell. Expect `login`, `daemon start` and `daemon restart` to refuse with the non-elevated-terminal error before reading credentials (`internal/computercli/session_windows.go`). `stop` and `status` still work.
-2. Run it again from ordinary PowerShell. Check download progress, one line per stage and the CLI command list at the end.
-3. Pair with `login` on a cold cache, approve in the browser, then `daemon start`. Require `Connection  Connected` and the expected `computer_id` in `daemon status --json`.
-4. Close the terminal. The Daemon runs as a detached, hidden process (`launcher_windows.go`), so the Computer must stay online in Settings → Computers and accept a new Room request.
-   Repeat from an SSH session: the Daemon leaves the session's Job when that Job allows breakaway, so closing SSH must not stop it. A Job that forbids breakaway keeps the Daemon inside. `TestDetachedDaemonSurvivesSessionJobClose` and `TestDetachedDaemonStartsInsideJobWithoutBreakaway` cover both cases and run only on Windows.
-5. Sign out or reboot. There is no logon autostart, so expect the Computer offline until `daemon start`. Then require the same `computer_id` and a new delivered reply.
-6. Uninstall and check progress, removed launcher and bundles, and no leftover Daemon or managed-service processes.
-
-Also run [warm history after an idle Computer restart](#warm-history-after-an-idle-computer-restart) on this Computer. For delegation, also require the created Task, callback and delivered file; a successful parent message alone is insufficient.
-
-The installer refuses an elevated session before download (`scripts/local-computer-windows-bootstrap.ps1`).
-**Evidence:** Keep the installer transcript, `daemon status --json` before and after each step, the Computer and Agent IDs, the reply message ID and a process list after uninstall.
-Cross-built binaries, `scripts/check-local-computer-windows.ps1` and Go tests with `*_windows_test.go` do not prove the installer, the pairing or the background run.
-
 ## Desktop and browser tools
 
 Read [Desktop and Browser](../../../../docs/desktop-and-browser.md) and the [Daemon guide](../../../../apps/computer/local-daemon/README.md#controlled-desktop-and-browser-tools).
-Each Operation exposes one Daemon-local MCP server (`computer`) with two public tools: `computer.ui_exec` and `computer.ui_reset`, running inside a bundled QuickJS-WASI sandbox (`apps/computer/local-daemon/internal/uiruntime/`) over private desktop (`ui.window` / `ui.computer.*`, Cua on macOS/Windows or X11 on Linux) and pinned Playwright browser (`ui.page` / `ui.browser.*`) drivers. Reuse `TestBridgeSetupIgnoresGuestCPUBudget`, `TestOversizedDispatchResultRejectsOnlyTheCall`, and `TestUIImageBudgetNeverFailsACompletedAction` for deterministic UI-runtime isolation.
+Each Operation exposes one Daemon-local MCP server (`computer`) with two public tools: `computer.ui_exec` and `computer.ui_reset`, running inside a bundled QuickJS-WASI sandbox (`apps/computer/local-daemon/internal/uiruntime/`) over private desktop (`ui.window` / `ui.computer.*`, Cua on macOS or X11 on Linux) and pinned Playwright browser (`ui.page` / `ui.browser.*`) drivers. Reuse `TestBridgeSetupIgnoresGuestCPUBudget`, `TestOversizedDispatchResultRejectsOnlyTheCall`, and `TestUIImageBudgetNeverFailsACompletedAction` for deterministic UI-runtime isolation.
 The browser has three targets:
 
-| Target                 | When                                                                                   | What to check                                                                                                                                                             |
-| ---------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Isolated Agent browser | Linux (always), or macOS/Windows when the default browser is not Chrome                | Profile under `computer-tools/browser-profiles/` (Linux Snap Chrome/Chromium: `~/snap/<name>/common/linger-browser-profiles/`); no user sign-ins                          |
-| Agent browser window   | `launch_app` with `agent_browser: true` on macOS                                       | Computer's own window in the user's Chrome (Edge and Firefox use their own profile). Works behind other windows on the current Space; off-Space refusal tested separately |
-| User's everyday Chrome | Default browser is Chrome on macOS/Windows and user connected via Playwright Extension | Tasks use the user's sign-ins; when disconnected, browser calls return `BROWSER_CONNECTION_REQUIRED` instead of silently falling back to the isolated browser             |
+| Target                 | When                                                                           | What to check                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Isolated Agent browser | Linux (always), or macOS when the default browser is not Chrome                | Profile under `computer-tools/browser-profiles/` (Linux Snap Chrome/Chromium: `~/snap/<name>/common/linger-browser-profiles/`); no user sign-ins                          |
+| Agent browser window   | `launch_app` with `agent_browser: true` on macOS                               | Computer's own window in the user's Chrome (Edge and Firefox use their own profile). Works behind other windows on the current Space; off-Space refusal tested separately |
+| User's everyday Chrome | Default browser is Chrome on macOS and user connected via Playwright Extension | Tasks use the user's sign-ins; when disconnected, browser calls return `BROWSER_CONNECTION_REQUIRED` instead of silently falling back to the isolated browser             |
 
 For the Agent browser window, record cold launch and warm operation separately. Do not claim no focus change for the cold launch without foreground samples. The user's Chrome takes no keys from the Computer (`COMPUTER_KEYS_REFUSED`). An already-running Chrome without `--disable-backgrounding-occluded-windows` is used as-is with `pauses_when_covered: true` in `structuredContent`; the Daemon never quits it and the Agent must not ask the user to restart Chrome. Restore the original front application before the warm test, then correlate foreground PID samples with the actual tool interval. A single before/after sample cannot prove no intermediate focus change. Do not claim general cross-Space support. `COMPUTER_WINDOW_OFF_SPACE` applies when the off-Space window cannot be read; a previously read window can behave differently. Record stale-view warnings and use an independent result to verify effects. Test this boundary separately, without moving the user’s desktop as a hidden setup step.
 
-**Real probes (default skipped):** `TestMacDesktopLive`, `TestWindowsDesktopLive`, `TestUserChromeLive`, `TestNativeLinuxDesktopLive`, `TestNativeLinuxOpenURLLive`, `TestNativeLinuxGNOMELive`, and `TestUnifiedUIBrowserLive` (`LINGER_UI_BROWSER_PROBE=1`). Their switches and inputs are in the Daemon guide. They prove the driver and Daemon, not the model's tool choice.
+**Real probes (default skipped):** `TestMacDesktopLive`, `TestUserChromeLive`, `TestNativeLinuxDesktopLive`, `TestNativeLinuxOpenURLLive`, `TestNativeLinuxGNOMELive`, and `TestUnifiedUIBrowserLive` (`LINGER_UI_BROWSER_PROBE=1`). Their switches and inputs are in the Daemon guide. They prove the driver and Daemon, not the model's tool choice.
 
-**Agent journey:** Give a ready Agent one desktop task and one browser task with a checkable result. For the desktop, type a unique marker into TextEdit or Notepad and save through the visible dialog. Independently read the saved file. For the browser, serve an owned temporary page with a random visible challenge, a labeled input and a confirmation button. Ask the Agent to read, enter and submit the code, then report the actual confirmation. Keep the expected code out of the request. Inspect native tool results, the persisted reply and a fresh browser read. A public page can change; a memorized title or an exact answer supplied in the request does not prove reading or interaction.
+**Agent journey:** Give a ready Agent one desktop task and one browser task with a checkable result. For the desktop, type a unique marker into a text editor (TextEdit on macOS) and save through the visible dialog. Independently read the saved file. For the browser, serve an owned temporary page with a random visible challenge, a labeled input and a confirmation button. Ask the Agent to read, enter and submit the code, then report the actual confirmation. Keep the expected code out of the request. Inspect native tool results, the persisted reply and a fresh browser read. A public page can change; a memorized title or an exact answer supplied in the request does not prove reading or interaction.
 
 For macOS file pickers, distinguish cold application launch from opening a picker
 while an owned document is already open. After Command-O, reread the window list:
@@ -277,14 +236,10 @@ After switching the same Mac between a local ad-hoc build and an official releas
 
 For the browser journey, have the test server return a second random receipt only after a correct form submission. Reopen the Room and match one message by the target Agent, scoped to the message list: the sidebar may preview the same text. Correlate the receipt with the server response, the browser tool calls and the finished Local Run.
 
-Use a unique disposable file and verify its path/title and empty editor before any input. Windows Notepad may restore existing user tabs even when launched by the test. A new PID does not prove those tabs belong to the test. Never select an arbitrary element token, overwrite an existing editor, or force-kill that process as cleanup.
-On Windows, `cua_windows_policy.go` enforces background-only input: `delivery_mode` and `scope` are hidden and refused with `COMPUTER_INPUT_NOT_SENT`, `bring_to_front` and `move_cursor` are dropped, and `double_click`/`right_click` are refused on Chromium/Electron windows (`Chrome_WidgetWin_*`, `CefBrowser*`) including element-token-only targets resolved from prior reads (`TestWindowsInputRefusal`, `TestWindowsTargetWindowFromElementToken`).
-`TestWindowsDesktopLive` opens a disposable temporary file, sends input only to that window's single Document field, checks foreground `scroll` refusal (`COMPUTER_INPUT_NOT_SENT`), and never kills Notepad. Record its report from a run on the signed-in test desktop; a compiled probe is not a result. Until such a run exists, use the manual Agent journey above for Windows desktop acceptance.
+Use a unique disposable file and verify its path/title and empty editor before any input. Never select an arbitrary element token, overwrite an existing editor, or force-kill that process as cleanup.
 
 For desktop tasks, distinguish launching an application from editing an already-open file. Correlate native tool calls with the saved content.
 For browser proof, correlate the persisted reply author and local_run_id with the same Run's native activity.started/activity.finished events. Require browser navigation to the owned challenge URL, input and submit actions, and their outcomes. Record recovered tool failures instead of presenting the run as failure-free. Check the assigned Computer and platform; a current registration alone cannot establish an old Run's location after a move. Server-side local_mcp_relay logs apply only to calls traversing that relay; do not require them as the sole evidence for Daemon-local browser tools.
-
-On Windows, an SSH-started Daemon can remain alive after logout while still running in noninteractive Session 0. A signed-in desktop elsewhere does not move that process into the desktop session. Start the dedicated test Daemon from the signed-in test desktop before desktop acceptance. Record `COMPUTER_SESSION_NONINTERACTIVE` as an unmet environment prerequisite; do not bypass the check. A Run that successfully reports this error has not passed the requested desktop task.
 
 ### Connect and disconnect the user's Chrome
 
@@ -292,7 +247,7 @@ On Windows, an SSH-started Daemon can remain alive after logout while still runn
 
 1. Open the "Connect Chrome" dialog from the Computer detail in Settings → Computers, or from the browser connection card an Agent sends. A card locks its Computer. The dialog shows only the token field until a connection exists; the extension install link sits in its footer.
 2. Paste a wrong token. Expect `BROWSER_TOKEN_REJECTED` and no saved connection.
-3. Paste the extension's token. Expect `Connected`. The token file is under the Daemon state `computer-tools/browser-connections/`, `0600` on macOS and current-user ACL on Windows.
+3. Paste the extension's token. Expect `Connected`. The token file is under the Daemon state `computer-tools/browser-connections/`, `0600`.
 4. Ask the Agent for a task that needs a signed-in page in that Chrome. Check the result.
 5. Restart the Daemon. The connection stays; the first task revalidates it.
 6. Disconnect. The private file is removed. The next browser task uses the isolated browser. If the default browser is Chrome, it reports `BROWSER_CONNECTION_REQUIRED` instead.
@@ -309,7 +264,7 @@ state before retrying. Capture the returned code and visible error separately
 from the wait failure. Check token-file presence without reading its contents.
 
 **Pass:** The state follows the Agent Service route `/v1/tenants/{tenantId}/owners/{ownerActorId}/local-computers/{computerId}/browser-connection`. A refused token mid-task gives `token_invalid` and an error, not a silent fallback to the isolated browser.
-When `browser_file_upload` runs in everyday Chrome without "Allow access to file URLs" enabled on the Playwright Extension, expect `BROWSER_FILE_ACCESS_DISABLED` (`TestFileUploadReportsExtensionWithoutFileAccess`, macOS/Windows only); enabling it reloads the extension and closes the file chooser.
+When `browser_file_upload` runs in everyday Chrome without "Allow access to file URLs" enabled on the Playwright Extension, expect `BROWSER_FILE_ACCESS_DISABLED` (`TestFileUploadReportsExtensionWithoutFileAccess`, macOS only); enabling it reloads the extension and closes the file chooser.
 When using the private token-file probe, verify the target page before and after connection-manager restart. Record this separately from a signed-in Room task.
 
 **Deterministic rejection coverage:** `TestRejectedTokenFailsLaterCallsAtOnce` checks that a rejected token does not reopen a connection or hold the profile. `TestRejectedConnectionRecoversAfterReconnect` checks that merely flipping a status does not count as reconnection, and a new connection generation releases the stale relay. `TestBrowserConnectionIsPrivatePerOwnerAndNeverReported` covers owner scoping, private storage and removal. These tests manipulate manager state; they do not rotate a real extension token during a running task.

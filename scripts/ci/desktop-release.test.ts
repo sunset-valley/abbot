@@ -83,16 +83,14 @@ describe("desktop-release.sh checksums", () => {
   const required = [
     `Linger-${version}-macos-arm64.dmg`,
     `Linger-${version}-linux-x64.tar.gz`,
-    `Linger-${version}-windows-x64-setup.exe`,
   ];
 
   it("lists every file of the version", () => {
     const dir = folder();
-    const files = [...required, `Linger-${version}-windows-x64-portable.zip`];
+    const files = [...required, `Linger-${version}-macos-arm64.app.tar.gz`];
     for (const name of files) writeFileSync(join(dir, name), name);
     writeFileSync(join(dir, "Linger-0.16.32-macos-arm64.dmg"), "older");
     writeFileSync(join(dir, "install.sh"), "#!/bin/sh\n");
-    writeFileSync(join(dir, "install.ps1"), "# ps1\n");
 
     const result = run(["checksums", dir, version]);
 
@@ -109,13 +107,12 @@ describe("desktop-release.sh checksums", () => {
 
   it("refuses a release without one of the installers", () => {
     const dir = folder();
-    for (const name of required.slice(0, 2))
-      writeFileSync(join(dir, name), name);
+    writeFileSync(join(dir, required[0]!), required[0]!);
 
     const result = run(["checksums", dir, version]);
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain(`Linger-${version}-windows-x64-setup.exe`);
+    expect(result.stderr).toContain(`Linger-${version}-linux-x64.tar.gz`);
   });
 
   // The DMG names its platform like the other packages.
@@ -136,7 +133,6 @@ describe("desktop-release.sh manifest", () => {
   const packages = {
     "darwin-arm64": `Linger-${version}-macos-arm64.app.tar.gz`,
     "linux-x64": `Linger-${version}-linux-x64.tar.gz`,
-    "win32-x64": `Linger-${version}-windows-x64-setup.exe`,
   };
   const release = () => {
     const dir = folder();
@@ -787,7 +783,6 @@ describe("desktop-release.sh publish", () => {
       [
         "Linger-1.0.0-macos-arm64.dmg",
         "Linger-1.0.0-linux-x64.tar.gz",
-        "Linger-1.0.0-windows-x64-setup.exe",
         "SHA256SUMS.txt",
       ],
       ["desktop-v1.0.0-rc.0", "desktop-v1.0.0-rc.1"],
@@ -819,7 +814,6 @@ describe("desktop-release.sh publish", () => {
   it("refuses to publish when a required release asset is missing", () => {
     const { bin, log, notes } = setupPublish([
       "Linger-1.0.0-macos-arm64.dmg",
-      "Linger-1.0.0-linux-x64.tar.gz",
       "SHA256SUMS.txt",
     ]);
 
@@ -828,7 +822,7 @@ describe("desktop-release.sh publish", () => {
     });
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Linger-1.0.0-windows-x64-setup.exe");
+    expect(result.stderr).toContain("Linger-1.0.0-linux-x64.tar.gz");
     expect(readFileSync(log, "utf8")).not.toContain("release edit");
   });
 

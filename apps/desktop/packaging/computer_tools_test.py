@@ -17,7 +17,6 @@ import tempfile
 import threading
 import unittest
 from unittest import mock
-import zipfile
 
 import archive
 import computer_tools
@@ -27,8 +26,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MACHO = b"\xcf\xfa\xed\xfe" + b"\0" * 28
 PLAYWRIGHT_ENTRY = "node_modules/@playwright/mcp/cli.js"
 PI_EXTENSION = "extensions/pi-mcp.mjs"
-# A native Windows checkout cannot set POSIX executable bits on fixtures.
-HOST_FIXTURE_TARGET = "win32-x64" if os.name == "nt" else "linux-x64"
 # The pins the shared validator holds the manifest to.
 FROZEN = json.loads(subprocess.check_output([
     "node", "--input-type=module", "-e",
@@ -43,18 +40,14 @@ def sha256(path):
         return hashlib.sha256(source.read()).hexdigest()
 
 
-def pi_entry(target):
-    return "bin/pi.exe" if target.startswith("win32-") else "bin/pi"
-
-
 def stage(root, target):
     """A resources/ folder holding tools laid out as stage-computer-tools.mjs writes them."""
     tools = os.path.join(root, "cli", "computer-tools")
-    pi = pi_entry(target)
+    pi = "bin/pi"
     files = {
         PLAYWRIGHT_ENTRY: b"console.log('playwright')\n",
         PI_EXTENSION: b"export default {}\n",
-        pi: b"#!/bin/sh\n" if not target.startswith("win32-") else b"MZ",
+        pi: b"#!/bin/sh\n",
         "node_modules/native/prebuilt.node": MACHO,
     }
     cua = FROZEN["cua"].get(target, {})
@@ -68,7 +61,7 @@ def stage(root, target):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as out:
             out.write(files[relative])
-        mode = 0o755 if relative == pi and not target.startswith("win32-") else 0o644
+        mode = 0o755 if relative == pi else 0o644
         if mode == 0o755:
             os.chmod(path, 0o755)
         assets.append({"path": relative, "size_bytes": len(files[relative]),
@@ -81,7 +74,7 @@ def stage(root, target):
                 "assets": assets, "artifact_sha256": digest}
     with open(os.path.join(tools, "manifest.json"), "w") as out:
         json.dump(manifest, out)
-    node = os.path.join(root, computer_tools.node_path(target))
+    node = os.path.join(root, computer_tools.NODE_PATH)
     os.makedirs(os.path.dirname(node))
     with open(node, "wb") as out:
         out.write(b"node")
@@ -101,10 +94,8 @@ class ComputerToolsTest(unittest.TestCase):
         return resources, stage(resources, target)
 
     def test_accepts_the_staged_tools_of_every_shipped_target(self):
-        for target in ("darwin-arm64", "linux-x64", "win32-x64"):
+        for target in ("darwin-arm64", "linux-x64"):
             with self.subTest(target=target):
-                if os.name == "nt" and not target.startswith("win32-"):
-                    self.skipTest("Windows cannot make POSIX executable fixture files")
                 resources, _ = self.resources(target)
                 computer_tools.verify(resources, target)
 
@@ -117,21 +108,21 @@ class ComputerToolsTest(unittest.TestCase):
             computer_tools.check(resources, "linux-x64")
 
     def test_rejects_changed_unlisted_or_missing_files(self):
-        target = HOST_FIXTURE_TARGET
+        target = "linux-x64"
         resources, tools = self.resources(target)
         with open(os.path.join(tools, PI_EXTENSION), "ab") as out:
             out.write(b"//")
         with self.assertRaisesRegex(computer_tools.Invalid, "do not match their manifest"):
             computer_tools.verify(resources, target)
 
-        resources, tools = self.resources("win32-x64")
+        resources, tools = self.resources(target)
         with open(os.path.join(tools, "extra.js"), "w") as out:
             out.write("1")
         with self.assertRaisesRegex(computer_tools.Invalid, "do not match their manifest"):
-            computer_tools.verify(resources, "win32-x64")
+            computer_tools.verify(resources, target)
 
         resources, _ = self.resources(target)
-        os.remove(os.path.join(resources, computer_tools.node_path(target)))
+        os.remove(os.path.join(resources, computer_tools.NODE_PATH))
         with self.assertRaisesRegex(computer_tools.Invalid, "missing or not executable"):
             computer_tools.verify(resources, target)
 
@@ -142,7 +133,7 @@ class ComputerToolsTest(unittest.TestCase):
 
     def test_copy_places_the_staged_tools_next_to_the_daemon_folder(self):
         staged = os.path.join(self.root, "dist", "computer-tools")
-        target = HOST_FIXTURE_TARGET
+        target = "linux-x64"
         stage(os.path.join(staged, target), target)
         resources = os.path.join(self.root, "app", "resources")
         os.makedirs(resources)
@@ -161,7 +152,7 @@ class ComputerToolsTest(unittest.TestCase):
         with self.assertRaisesRegex(computer_tools.Invalid, "do not match their manifest"):
             computer_tools.verify(resources, "darwin-arm64")
 
-        target = HOST_FIXTURE_TARGET
+        target = "linux-x64"
         resources, tools = self.resources(target)
         with open(os.path.join(tools, "node_modules/native/prebuilt.node"), "ab") as out:
             out.write(b"signature")
@@ -181,16 +172,6 @@ class ComputerToolsTest(unittest.TestCase):
             out.add(app, arcname="Linger")
         self.assertEqual(computer_tools.verify_archive(archive, "Linger/resources/", "linux-x64"),
                          4 + len(FROZEN["quickjs"]))
-
-        resources, _ = self.resources("win32-x64")
-        archive = os.path.join(self.root, "Linger.zip")
-        with zipfile.ZipFile(archive, "w") as out:
-            for root, _, files in os.walk(resources):
-                for name in files:
-                    path = os.path.join(root, name)
-                    out.write(path, "Linger/resources/" + os.path.relpath(path, resources))
-        self.assertEqual(computer_tools.verify_archive(archive, "Linger/resources/", "win32-x64"),
-                         5 + len(FROZEN["quickjs"]))
 
         bare = os.path.join(self.root, "bare.tar.gz")
         with tarfile.open(bare, "w:gz") as out:
@@ -987,9 +968,9 @@ class MacSigningTest(unittest.TestCase):
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root)
         native_dir = os.path.join(root, "native")
-        runtime_dir = os.path.join(native_dir, "runtime-win32-x64")
-        tools_dir = os.path.join(root, "computer-tools", "win32-x64")
-        shared_node = os.path.join(tools_dir, "runtime", "bin", "node.exe")
+        runtime_dir = os.path.join(native_dir, "runtime-linux-x64")
+        tools_dir = os.path.join(root, "computer-tools", "linux-x64")
+        shared_node = os.path.join(tools_dir, "runtime", "bin", "node")
         os.makedirs(runtime_dir)
         os.makedirs(os.path.dirname(shared_node))
 
@@ -997,12 +978,12 @@ class MacSigningTest(unittest.TestCase):
         with open(archive_path, "wb") as out:
             out.write(b"zstd-payload")
         with open(shared_node, "wb") as out:
-            out.write(b"MZ-node-binary")
+            out.write(b"node-binary")
 
         with open(os.path.join(runtime_dir, "manifest.json"), "w") as out:
             json.dump({
                 "schema": 1,
-                "target": "win32-x64",
+                "target": "linux-x64",
                 "layout": "archive",
                 "archive": {
                     "file": "runtime.tar.zst",
@@ -1012,17 +993,17 @@ class MacSigningTest(unittest.TestCase):
                 "node": {
                     "version": "26.5.0",
                     "shared": True,
-                    "binary": "runtime/bin/node.exe",
+                    "binary": "runtime/bin/node",
                     "bytes": os.path.getsize(shared_node),
                     "sha256": sha256(shared_node),
                 },
             }, out)
 
-        native_bundle.check_runtime("win32-x64", native=native_dir, computer_tools_dir=tools_dir)
+        native_bundle.check_runtime("linux-x64", native=native_dir, computer_tools_dir=tools_dir)
         with open(shared_node, "wb") as out:
             out.write(b"tampered")
         with self.assertRaises(SystemExit):
-            native_bundle.check_runtime("win32-x64", native=native_dir, computer_tools_dir=tools_dir)
+            native_bundle.check_runtime("linux-x64", native=native_dir, computer_tools_dir=tools_dir)
 
 
 class ArchiveHelperTest(unittest.TestCase):
@@ -1036,11 +1017,7 @@ class ArchiveHelperTest(unittest.TestCase):
         file_path = os.path.join(bundle, "hello.txt")
         with open(file_path, "wb") as out:
             out.write(b"linger\n")
-        try:
-            os.symlink("hello.txt", os.path.join(bundle, "link.txt"))
-        except OSError as error:
-            # Windows lets a standard user create links only in Developer Mode.
-            self.skipTest(f"cannot create a symlink here: {error}")
+        os.symlink("hello.txt", os.path.join(bundle, "link.txt"))
 
         owned = os.path.join(self.root, "owned.tar.gz")
         archive.tar_gz(self.root, "Linger", owned, root_owner=True)

@@ -36,7 +36,7 @@ export interface DiagnosticsFile {
 
 // Files that hold credentials or keys never go into the bundle, whatever
 // folder they are found in. Matched on the base name, case-insensitively,
-// since Windows paths are.
+// since macOS paths are.
 const EXCLUDED_NAMES = new Set([
   "api-key",
   "byok.json",
@@ -54,7 +54,7 @@ const EXCLUDED_NAMES = new Set([
 ]);
 
 export const excludedFromDiagnostics = (file: string): boolean => {
-  const name = path.win32.basename(file).toLowerCase();
+  const name = path.basename(file).toLowerCase();
   return (
     EXCLUDED_NAMES.has(name) ||
     // .env, services.env, compose.env, native.env, .env.local…
@@ -68,15 +68,13 @@ export const excludedFromDiagnostics = (file: string): boolean => {
   );
 };
 
-// The name inside the zip: `prefix/` and the path below `root`, with forward
-// slashes on every platform.
+// The name inside the zip: `prefix/` and the path below `root`.
 export const diagnosticsEntry = (
   prefix: string,
   root: string,
   file: string,
-  pathApi: typeof path = path,
 ): string =>
-  [prefix, ...pathApi.relative(root, file).split(pathApi.sep)]
+  [prefix, ...path.relative(root, file).split(path.sep)]
     .filter(Boolean)
     .join("/");
 
@@ -91,27 +89,13 @@ export const redactDiagnostics = (text: string): string =>
 const escapeRegExp = (text: string): string =>
   text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Replaces the home folder with ~ as logs print it: native separators,
-// forward slashes, and doubled backslashes inside JSON. Windows paths
-// compare case-insensitively. The account name in it often names the
-// person.
+// Replaces the home folder with ~ as logs print it. The account name in it
+// often names the person.
 export const homeRedactor = (home: string): ((text: string) => string) => {
-  const trimmed = home.replace(/[\\/]+$/, "");
+  const trimmed = home.replace(/\/+$/, "");
   // A home at the root would turn every path into ~.
-  if (trimmed.split(/[\\/]/).filter(Boolean).length < 2) return (text) => text;
-  const windows = /^[A-Za-z]:\\/.test(trimmed) || trimmed.includes("\\");
-  const forms = new Set([
-    trimmed,
-    trimmed.replaceAll("\\", "/"),
-    trimmed.replaceAll("\\", "\\\\"),
-  ]);
-  const pattern = new RegExp(
-    `(?:${[...forms]
-      .sort((a, b) => b.length - a.length)
-      .map(escapeRegExp)
-      .join("|")})(?![\\w.-])`,
-    windows ? "gi" : "g",
-  );
+  if (trimmed.split("/").filter(Boolean).length < 2) return (text) => text;
+  const pattern = new RegExp(`${escapeRegExp(trimmed)}(?![\\w.-])`, "g");
   return (text) => text.replace(pattern, "~");
 };
 

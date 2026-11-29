@@ -37,8 +37,7 @@ type deps struct {
 	// token is not echoed; ok is false for pipes and files.
 	rawTerminal func() (restore func(), ok bool, err error)
 
-	checkUserSession func() error
-	checkRuntime     func(ctx context.Context, runtimeType string, request runtimeRequest) (runtimeCheck, error)
+	checkRuntime func(ctx context.Context, runtimeType string, request runtimeRequest) (runtimeCheck, error)
 	// interruptible derives a context that an interrupt arriving after the
 	// call cancels.
 	interruptible    func(ctx context.Context) (context.Context, context.CancelFunc)
@@ -67,7 +66,7 @@ type cli struct {
 func Run(ctx context.Context, args []string, deps deps) int {
 	c := &cli{deps: deps, command: commandName(deps.environment)}
 	parsed, err := parseArguments(args, parseOptions{
-		goos: deps.goos, environment: deps.environment, homeDirectory: deps.homeDirectory,
+		environment: deps.environment, homeDirectory: deps.homeDirectory,
 		hostName: deps.hostName, workingDirectory: deps.workingDirectory, commandName: c.command,
 	})
 	if err == nil {
@@ -90,11 +89,6 @@ func (c *cli) write(output io.Writer, text string) {
 func (c *cli) out(text string) { c.write(c.deps.stdout, text) }
 
 func (c *cli) execute(ctx context.Context, parsed command) (int, error) {
-	if parsed.name == "login" || parsed.name == "daemon-start" || parsed.name == "daemon-restart" {
-		if err := c.deps.checkUserSession(); err != nil {
-			return 0, err
-		}
-	}
 	switch parsed.name {
 	case "help":
 		c.out(usage(parsed.topic, c.command))
@@ -378,7 +372,7 @@ func (c *cli) executeRuntimeCheck(ctx context.Context, parsed command) (int, err
 	for index, runtimeType := range types {
 		workers.Go(func() {
 			check, err := c.deps.checkRuntime(ctx, runtimeType, request)
-			row := newRuntimeCheckRow(check, c.deps.goos, c.command)
+			row := newRuntimeCheckRow(check)
 			if err != nil {
 				row = runtimeCheckRow{Runtime: runtimeType, Name: runtimeNames[runtimeType], Status: "ERROR", NextStep: "Fix the error below, then check again", Detail: err.Error()}
 			}

@@ -18,9 +18,6 @@ import (
 )
 
 func TestDiscoverUsesConfiguredExecutableAndReportsAllRuntimes(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	codex := filepath.Join(root, "codex")
 	script := `#!/bin/sh
@@ -114,33 +111,7 @@ func TestDiscoverFindsCLIsInsideMacApplicationBundles(t *testing.T) {
 	})
 }
 
-func TestResolveWindowsDesktopCLIFindsNewestClaudeCode(t *testing.T) {
-	appData := t.TempDir()
-	writeExe := func(target string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(target, []byte("exe"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	older := filepath.Join(appData, "Claude", "claude-code", "2.1.99", "claude.exe")
-	newer := filepath.Join(appData, "Claude", "claude-code", "2.1.309", "claude.exe")
-	writeExe(older)
-	writeExe(newer)
-	if got, want := resolveWindowsDesktopCLICandidates("claude", appData), []string{newer, older}; !slices.Equal(got, want) {
-		t.Fatalf("windows claude desktop = %q; want %q", got, want)
-	}
-	if got := resolveWindowsDesktopCLICandidates("codex", appData); len(got) != 0 {
-		t.Fatalf("unexpected codex match: %q", got)
-	}
-}
-
 func TestDiscoverPublishesRuntimeModelCatalog(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	codex := filepath.Join(root, "codex")
 	script := `#!/bin/sh
@@ -219,9 +190,6 @@ esac
 `
 
 func TestDiscoverRejectsInvalidConfiguredCatalogAndRecovers(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	t.Setenv("CODEX_HOME", root)
 	codex := filepath.Join(root, "codex")
@@ -265,9 +233,6 @@ if [ "$1" = "--version" ]; then echo 'codex-cli 0.171.0'; exit 0; fi
 }
 
 func TestDiscoverUsesCodexRuntimeEnvironmentForModelCatalog(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	ambient := t.TempDir()
 	t.Setenv("CODEX_HOME", ambient)
 	t.Setenv("HOME", ambient)
@@ -338,9 +303,6 @@ if [ "$1" = "--version" ]; then echo 'codex-cli 0.171.0'; exit 0; fi
 }
 
 func TestDiscoverRejectsUnknownCodexVersion(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	for _, versionProbe := range []string{"exit 1", "echo unknown-version"} {
 		t.Run(versionProbe, func(t *testing.T) {
 			codex := filepath.Join(t.TempDir(), "codex")
@@ -362,9 +324,6 @@ func TestDiscoverRejectsUnknownCodexVersion(t *testing.T) {
 }
 
 func TestDiscoverRejectsBelowMinimumRuntime(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	codex := filepath.Join(root, "codex")
 	if err := os.WriteFile(codex, []byte("#!/bin/sh\necho codex-cli 0.99.0\n"), 0o700); err != nil {
@@ -380,9 +339,6 @@ func TestDiscoverRejectsBelowMinimumRuntime(t *testing.T) {
 }
 
 func TestDiscoverReportsCodexAuthenticationRequiredAfterProtocolHandshake(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	codex := filepath.Join(root, "codex")
 	script := `#!/bin/sh
@@ -426,9 +382,6 @@ esac
 
 func TestDiscoverReportsClaudeAuthenticationRequiredWithoutPromptProbe(t *testing.T) {
 	isolateClaudeKeychain(t)
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")
 	promptMarker := filepath.Join(root, "prompt-called")
@@ -466,9 +419,6 @@ exit 2
 
 func TestDiscoverProbesClaudeStreamProtocolAfterAuthentication(t *testing.T) {
 	isolateClaudeKeychain(t)
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")
 	promptMarker := filepath.Join(root, "prompt-called")
@@ -627,9 +577,6 @@ func TestNormalizeRuntimeModelsSkipsInvalidAndDuplicateDefaults(t *testing.T) {
 }
 
 func TestDiscoverClaudeVersionProbeDisablesNonessentialTraffic(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")
 	script := `#!/bin/sh
@@ -675,9 +622,6 @@ func firstCandidateEntry(t *testing.T, kind, name string, options DiscoveryOptio
 }
 
 func TestResolveExecutableCandidatesBundledPathsPrecedenceAndFallback(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX executable permissions")
-	}
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	userBin := filepath.Join(root, "user-bin")
@@ -792,9 +736,6 @@ func TestResolveExecutableCandidatesBundledPathsPrecedenceAndFallback(t *testing
 }
 
 func TestResolveExecutableCandidatesManagedPathsPrecedenceAndFallback(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX executable permissions")
-	}
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	userBin := filepath.Join(root, "user-bin")
@@ -1058,9 +999,6 @@ exit 2
 }
 
 func TestDiscoverSkipsIncompatiblePathShimAndFallsBackToBundledPi(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX scripts and symlinks")
-	}
 	var logs bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
@@ -1118,9 +1056,6 @@ func TestDiscoverSkipsIncompatiblePathShimAndFallsBackToBundledPi(t *testing.T) 
 }
 
 func TestDiscoverFallsBackAcrossPathAndManagedCandidatesAndPreservesFirstFailure(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX scripts and symlinks")
-	}
 
 	t.Run("broken first PATH entry falls back to second PATH candidate before bundled", func(t *testing.T) {
 		root := t.TempDir()

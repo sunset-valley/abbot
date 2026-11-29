@@ -67,7 +67,7 @@ fi
 # computer_environment_name prints the name a Web origin installs under: the
 # host's first label without its "-linger" suffix, "local" for a loopback
 # host, or the dashed address for an IP, plus any non-default port. The Web
-# client and the Windows installer derive the same name.
+# client derives the same name.
 computer_environment_name() {
   local rest="${1#*://}" host port name
   if [[ "$rest" == \[* ]]; then host="${rest%%]*}]"; else host="${rest%%:*}"; fi

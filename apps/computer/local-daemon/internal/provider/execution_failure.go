@@ -81,10 +81,7 @@ func diagnosticFailureCode(diagnostics native.RuntimeFailureDiagnostics) string 
 	return "execution_failed"
 }
 
-var (
-	unixHomePathPattern    = regexp.MustCompile(`/(?:Users|home)/[^/\s'"<>)}\]]+/`)
-	windowsHomePathPattern = regexp.MustCompile(`[A-Za-z]:\\Users\\[^\\\s'"<>)}\]]+\\`)
-)
+var unixHomePathPattern = regexp.MustCompile(`/(?:Users|home)/[^/\s'"<>)}\]]+/`)
 
 // FormatFailureDetail builds a redacted, single-line diagnostic summary from
 // a Runtime failure error and its structured diagnostics, bounded to the wire
@@ -129,10 +126,7 @@ func FormatFailureDetail(rawError string, diagnostics native.RuntimeFailureDiagn
 }
 
 func redactHomePaths(raw string) string {
-	return windowsHomePathPattern.ReplaceAllString(
-		unixHomePathPattern.ReplaceAllString(raw, "~/"),
-		`~\`,
-	)
+	return unixHomePathPattern.ReplaceAllString(raw, "~/")
 }
 
 func normalizeFailureDetailText(raw string) string {

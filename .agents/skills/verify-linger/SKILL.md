@@ -1,6 +1,6 @@
 ---
 name: verify-linger
-description: Verify Linger user journeys with existing automatic tests, natural-language scenarios, and retained evidence across Web, Desktop client, Local Installer, Local Computer, and Local Models/BYOK (Linux, macOS, Windows). Use after behavior changes, to reproduce a workflow, or for core product acceptance.
+description: Verify Linger user journeys with existing automatic tests, natural-language scenarios, and retained evidence across Web, Desktop client, Local Installer, Local Computer, and Local Models/BYOK (Linux, macOS). Use after behavior changes, to reproduce a workflow, or for core product acceptance.
 ---
 
 # Verify Linger
@@ -175,13 +175,13 @@ composer, draft and focus. No business response is fabricated.
 
 `VERIFY_ROOM_STARTUP=1` already builds and serves production Web assets behind the same loopback proxy; combine `VERIFY_ROOM_STARTUP_PRODUCTION=1 VERIFY_ROOM_STARTUP=1` only when you need the longer 300-second startup budget with video off, and select a case with `-g 'Room sending releases' --trace=on`.
 
-For cross-platform Desktop Client, Local Installer, Local Models, and BYOK verification on Linux, macOS, or Windows:
+For cross-platform Desktop Client, Local Installer, Local Models, and BYOK verification on Linux or macOS:
 
 ```bash
 node .agents/skills/verify-linger/scripts/verify-local-client.mjs
 ```
 
-It runs the host-applicable deterministic checks (`@linger/service-kit` BYOK rules, `@linger/local-installation` including Windows-native ACL/process tests on Windows hosts, `@linger/linger-installer`, `@linger/desktop`, Python packaging unit tests, and Go Daemon `localmodels`/`model_source` tests), then runs an isolated live Local Installer loopback proof (private modes, CSRF Origin rejection, one-time token exchange and replay rejection, `/api/environment`, `/api/instances`, BYOK SSRF refusal, and clean `--stop`). Pass `--smoke-only` to run only the live installer loopback proof. It records `source.txt`, `source.patch`, `changed-files.sha256`, `run.log`, `proof.json`, and `exit-code.txt` under `test-results/verify-linger/local-client.XXXXXX/`, and reports non-host OS checks as `skippedOs`. Electron GUI journeys, real GPU/Metal/CUDA weight downloads, auto-updater swaps, and external BYOK inference remain separate recipes in [Desktop Client and Local Installer](features/desktop-and-installer.md) and [BYOK and Model Source](features/byok.md).
+It runs the host-applicable deterministic checks (`@linger/service-kit` BYOK rules, `@linger/local-installation`, `@linger/linger-installer`, `@linger/desktop`, Python packaging unit tests, and Go Daemon `localmodels`/`model_source` tests), then runs an isolated live Local Installer loopback proof (private modes, CSRF Origin rejection, one-time token exchange and replay rejection, `/api/environment`, `/api/instances`, BYOK SSRF refusal, and clean `--stop`). Pass `--smoke-only` to run only the live installer loopback proof. It records `source.txt`, `source.patch`, `changed-files.sha256`, `run.log`, `proof.json`, and `exit-code.txt` under `test-results/verify-linger/local-client.XXXXXX/`, and reports non-host OS checks as `skippedOs`. Electron GUI journeys, real GPU/Metal/CUDA weight downloads, auto-updater swaps, and external BYOK inference remain separate recipes in [Desktop Client and Local Installer](features/desktop-and-installer.md) and [BYOK and Model Source](features/byok.md).
 
 Every Playwright spec in `apps/web/e2e` runs against the real TeamHub and Document Runtime stack; no fixture build exists. UI behavior without a real-stack spec is covered by Web unit tests, which do not prove persistence or Agent execution.
 
@@ -235,7 +235,7 @@ Substitute the recorded ports if overridden. If teardown was interrupted, report
 
 ## Helpers
 
-`scripts/verify.sh` allocates evidence and invokes Playwright. It accepts Playwright flags and returns its exit code. `scripts/doctor.sh` performs only GET requests and listener inspection. `scripts/verify-local-client.mjs` runs cross-platform (Linux, macOS, Windows) Desktop, Installer, Local Models, and BYOK checks plus an isolated live Local Installer loopback proof, retaining evidence under `test-results/verify-linger/local-client.XXXXXX/`. All three are executable; invoke them as shown above. Config and spec files run through Playwright, not as standalone scripts.
+`scripts/verify.sh` allocates evidence and invokes Playwright. It accepts Playwright flags and returns its exit code. `scripts/doctor.sh` performs only GET requests and listener inspection. `scripts/verify-local-client.mjs` runs cross-platform (Linux, macOS) Desktop, Installer, Local Models, and BYOK checks plus an isolated live Local Installer loopback proof, retaining evidence under `test-results/verify-linger/local-client.XXXXXX/`. All three are executable; invoke them as shown above. Config and spec files run through Playwright, not as standalone scripts.
 
 For requested repairs, follow the user's execution roles, edit scope and round limit.
 Keep original failures and revalidate their business outcomes after each repair.

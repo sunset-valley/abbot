@@ -109,10 +109,10 @@ describe("update manifest", () => {
       packageUrl(
         "https://releases.example.com/linger/",
         "0.17.0",
-        "Linger-0.17.0-windows-x64-setup.exe",
+        "Linger-0.17.0-linux-x64.tar.gz",
       ).toString(),
     ).toBe(
-      "https://releases.example.com/linger/download/desktop-v0.17.0/Linger-0.17.0-windows-x64-setup.exe",
+      "https://releases.example.com/linger/download/desktop-v0.17.0/Linger-0.17.0-linux-x64.tar.gz",
     );
     expect(releasePageUrl(DEFAULT_FEED_URL, "0.17.0")).toBe(
       "https://github.com/simplexai-labs/linger/releases/tag/desktop-v0.17.0",

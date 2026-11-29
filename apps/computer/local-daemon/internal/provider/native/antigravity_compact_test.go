@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -586,9 +585,6 @@ func TestScanAntigravityTranscriptRejectsSymlinks(t *testing.T) {
 	}
 	if count, _, ok := inspectAntigravityCheckpointsInStore(canonical, storeRoot, sessionID, nil); !ok || count != 1 {
 		t.Fatalf("canonical transcript = (%d, %v), want (1, true)", count, ok)
-	}
-	if runtime.GOOS == "windows" {
-		return
 	}
 
 	// Reject a symlinked intermediate directory when matching the canonical store layout.

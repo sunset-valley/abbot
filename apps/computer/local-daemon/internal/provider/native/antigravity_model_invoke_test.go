@@ -255,13 +255,9 @@ func readAgyRequests(t *testing.T, path string) map[string][]map[string]any {
 }
 
 func TestAntigravityProbeHomeCaseInsensitiveLookup(t *testing.T) {
-	wantWin := filepath.Join(`C:\Users\Alice`, ".gemini", "antigravity-cli")
-	if got := localworkspace.AntigravityUserAppDataDir(map[string]string{"UserProfile": `  C:\Users\Alice  `}); got != wantWin {
-		t.Fatalf("UserProfile = %q, want %q", got, wantWin)
-	}
 	wantHome := filepath.Join("/home/alice", ".gemini", "antigravity-cli")
-	if got := localworkspace.AntigravityUserAppDataDir(map[string]string{"Home": "/home/alice", "UserProfile": `C:\Users\Bob`}); got != wantHome {
-		t.Fatalf("Home precedence = %q, want %q", got, wantHome)
+	if got := localworkspace.AntigravityUserAppDataDir(map[string]string{"Home": "  /home/alice  "}); got != wantHome {
+		t.Fatalf("folded Home = %q, want %q", got, wantHome)
 	}
 	wantExact := filepath.Join("/exact", ".gemini", "antigravity-cli")
 	if got := localworkspace.AntigravityUserAppDataDir(map[string]string{"HOME": "/exact", "Home": "/folded"}); got != wantExact {

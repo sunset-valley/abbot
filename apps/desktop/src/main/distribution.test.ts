@@ -64,7 +64,6 @@ describe("desktop distributions", () => {
   for (const [target, bundled] of [
     ["darwin-arm64", true],
     ["linux-x64", true],
-    ["win32-x64", true],
   ] as const)
     it(`pins ${target}`, () => {
       const value = read(target);
@@ -236,20 +235,18 @@ describe("stageBundledLocalmodelsKit", () => {
     expect(existsSync(destination)).toBe(false);
 
     // Symlink to valid file.
-    if (process.platform !== "win32") {
-      const real = path.join(root, "real.tgz");
-      await writeFile(real, payload);
-      await rm(path.join(kitDir, "darwin-arm64.tgz"));
-      await symlink(real, path.join(kitDir, "darwin-arm64.tgz"));
-      await expect(
-        stageBundledLocalmodelsKit({
-          kitDir,
-          distribution: dist,
-          installerDir,
-        }),
-      ).rejects.toThrow(/regular non-symlink/i);
-      expect(existsSync(destination)).toBe(false);
-    }
+    const real = path.join(root, "real.tgz");
+    await writeFile(real, payload);
+    await rm(path.join(kitDir, "darwin-arm64.tgz"));
+    await symlink(real, path.join(kitDir, "darwin-arm64.tgz"));
+    await expect(
+      stageBundledLocalmodelsKit({
+        kitDir,
+        distribution: dist,
+        installerDir,
+      }),
+    ).rejects.toThrow(/regular non-symlink/i);
+    expect(existsSync(destination)).toBe(false);
 
     // Missing resolved distribution when kitDir is set.
     await expect(

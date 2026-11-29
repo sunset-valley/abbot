@@ -5,14 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
 func TestRunProbeRuntimesCCSwitchCodexAndClaude(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX script fixture")
-	}
 	home := t.TempDir()
 	binDir := filepath.Join(home, ".local", "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
@@ -106,9 +102,6 @@ echo '{"type":"control_response","response":{"subtype":"success","request_id":"l
 }
 
 func TestRunProbeRuntimesDistinguishesUnauthenticatedAndIncompatible(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX script fixture")
-	}
 	home := t.TempDir()
 	binDir := filepath.Join(home, ".local", "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
@@ -165,9 +158,6 @@ echo '2.1.100 (Claude Code)'
 }
 
 func TestRunProbeRuntimesScrubsSensitiveEnvironmentAndPreservesUserEnv(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX script fixture")
-	}
 	home := t.TempDir()
 	customBin := filepath.Join(home, "custom-bin")
 	if err := os.MkdirAll(customBin, 0o700); err != nil {
@@ -258,9 +248,6 @@ func TestRunProbeRuntimesRejectsInvalidFlags(t *testing.T) {
 }
 
 func TestRunProbeRuntimesBundledPiOptIn(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX script fixture")
-	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

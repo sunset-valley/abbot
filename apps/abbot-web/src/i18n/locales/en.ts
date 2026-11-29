@@ -33,7 +33,6 @@ export const en = {
   "computers.connectHint":
     "Run this on the computer. It installs the Abbot Computer and opens this site to approve the connection.",
   "computers.unix": "macOS / Linux",
-  "computers.windows": "Windows",
   "computers.copy": "Copy",
   "computers.copied": "Copied",
   "computers.empty": "No computers connected yet.",

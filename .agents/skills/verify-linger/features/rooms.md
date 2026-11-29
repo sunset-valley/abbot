@@ -44,7 +44,7 @@ Another Me initialization may need additional configured services; a sidebar nam
 A source-built Computer does not prove installation or upgrade of a released package.
 Deployment releases come from the `node-services` image through `/install/`; see [Release Versioning](../../../../apps/computer/AGENTS.md#release-versioning).
 Record the active bundle `app-sha256` against the deployment target; the package version alone is not upgrade evidence.
-The image builds macOS, Linux and `win32-x64` packages; see [Windows install](local-computer.md#windows-install-pairing-and-background-run).
+The image builds macOS and Linux packages; see [Install and lifecycle](local-computer.md#install-and-lifecycle).
 Check current Computer version floors (`0.53.0` single-call stop, `0.54.0` `model_source`, `0.55.0` Pi background Memory/Wiki, `0.56.0` BYOK endpoint commands) and complete Daemon/Runtime Registration identities before driving a released Computer.
 The Gateway speaks Runner protocol 2. An older Computer only receives `target_release` and updates itself.
 An old Computer or incomplete identity is not a usable execution environment.

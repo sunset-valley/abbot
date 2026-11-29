@@ -14,8 +14,8 @@ export const NATIVE_RUNTIME_SCHEMA = 1;
 // Records that the runtime matched files.json once, keyed by that file's
 // sha256: the desktop writes it after unpacking an archive it verified, and
 // checkNativeRuntime after hashing every file. A runtime with a matching
-// record is checked by size only; hashing its ~11k files took Windows
-// (with Defender scanning each read) about six minutes on every install.
+// record is checked by size only, instead of hashing its ~11k files on every
+// install.
 export const NATIVE_RUNTIME_VERIFIED = "verified.json";
 // Files hashed or checked at once.
 const CONCURRENCY = 16;

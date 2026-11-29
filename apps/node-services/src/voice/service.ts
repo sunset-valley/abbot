@@ -219,13 +219,12 @@ export async function startVoiceService(options: {
       spawn(process.execPath, spec.args, {
         env: spec.env,
         stdio: ["ignore", "inherit", "inherit", "ipc"],
-        detached: process.platform !== "win32",
+        detached: true,
       }));
   const killGroup = (child: ChildProcess) => {
     if (!child.pid) return;
     try {
-      if (process.platform === "win32") child.kill("SIGKILL");
-      else process.kill(-child.pid, "SIGKILL");
+      process.kill(-child.pid, "SIGKILL");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ESRCH")
         options.logger.log("error", "voice.worker_cleanup_failed", { error });

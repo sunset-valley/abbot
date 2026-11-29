@@ -1,4 +1,4 @@
-//go:build darwin || windows
+//go:build darwin
 
 package localtools
 
@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -31,9 +30,6 @@ func TestUserChromeLive(t *testing.T) {
 	pasted, err := os.ReadFile(os.Getenv("LINGER_USER_CHROME_TOKEN_FILE"))
 	if os.Getenv("LINGER_USER_CHROME_TOKEN_FILE") == "" {
 		paste := exec.Command("pbpaste")
-		if runtime.GOOS == "windows" {
-			paste = exec.Command("powershell", "-NoProfile", "-Command", "Get-Clipboard")
-		}
 		pasted, err = paste.Output()
 	}
 	if err != nil {
@@ -54,9 +50,6 @@ func TestUserChromeLive(t *testing.T) {
 	options := Options{StateDirectory: filepath.Join(dir, "state"), NodePath: os.Getenv("LINGER_NODE"),
 		PlaywrightEntry: filepath.Join(tools, "node_modules", "@playwright", "mcp", "cli.js"), Environment: env}
 	options.CuaPath = filepath.Join(tools, "cua", "cua-driver")
-	if runtime.GOOS == "windows" {
-		options.CuaPath += ".exe"
-	}
 	record := map[string]any{}
 	timings := map[string]int64{}
 	defer func() {
@@ -175,7 +168,7 @@ func TestUserChromeLive(t *testing.T) {
 	if len(leaks) > 0 {
 		t.Fatalf("token leaked into %v", leaks)
 	}
-	// Owner-only: a 0600 file on macOS, a protected owner DACL on Windows.
+	// The connection store must be an owner-only 0600 file.
 	record["store_private"] = privatefs.CheckPath(store, "file", true) == nil
 	if record["store_private"] != true {
 		t.Fatal("the connection store is not private")
@@ -191,9 +184,5 @@ func TestUserChromeLive(t *testing.T) {
 }
 
 func chromeRunning() bool {
-	if runtime.GOOS == "windows" {
-		output, _ := exec.Command("tasklist", "/FI", "IMAGENAME eq chrome.exe", "/NH").Output()
-		return bytes.Contains(bytes.ToLower(output), []byte("chrome.exe"))
-	}
 	return exec.Command("pgrep", "-x", "Google Chrome").Run() == nil
 }

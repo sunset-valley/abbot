@@ -33,11 +33,8 @@ type cuaSession struct {
 	// desktop is a second Cua session for whole-screen tools. Cua makes a
 	// desktop escalation permanent, which would disable the window tools.
 	desktop bool
-	// permitted caches a Windows UI Automation check; it cannot change while
-	// the driver process runs at the same integrity level.
-	permitted bool
-	ended     bool
-	unknown   *actionReceipt
+	ended   bool
+	unknown *actionReceipt
 	// servicePID is the macOS Cua service this session talks to, or 0.
 	servicePID int
 	// lost marks a session whose service has exited; the Operation opens a
@@ -91,31 +88,16 @@ func (m *Manager) openCua(ctx context.Context, op *operation) (*cuaSession, []to
 		return nil, nil, errors.New("managed Cua driver is not installed; repair the Computer installation")
 	}
 	environment := append(append([]string{}, m.env...), cuaQuietEnvironment...)
-	arguments := []string{"mcp", "--direct"}
-	run := process.Run
-	servicePID := 0
-	if runtime.GOOS == "windows" {
-		// Each Operation owns one in-process driver in the signed-in session;
-		// Windows needs no permission grant beyond UI Automation.
-		if err := interactiveSession(); err != nil {
-			return nil, nil, err
-		}
-		// Applications that launch_app starts belong to the user. Only the
-		// driver joins the Operation's Job Object, so task end never closes
-		// them, as on macOS where Launch Services starts them.
-		run = process.RunDirectChild
-	} else {
-		socket, err := m.ensureCuaService(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		// The signed application owns TCC permissions. Embedded mode here applies
-		// only to the proxy: it must not auto-launch another, prompting service.
-		environment = append(environment, "CUA_DRIVER_EMBEDDED=1")
-		arguments = []string{"mcp", "--socket", socket}
-		servicePID = cuaServicePID(socket)
+	socket, err := m.ensureCuaService(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	client, err := startClientWith(ctx, run, m.options.CuaPath, arguments, op.spec.WorkingDirectory, environment)
+	// The signed application owns TCC permissions. Embedded mode here applies
+	// only to the proxy: it must not auto-launch another, prompting service.
+	environment = append(environment, "CUA_DRIVER_EMBEDDED=1")
+	arguments := []string{"mcp", "--socket", socket}
+	servicePID := cuaServicePID(socket)
+	client, err := startClientWith(ctx, process.Run, m.options.CuaPath, arguments, op.spec.WorkingDirectory, environment)
 	var session *cuaSession
 	if client != nil {
 		session = &cuaSession{op: op, client: client, label: "linger-" + rand.Text(), servicePID: servicePID, snapshots: newSnapshotRows(&m.cuaInputGeneration)}
@@ -131,9 +113,6 @@ func (m *Manager) openCua(ctx context.Context, op *operation) (*cuaSession, []to
 	var tools []tool
 	for _, item := range catalog {
 		if !cuaTools[item.Name] && (item.Name != "run_script" || runtime.GOOS != "darwin") {
-			continue
-		}
-		if runtime.GOOS == "windows" && windowsHiddenTools[item.Name] {
 			continue
 		}
 		var input map[string]any
@@ -152,13 +131,7 @@ func (m *Manager) openCua(ctx context.Context, op *operation) (*cuaSession, []to
 			}
 			input["required"] = kept
 		}
-		if runtime.GOOS == "windows" && inputTools[item.Name] {
-			windowsSchema(input)
-		}
 		item.InputSchema, _ = json.Marshal(input)
-		if item.Name == "scroll" && runtime.GOOS == "windows" {
-			item.Description = windowsScrollDescription
-		}
 		if inputTools[item.Name] {
 			if runtime.GOOS == "darwin" {
 				item.Description += macInputResult
@@ -301,7 +274,6 @@ type cuaResult struct {
 		Tool            string `json:"tool"`
 		Accessibility   bool   `json:"accessibility"`
 		ScreenRecording bool   `json:"screen_recording"`
-		UIA             bool   `json:"uia"`
 		Source          struct {
 			Attribution string `json:"attribution"`
 			Embedded    bool   `json:"embedded"`
@@ -310,9 +282,6 @@ type cuaResult struct {
 }
 
 func cuaPermissionsGranted(permission cuaResult, embedded bool) bool {
-	if runtime.GOOS == "windows" {
-		return !permission.IsError && permission.Structured.UIA
-	}
 	if permission.IsError || !permission.Structured.Accessibility || !permission.Structured.ScreenRecording {
 		return false
 	}
@@ -323,12 +292,7 @@ func cuaPermissionsGranted(permission cuaResult, embedded bool) bool {
 }
 
 func (c *cuaSession) permissions(ctx context.Context) (json.RawMessage, error) {
-	// Windows has no permission prompt, and Cua rejects the argument there.
-	arguments := map[string]bool{"prompt": false}
-	if runtime.GOOS == "windows" {
-		arguments = map[string]bool{}
-	}
-	return c.client.request(ctx, "tools/call", map[string]any{"name": checkPermissionsTool, "arguments": arguments})
+	return c.client.request(ctx, "tools/call", map[string]any{"name": checkPermissionsTool, "arguments": map[string]bool{"prompt": false}})
 }
 
 func (c *cuaSession) call(ctx context.Context, name string, args json.RawMessage) (output json.RawMessage, callErr error) {
@@ -365,11 +329,6 @@ func (c *cuaSession) call(ctx context.Context, name string, args json.RawMessage
 	arguments, err := cuaCallArguments(args)
 	if err != nil {
 		return nil, err
-	}
-	if runtime.GOOS == "windows" {
-		if err := windowsInputRefusal(name, arguments, func() bool { return c.chromiumTarget(arguments) }); err != nil {
-			return nil, err
-		}
 	}
 	namedWindow := arguments["window_id"] != nil
 	if inputTools[name] && ctx.Value(cuaInternalInput{}) == nil {
@@ -451,13 +410,6 @@ func (c *cuaSession) call(ctx context.Context, name string, args json.RawMessage
 	}
 	if err := c.checkDesktop(); err != nil {
 		return nil, err
-	}
-	// Only a call that passed every refusal above may un-minimize a window.
-	if runtime.GOOS == "windows" {
-		pid, window := c.targetWindow(arguments)
-		if err := windowsRestore(name, pid, window, restoreMinimizedWindow); err != nil {
-			return nil, err
-		}
 	}
 	// timing splits one call into its phases, so a slow input names its cause.
 	started := time.Now()
@@ -560,9 +512,6 @@ func (c *cuaSession) call(ctx context.Context, name string, args json.RawMessage
 		}
 	}
 	driverMs = time.Since(driverStarted).Milliseconds()
-	if err == nil && runtime.GOOS == "windows" && inputTools[name] {
-		result = windowsRefusedResult(name, result)
-	}
 	if err == nil {
 		result = c.annotateInputResult(name, result)
 	}
@@ -1886,27 +1835,13 @@ func failed(result json.RawMessage) bool {
 }
 
 func (c *cuaSession) requirePermissions(ctx context.Context) error {
-	c.mu.Lock()
-	permitted := c.permitted
-	c.mu.Unlock()
-	if permitted {
-		return nil
-	}
 	permissions, err := c.permissions(ctx)
 	if err != nil {
 		return err
 	}
 	var permission cuaResult
 	if json.Unmarshal(permissions, &permission) == nil && cuaPermissionsGranted(permission, c.op.manager.options.CuaEmbedded) {
-		if runtime.GOOS == "windows" {
-			c.mu.Lock()
-			c.permitted = true
-			c.mu.Unlock()
-		}
 		return nil
-	}
-	if runtime.GOOS == "windows" {
-		return errors.New("COMPUTER_PERMISSION_REQUIRED: Windows UI Automation is unavailable to the Computer; it never elevates itself")
 	}
 	owner := "the signed CuaDriver application"
 	if c.op.manager.options.CuaEmbedded {

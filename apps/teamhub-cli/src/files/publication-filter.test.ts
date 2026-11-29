@@ -1,11 +1,4 @@
-import {
-  mkdir,
-  mkdtemp,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -88,7 +81,6 @@ describe("folder publication filtering", () => {
     await symlink(
       path.join(root, "missing-dependency-store"),
       path.join(folder, "node_modules"),
-      "junction",
     );
     const pack = () =>
       packContextSkillFolder({
@@ -97,19 +89,10 @@ describe("folder publication filtering", () => {
         signal: AbortSignal.timeout(5_000),
       });
     expect((await pack()).fileCount).toBe(3);
-    if (process.platform === "win32") {
-      const fixtureRoot = process.env.LINGER_TEST_WINDOWS_FILE_LINKS;
-      if (!fixtureRoot)
-        throw new Error("LINGER_TEST_WINDOWS_FILE_LINKS is required");
-      await rename(
-        path.join(fixtureRoot, "standalone", "publication"),
-        path.join(folder, "references", "linked.md"),
-      );
-    } else
-      await symlink(
-        path.join(folder, "SKILL.md"),
-        path.join(folder, "references", "linked.md"),
-      );
+    await symlink(
+      path.join(folder, "SKILL.md"),
+      path.join(folder, "references", "linked.md"),
+    );
     await expect(pack()).rejects.toMatchObject({
       code: "unsupported_entry_type",
     });

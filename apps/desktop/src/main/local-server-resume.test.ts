@@ -28,8 +28,6 @@ import {
 } from "./test-support.js";
 
 // These tests run the installer stub in real subprocesses.
-if (process.platform === "win32") vi.setConfig({ testTimeout: 20_000 });
-
 async function writeDesktopInstance(home: string, port: number): Promise<void> {
   const root = instanceRoot({ name: "desktop", home });
   await privateDirectory(root);
@@ -498,7 +496,7 @@ describe("LocalServerModule resume coordination", () => {
       const { writeFileSync } = require("node:fs");
       const path = require("node:path");
       // Keep the write end of stdout open after the installer exits, as a
-      // detached service on Windows can when inheriting pipe handles.
+      // detached service can when inheriting pipe handles.
       const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
         detached: true,
         stdio: ["ignore", 1, "ignore"],

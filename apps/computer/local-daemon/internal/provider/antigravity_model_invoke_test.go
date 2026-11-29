@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,9 +17,6 @@ import (
 func buildAntigravityFakeBinary(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "agy-fake")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-o", bin, "./native")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("compile native test binary: %v\n%s", err, out)

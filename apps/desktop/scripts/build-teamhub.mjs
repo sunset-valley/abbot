@@ -4,7 +4,7 @@
 // and the source they came from. The desktop copies them into the unpacked
 // source, so Native there needs no Go toolchain, module download or compile.
 //
-//   node scripts/build-teamhub.mjs --target win32-x64 --source linger-<label>.tar.gz [--shipped-source ARCHIVE]
+//   node scripts/build-teamhub.mjs --target linux-x64 --source linger-<label>.tar.gz [--shipped-source ARCHIVE]
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -25,9 +25,9 @@ import { DAEMON_TARGETS, run } from "./build-daemon.mjs";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 
-// Native then needs no Go toolchain, module download or compile: Windows
-// has no compiler on most computers, and an offline install has no modules.
-export const TEAMHUB_TARGETS = ["win32-x64", "linux-x64", "darwin-arm64"];
+// Native then needs no Go toolchain, module download or compile: an offline
+// install has no modules.
+export const TEAMHUB_TARGETS = ["linux-x64", "darwin-arm64"];
 const COMMANDS = ["teamhub", "migrate", "account"];
 
 export const teamhubDirectory = (target) =>
@@ -163,7 +163,7 @@ export async function buildTeamhub(
       throw new Error("go env GOVERSION failed");
     });
     const buildCommand = async (command) => {
-      const file = go.goos === "windows" ? `${command}.exe` : command;
+      const file = command;
       await run(
         "go",
         [
@@ -220,7 +220,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const value = (name) => args[args.indexOf(name) + 1];
   if (!args.includes("--target") || !args.includes("--source"))
     throw new Error(
-      "Usage: build-teamhub.mjs --target win32-x64 --source ARCHIVE [--shipped-source ARCHIVE]",
+      "Usage: build-teamhub.mjs --target linux-x64 --source ARCHIVE [--shipped-source ARCHIVE]",
     );
   const hasShipped = args.includes("--shipped-source");
   const shippedArchive = hasShipped ? value("--shipped-source") : undefined;

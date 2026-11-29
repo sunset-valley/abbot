@@ -143,9 +143,6 @@ func bundledNodeCheck() doctorCheck {
 	found := "none"
 	if executable, err := os.Executable(); err == nil {
 		node := filepath.Join(filepath.Dir(filepath.Dir(executable)), "runtime", "bin", "node")
-		if strings.HasSuffix(strings.ToLower(executable), ".exe") {
-			node += ".exe"
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if output, err := exec.CommandContext(ctx, node, "--version").Output(); err == nil {
@@ -247,10 +244,6 @@ func inspectBrowserMode(homeDirectory string, environment map[string]string, goo
 	switch goos {
 	case "darwin":
 		userData = filepath.Join(homeDirectory, "Library", "Application Support", "Google", "Chrome")
-	case "windows":
-		if local := environmentValue(environment, "LOCALAPPDATA"); local != "" {
-			userData = filepath.Join(local, "Google", "Chrome", "User Data")
-		}
 	default:
 		return check("pass", "Browser tools use the Chrome inside each Agent desktop on this Computer")
 	}
@@ -298,15 +291,6 @@ func profilesWithExtension(root string) []string {
 	}
 	sort.Strings(found)
 	return found
-}
-
-func environmentValue(environment map[string]string, name string) string {
-	for key, value := range environment {
-		if strings.EqualFold(key, name) {
-			return value
-		}
-	}
-	return ""
 }
 
 func withVariable(environment map[string]string, key, value string) map[string]string {

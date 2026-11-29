@@ -27,10 +27,7 @@ SCRIPT_FAST_PROCESS_TESTS := $(filter-out $(SCRIPT_ISOLATED_PROCESS_TESTS),$(wil
 	scripts/computer-test-isolation.test.ts \
 	scripts/check-web.test.ts \
 	scripts/development-workflow.test.ts
-SCRIPT_HEAVY_OTHER_TESTS := \
-	scripts/local-computer-windows-installer.test.ts \
-	scripts/local-computer-windows-native.test.ts \
-	$(SCRIPT_COMPUTER_RELEASE_TEST)
+SCRIPT_HEAVY_OTHER_TESTS := $(SCRIPT_COMPUTER_RELEASE_TEST)
 SCRIPT_HEAVY_TESTS := $(SCRIPT_INSTALLER_TEST) $(SCRIPT_HEAVY_OTHER_TESTS)
 SCRIPT_FAST_PARALLEL_TESTS := $(filter-out $(SCRIPT_HEAVY_TESTS) $(SCRIPT_FAST_PROCESS_TESTS) $(SCRIPT_ISOLATED_PROCESS_TESTS),$(wildcard scripts/*.test.ts))
 # Fast files that spawn child processes get the process timeout budget; the rest keep the 5s default.
@@ -142,7 +139,7 @@ check-desktop:
 check-computer-go:
 	cd apps/computer/local-daemon && go test ./... -run '^$$'
 	cd apps/computer/local-daemon && $(COMPUTER_TEST_RUNNER) go test ./internal/platform/...
-	cd apps/computer/local-daemon && $(COMPUTER_TEST_RUNNER) go test ./cmd/linger-computer-daemon ./cmd/linger-computer-launcher ./cmd/linger-pi-launcher ./cmd/linger-teamhub-launcher ./internal/computercli ./internal/computerconfig ./internal/daemon ./internal/linger/context ./internal/linger/assignment ./internal/linger/control ./internal/linger/registration ./internal/linger/localskills ./internal/linger/mcpproxy ./internal/linger/transport ./internal/linger/runtimehistory ./internal/linger/localtools ./internal/process ./internal/workspace ./internal/provider ./internal/provider/redact ./internal/permission ./internal/localmodels
+	cd apps/computer/local-daemon && $(COMPUTER_TEST_RUNNER) go test ./cmd/linger-computer-daemon ./internal/computercli ./internal/computerconfig ./internal/daemon ./internal/linger/context ./internal/linger/assignment ./internal/linger/control ./internal/linger/registration ./internal/linger/localskills ./internal/linger/mcpproxy ./internal/linger/transport ./internal/linger/runtimehistory ./internal/linger/localtools ./internal/process ./internal/workspace ./internal/provider ./internal/provider/redact ./internal/permission ./internal/localmodels
 	cd apps/computer/local-daemon && $(COMPUTER_TEST_RUNNER) go test ./internal/provider/native ./internal/uiruntime
 	python3 -m unittest discover -s apps/computer/local-daemon/internal/linger/localtools -p '*_test.py'
 

@@ -124,9 +124,8 @@ func newFixture(t *testing.T) *fixture {
 	f.deps = deps{
 		environment: map[string]string{}, goos: "darwin", workingDirectory: root, homeDirectory: f.home, hostName: "Test Mac",
 		stdin: strings.NewReader(""), stdout: &f.stdout, stderr: &f.stderr,
-		rawTerminal:      func() (func(), bool, error) { return nil, false, nil },
-		checkUserSession: func() error { return nil },
-		interruptible:    func(ctx context.Context) (context.Context, context.CancelFunc) { return context.WithCancel(ctx) },
+		rawTerminal:   func() (func(), bool, error) { return nil, false, nil },
+		interruptible: func(ctx context.Context) (context.Context, context.CancelFunc) { return context.WithCancel(ctx) },
 		checkRuntime: func(_ context.Context, runtimeType string, request runtimeRequest) (runtimeCheck, error) {
 			f.diagnoseInputs = append(f.diagnoseInputs, request.configuredPaths)
 			for _, diagnostic := range runtimeFixtures(request.configuredPaths) {

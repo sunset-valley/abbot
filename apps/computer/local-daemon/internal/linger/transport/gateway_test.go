@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -429,7 +430,7 @@ func TestRunnerHelloCarriesVerifiableDaemonIdentityProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wire.Platform != nativePlatform() {
+	if wire.Platform != runtime.GOOS {
 		t.Fatalf("runner hello platform=%q", wire.Platform)
 	}
 	if wire.RunnerID != "computer-local" || wire.ConnectionNonce != "nonce-proof" || wire.DaemonIdentity.Proof == "" {

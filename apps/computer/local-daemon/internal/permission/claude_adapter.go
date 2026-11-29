@@ -34,7 +34,7 @@ func ClaudeSharedTaskRules(writableRoot, readableRoot string) []string {
 }
 
 // claudeRuleRoots renders a directory and its resolved location as Claude
-// absolute path patterns ("//" + POSIX path; a Windows drive C: becomes /c).
+// absolute path patterns ("//" + POSIX path).
 func claudeRuleRoots(root string) []string {
 	if root == "" {
 		return nil
@@ -45,11 +45,7 @@ func claudeRuleRoots(root string) []string {
 	}
 	patterns := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
-		posix := filepath.ToSlash(candidate)
-		if volume := filepath.VolumeName(candidate); len(volume) == 2 && volume[1] == ':' {
-			posix = "/" + strings.ToLower(volume[:1]) + filepath.ToSlash(candidate[2:])
-		}
-		patterns = append(patterns, "/"+posix)
+		patterns = append(patterns, "/"+filepath.ToSlash(candidate))
 	}
 	return patterns
 }

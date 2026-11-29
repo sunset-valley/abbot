@@ -41,11 +41,8 @@ export const voiceWindowPosition = (
 });
 
 // How high the window floats: over the main window and every ordinary window.
-// Windows and Linux know only on top or not, but on Windows Electron moves a
-// window at the levels up to "status" behind the taskbar each time it is
-// activated (electron#34814), so there it takes the first level above them.
-// macOS keeps "floating", under menus and the Dock, and follows the person
-// across Spaces and full-screen apps instead.
+// Linux knows only on top or not. macOS keeps "floating", under menus and the
+// Dock, and follows the person across Spaces and full-screen apps.
 export type VoiceWindowLevel = "floating" | "pop-up-menu";
 export const voiceWindowLevel = (
   platform: VoiceWindowPlatform,
@@ -54,10 +51,8 @@ export const voiceWindowLevel = (
 // The window the page's request opens. It has no parent, so it neither
 // minimizes nor hides with the main window and the main window never covers
 // it; it is moved by its native title bar and only closed, never minimized,
-// so it cannot get lost behind other windows. Windows lists every window in
-// the taskbar; this one belongs to the main window's session, so it is left
-// out there.
-export const voiceWindowOptions = (platform: VoiceWindowPlatform) =>
+// so it cannot get lost behind other windows.
+export const voiceWindowOptions = () =>
   ({
     title: "Linger",
     // The page asks for the size of its content, as in a browser.
@@ -68,7 +63,6 @@ export const voiceWindowOptions = (platform: VoiceWindowPlatform) =>
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    skipTaskbar: platform === "win32",
     autoHideMenuBar: true,
   }) as const;
 
@@ -116,8 +110,7 @@ export function acceptVoiceWindow(
 // Floats `child` over other apps and ties it to `opener`. Returns a function
 // that closes it. Each event of `raiseOn` (the main window coming back or
 // taking focus, a screen being added, removed or rearranged) puts the window
-// on top again: Windows can drop a window out of the always-on-top band, and
-// asking again only restacks it without taking focus.
+// on top again: asking again only restacks it without taking focus.
 export function adoptVoiceWindow(
   child: BrowserWindow,
   opener: WebContents,

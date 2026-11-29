@@ -77,7 +77,7 @@ func TestLivePlaygroundReadsTaskOutputWithoutMetaMountAndRejectsOtherScopes(t *t
 	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestFileLink(t, outside, filepath.Join(taskDir, "link")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(taskDir, "link")); err != nil {
 		t.Fatal(err)
 	}
 	for _, filename := range []string{"../secret", outside, "link"} {

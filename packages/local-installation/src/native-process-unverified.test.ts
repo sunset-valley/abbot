@@ -28,44 +28,41 @@ function alive(pid: number): boolean {
   }
 }
 
-(process.platform === "win32" ? test.skip : test)(
-  "ends the launched supervisor and its service when their identity cannot be verified",
-  async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "native-unverified-"));
-    onTestFinished(async () => {
-      try {
-        execFileSync("pkill", ["-KILL", "-f", root]);
-      } catch {
-        // pkill exits 1 when nothing matched.
-      }
-      await rm(root, { recursive: true, force: true });
-    });
-    await expect(
-      startNativeProcess({
+test("ends the launched supervisor and its service when their identity cannot be verified", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "native-unverified-"));
+  onTestFinished(async () => {
+    try {
+      execFileSync("pkill", ["-KILL", "-f", root]);
+    } catch {
+      // pkill exits 1 when nothing matched.
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  await expect(
+    startNativeProcess({
+      root,
+      name: "postgres",
+      executable: process.execPath,
+      args: [
+        "-e",
+        "require('node:fs').writeFileSync('service.pid',String(process.pid));setInterval(()=>{},1000)",
+        // Names the root on its command line, so the check below finds it.
         root,
-        name: "postgres",
-        executable: process.execPath,
-        args: [
-          "-e",
-          "require('node:fs').writeFileSync('service.pid',String(process.pid));setInterval(()=>{},1000)",
-          // Names the root on its command line, so the check below finds it.
-          root,
-        ],
-        cwd: root,
-        env: process.env,
-      }),
-    ).rejects.toThrow("Native postgres identity could not be verified.");
-    const service = Number(
-      await readFile(path.join(root, "service.pid"), "utf8").catch(() => "0"),
-    );
-    // A service left running here held postmaster.pid against every retry.
-    if (service) await expect.poll(() => alive(service)).toBe(false);
-    await expect
-      .poll(() =>
-        execFileSync("ps", ["-axo", "stat=,command="], { encoding: "utf8" })
-          .split("\n")
-          .filter((line) => line.includes(root) && !/^\s*Z/.test(line)),
-      )
-      .toEqual([]);
-  },
-);
+      ],
+      cwd: root,
+      env: process.env,
+    }),
+  ).rejects.toThrow("Native postgres identity could not be verified.");
+  const service = Number(
+    await readFile(path.join(root, "service.pid"), "utf8").catch(() => "0"),
+  );
+  // A service left running here held postmaster.pid against every retry.
+  if (service) await expect.poll(() => alive(service)).toBe(false);
+  await expect
+    .poll(() =>
+      execFileSync("ps", ["-axo", "stat=,command="], { encoding: "utf8" })
+        .split("\n")
+        .filter((line) => line.includes(root) && !/^\s*Z/.test(line)),
+    )
+    .toEqual([]);
+});

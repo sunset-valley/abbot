@@ -13,8 +13,8 @@ import (
 const orphanedProjectionPrefix = "orphaned-projection-"
 
 // sameWorkspacePath reports whether a retained row names this workspace. One
-// directory has several spellings on Windows: letter case, an 8.3 short name,
-// or a path through a junction. Two existing paths that open the same
+// directory has several spellings: letter case on a case-insensitive volume,
+// or a path through a symbolic link. Two existing paths that open the same
 // directory are the same workspace.
 func sameWorkspacePath(retained, workspace string) bool {
 	if retained == workspace {
@@ -85,9 +85,8 @@ func setAsideOrphanedProjection(workspace string, mappings []Mapping) (string, e
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return destination, err
 		}
-		// The target is new, so this rename never replaces a directory; Windows
-		// refuses that. A file another process holds open fails the rename and
-		// the next Ensure tries again.
+		// The target is new, so this rename never replaces a directory. A
+		// failed rename is retried by the next Ensure.
 		if err := os.Rename(source, target); err != nil {
 			return destination, fmt.Errorf("set aside orphaned Context projection %s: %w", root, err)
 		}

@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -138,26 +137,12 @@ func ReadOverlay(stateDir string) *OverlayState {
 func pathWithin(prefix, candidate string) bool {
 	cleanPrefix := filepath.Clean(prefix)
 	cleanCandidate := filepath.Clean(candidate)
-	if runtime.GOOS == "windows" {
-		cleanPrefix = strings.ToLower(cleanPrefix)
-		cleanCandidate = strings.ToLower(cleanCandidate)
-	}
 	return cleanCandidate == cleanPrefix || strings.HasPrefix(cleanCandidate, cleanPrefix+string(filepath.Separator))
 }
 
 func hasManagedProfileSuffix(cleaned string, homes ...string) bool {
-	matchHome := func(part string) bool {
-		if runtime.GOOS == "windows" {
-			return slices.ContainsFunc(homes, func(home string) bool { return strings.EqualFold(part, home) })
-		}
-		return slices.Contains(homes, part)
-	}
-	matchSegment := func(part, want string) bool {
-		if runtime.GOOS == "windows" {
-			return strings.EqualFold(part, want)
-		}
-		return part == want
-	}
+	matchHome := func(part string) bool { return slices.Contains(homes, part) }
+	matchSegment := func(part, want string) bool { return part == want }
 	parts := strings.Split(filepath.ToSlash(cleaned), "/")
 	for i := range parts {
 		if !matchSegment(parts[i], "localmodels") {
@@ -411,13 +396,6 @@ func isSupersededHarnessPiPath(exe, harness, bundledPiVersion string) bool {
 	return !parseVersionName(version).isVersion || compareVersionNames(version, bundledPiVersion) <= 0
 }
 
-func executableNames(name string) []string {
-	if runtime.GOOS != "windows" || filepath.Ext(name) != "" {
-		return []string{name}
-	}
-	return []string{name + ".exe", name + ".com", name + ".cmd", name + ".bat", name + ".ps1"}
-}
-
 func isExecutableFile(candidate string) bool {
 	if candidate == "" || !filepath.IsAbs(candidate) {
 		return false
@@ -426,15 +404,12 @@ func isExecutableFile(candidate string) bool {
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	return runtime.GOOS == "windows" || info.Mode().Perm()&0o111 != 0
+	return info.Mode().Perm()&0o111 != 0
 }
 
 func harnessExecutableInDir(dir, rt string) string {
-	for _, name := range executableNames(rt) {
-		candidate := filepath.Join(dir, name)
-		if isExecutableFile(candidate) {
-			return candidate
-		}
+	if candidate := filepath.Join(dir, rt); isExecutableFile(candidate) {
+		return candidate
 	}
 	return ""
 }

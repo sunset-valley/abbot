@@ -35,7 +35,7 @@ describe("connector attachments", () => {
     const task = await root();
     await mkdir(path.join(cwd, "playground"));
     await writeFile(path.join(task, "report.md"), "task report");
-    await symlink(task, path.join(cwd, "playground", "workitem_1"), "junction");
+    await symlink(task, path.join(cwd, "playground", "workitem_1"));
 
     const paths = await validateLocalFiles(
       ["./playground/workitem_1/report.md"],

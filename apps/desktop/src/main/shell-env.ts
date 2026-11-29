@@ -76,7 +76,7 @@ interface FnmMultishellMatch {
 }
 
 function cleanPosixEntry(entry: string): string {
-  return process.platform === "win32" ? entry : path.posix.resolve(entry);
+  return path.posix.resolve(entry);
 }
 
 interface PreparedFnmLookup {
@@ -198,7 +198,6 @@ export const loginShellEnvironment = async (
   env: NodeJS.ProcessEnv = process.env,
   run: RunShell = runShell,
 ): Promise<Record<string, string> | undefined> => {
-  if (process.platform === "win32") return undefined;
   // Without SHELL (e.g. a stripped child environment) use the account shell.
   const shell = (env.SHELL ?? userShell())?.trim();
   if (!shell || !path.isAbsolute(shell)) return undefined;
@@ -320,44 +319,24 @@ const parseEnv = (text: string): Record<string, string> => {
   return variables;
 };
 
-export interface SearchPathOptions {
-  readonly platform?: NodeJS.Platform;
-}
-
-function pathImplForPlatform(
-  platform: NodeJS.Platform,
-): typeof path.posix | typeof path.win32 {
-  if (platform === process.platform) return path;
-  return platform === "win32" ? path.win32 : path.posix;
-}
-
-function resolveSearchPathKeyConfig(
+// Every case variant of PATH, joined, so a stray "Path" collapses into PATH.
+function resolveSearchPaths(
   source: Readonly<Record<string, string>>,
   login: Readonly<Record<string, string>> | undefined,
-  platform: NodeJS.Platform,
-  delimiter: string,
 ): {
-  readonly pathKey: string;
   readonly currentPath: string | undefined;
   readonly loginPath: string | undefined;
 } {
-  let pathKey = "PATH";
-  let matchedKey = false;
+  const delimiter = path.delimiter;
   const currentEntries: string[] = [];
   for (const [key, value] of Object.entries(source)) {
-    if (!/^path$/i.test(key)) continue;
-    if (!matchedKey && platform === "win32") {
-      pathKey = key;
-      matchedKey = true;
-    }
-    if (value) currentEntries.push(value);
+    if (/^path$/i.test(key) && value) currentEntries.push(value);
   }
   const loginEntries: string[] = [];
   for (const [key, value] of Object.entries(login ?? {})) {
     if (/^path$/i.test(key) && value) loginEntries.push(value);
   }
   return {
-    pathKey,
     currentPath:
       currentEntries.length > 0 ? currentEntries.join(delimiter) : undefined,
     loginPath:
@@ -372,28 +351,19 @@ export const runtimeSearchPath = (
   current: string | undefined,
   login: string | undefined,
   home = os.homedir(),
-  options?: SearchPathOptions,
 ): string => {
-  const platform = options?.platform ?? process.platform;
-  const pathImpl = pathImplForPlatform(platform);
   const directories = [
-    ...(login ?? "").split(pathImpl.delimiter),
-    ...(current ?? "").split(pathImpl.delimiter),
-    ...(platform === "win32"
-      ? []
-      : COMMON_DIRECTORIES.map((directory) =>
-          directory.startsWith("~/")
-            ? pathImpl.join(home, directory.slice(2))
-            : directory,
-        )),
+    ...(login ?? "").split(path.delimiter),
+    ...(current ?? "").split(path.delimiter),
+    ...COMMON_DIRECTORIES.map((directory) =>
+      directory.startsWith("~/")
+        ? path.join(home, directory.slice(2))
+        : directory,
+    ),
   ]
-    .filter((directory) => directory && pathImpl.isAbsolute(directory))
-    .map((directory) =>
-      platform === "win32"
-        ? directory
-        : resolveFnmMultishellEntrySync(directory),
-    );
-  return [...new Set(directories)].join(pathImpl.delimiter);
+    .filter((directory) => directory && path.isAbsolute(directory))
+    .map((directory) => resolveFnmMultishellEntrySync(directory));
+  return [...new Set(directories)].join(path.delimiter);
 };
 
 // An app opened from an agent session's terminal (e.g. `open -a` inside
@@ -420,10 +390,7 @@ export const withLoginShell = (
   env: Readonly<Record<string, string>>,
   login: Readonly<Record<string, string>> | undefined,
   home = os.homedir(),
-  options?: SearchPathOptions,
 ): Record<string, string> => {
-  const platform = options?.platform ?? process.platform;
-  const pathImpl = pathImplForPlatform(platform);
   const merged = withoutParentAgentSession(env);
   for (const [key, value] of Object.entries(login ?? {}))
     if (
@@ -432,15 +399,10 @@ export const withLoginShell = (
       !/^path$/i.test(key)
     )
       merged[key] = value;
-  const { pathKey, currentPath, loginPath } = resolveSearchPathKeyConfig(
-    env,
-    login,
-    platform,
-    pathImpl.delimiter,
-  );
+  const { currentPath, loginPath } = resolveSearchPaths(env, login);
   for (const key of Object.keys(merged)) {
     if (/^path$/i.test(key)) delete merged[key];
   }
-  merged[pathKey] = runtimeSearchPath(currentPath, loginPath, home, options);
+  merged.PATH = runtimeSearchPath(currentPath, loginPath, home);
   return merged;
 };

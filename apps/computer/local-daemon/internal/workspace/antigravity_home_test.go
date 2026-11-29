@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -289,7 +288,7 @@ func TestAntigravityRuntimeHomeSyncsSettingsChangesAndDeletions(t *testing.T) {
 func TestAntigravityRuntimeHomeWorksWithoutUserGeminiDir(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "runtime-homes")
 	userHome := t.TempDir()
-	env := map[string]string{"USERPROFILE": userHome}
+	env := map[string]string{"HOME": userHome}
 	identity := antigravityTestIdentity()
 
 	retires := 0
@@ -431,7 +430,7 @@ func TestAntigravityRuntimeHomeRejectsUnsafePathsAndSeedFiles(t *testing.T) {
 					if err := os.MkdirAll(homePath, 0o700); err != nil {
 						return err
 					}
-					return createTestDirectoryLink(outside, AntigravityGeminiDir(homePath))
+					return os.Symlink(outside, AntigravityGeminiDir(homePath))
 				},
 			},
 			{
@@ -440,7 +439,7 @@ func TestAntigravityRuntimeHomeRejectsUnsafePathsAndSeedFiles(t *testing.T) {
 					if err := os.MkdirAll(AntigravityGeminiDir(homePath), 0o700); err != nil {
 						return err
 					}
-					return createTestDirectoryLink(outside, AntigravityAppDataDir(homePath))
+					return os.Symlink(outside, AntigravityAppDataDir(homePath))
 				},
 			},
 		} {
@@ -453,9 +452,6 @@ func TestAntigravityRuntimeHomeRejectsUnsafePathsAndSeedFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := tc.setup(homePath); err != nil {
-					if runtime.GOOS == "windows" {
-						t.Skipf("symlink unavailable on Windows: %v", err)
-					}
 					t.Fatal(err)
 				}
 				if _, err := PrepareAntigravityRuntimeHome(context.Background(), root, map[string]string{"HOME": userHome}, identity, nil); err == nil {
@@ -468,25 +464,15 @@ func TestAntigravityRuntimeHomeRejectsUnsafePathsAndSeedFiles(t *testing.T) {
 
 func TestAntigravityUserAppDataDir(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "user-home")
-	userProfile := filepath.Join(t.TempDir(), "user-profile")
-
-	if got := AntigravityUserAppDataDir(map[string]string{"HOME": "  " + home + "  ", "USERPROFILE": userProfile}); got != filepath.Join(home, ".gemini", "antigravity-cli") {
-		t.Fatalf("HOME dir = %q, want %q", got, filepath.Join(home, ".gemini", "antigravity-cli"))
+	want := filepath.Join(home, ".gemini", "antigravity-cli")
+	if got := AntigravityUserAppDataDir(map[string]string{"HOME": "  " + home + "  "}); got != want {
+		t.Fatalf("HOME dir = %q, want %q", got, want)
 	}
-	if got := AntigravityUserAppDataDir(map[string]string{"HOME": "   ", "USERPROFILE": " " + userProfile + " "}); got != filepath.Join(userProfile, ".gemini", "antigravity-cli") {
-		t.Fatalf("USERPROFILE fallback = %q, want %q", got, filepath.Join(userProfile, ".gemini", "antigravity-cli"))
+	if got := AntigravityUserAppDataDir(map[string]string{"Home": home}); got != want {
+		t.Fatalf("case-insensitive Home = %q, want %q", got, want)
 	}
-	if got := AntigravityUserAppDataDir(map[string]string{"UserProfile": " " + userProfile + " "}); got != filepath.Join(userProfile, ".gemini", "antigravity-cli") {
-		t.Fatalf("case-insensitive UserProfile = %q, want %q", got, filepath.Join(userProfile, ".gemini", "antigravity-cli"))
-	}
-	if got := AntigravityUserAppDataDir(map[string]string{"Home": home, "UserProfile": userProfile}); got != filepath.Join(home, ".gemini", "antigravity-cli") {
-		t.Fatalf("case-insensitive Home precedence = %q, want %q", got, filepath.Join(home, ".gemini", "antigravity-cli"))
-	}
-	if got := AntigravityUserAppDataDir(map[string]string{"HOME": home, "Home": userProfile}); got != filepath.Join(home, ".gemini", "antigravity-cli") {
-		t.Fatalf("exact HOME precedence = %q, want %q", got, filepath.Join(home, ".gemini", "antigravity-cli"))
-	}
-	if got := AntigravityUserAppDataDir(map[string]string{"HOME": " ", "USERPROFILE": ""}); got != "" {
-		t.Fatalf("empty env = %q, want empty", got)
+	if got := AntigravityUserAppDataDir(map[string]string{"HOME": "   "}); got != "" {
+		t.Fatalf("blank HOME = %q, want empty", got)
 	}
 }
 

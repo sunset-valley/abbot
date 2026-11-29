@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -16,9 +15,6 @@ import (
 func prepareManagedToolsEnvironment(ctx context.Context, environment map[string]string, executable string) (string, error) {
 	if strings.TrimSpace(environment["LINGER_CLI_RELEASE_ID"]) == "" {
 		return "", nil
-	}
-	if runtime.GOOS == "windows" {
-		return "", errors.New("managed business CLIs currently require Linux or macOS preview")
 	}
 	bundle := filepath.Clean(filepath.Join(filepath.Dir(executable), ".."))
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)

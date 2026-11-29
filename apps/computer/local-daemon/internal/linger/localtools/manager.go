@@ -677,11 +677,7 @@ type playwrightLaunch struct {
 // name to. TMPDIR can contain a long Computer state path, exceeding Unix
 // limits.
 func playwrightSocketsDir() (string, error) {
-	base := os.TempDir()
-	if runtime.GOOS != "windows" {
-		base = "/tmp"
-	}
-	return os.MkdirTemp(base, "linger-pw-")
+	return os.MkdirTemp("/tmp", "linger-pw-")
 }
 
 func (m *Manager) startPlaywright(ctx context.Context, launch playwrightLaunch) (*mcpClient, error) {

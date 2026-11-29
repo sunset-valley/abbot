@@ -1,7 +1,5 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 const cli = new URL("../dist/bundle/cli/", import.meta.url);
 await mkdir(cli, { recursive: true });
@@ -80,28 +78,3 @@ await writeFile(
   { mode: 0o755 },
 );
 await chmod(new URL("teamhub", cli), 0o755);
-
-if (process.platform === "win32") {
-  const flagIndex = process.argv.indexOf("--local-daemon-dir");
-  const localDaemonDir =
-    flagIndex >= 0 && process.argv[flagIndex + 1]
-      ? process.argv[flagIndex + 1]
-      : fileURLToPath(new URL("../local-daemon/", import.meta.url));
-  const result = spawnSync(
-    "go",
-    [
-      "build",
-      "-trimpath",
-      "-o",
-      fileURLToPath(new URL("teamhub.exe", cli)),
-      "./cmd/linger-computer-launcher",
-    ],
-    {
-      cwd: localDaemonDir,
-      env: { ...process.env, CGO_ENABLED: "0" },
-      stdio: "inherit",
-    },
-  );
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error("Native CLI launcher build failed");
-}

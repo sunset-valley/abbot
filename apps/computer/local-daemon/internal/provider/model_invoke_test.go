@@ -487,7 +487,7 @@ func TestModelInvokerWorkspaceModeRoundTripsFiles(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(command.Dir, "pages", "a.json"), []byte(`{"page":1}`), 0o600); err != nil {
 			return err
 		}
-		if err := createTestModelFileLink(t, filepath.Join(command.Dir, "pages", "link")); err != nil {
+		if err := os.Symlink("/etc/hosts", filepath.Join(command.Dir, "pages", "link")); err != nil {
 			return err
 		}
 		return os.WriteFile(argValue(command.Args, "-o"), []byte("done"), 0o600)
@@ -582,15 +582,6 @@ func TestCodexInvokeEventsSkipOversizedLines(t *testing.T) {
 	}
 	if usage := events.usage(); usage == nil || usage.InputTokens != 1 || usage.OutputTokens != 2 {
 		t.Fatalf("usage = %+v", usage)
-	}
-}
-
-func TestCodexInvokeSandboxConfigKeepsWindowsUnelevated(t *testing.T) {
-	if args := codexInvokeSandboxConfig("windows"); !slices.Equal(args, []string{"--config", `windows.sandbox="unelevated"`}) {
-		t.Fatalf("windows args = %q", args)
-	}
-	if args := codexInvokeSandboxConfig("darwin"); args != nil {
-		t.Fatalf("darwin args = %q", args)
 	}
 }
 

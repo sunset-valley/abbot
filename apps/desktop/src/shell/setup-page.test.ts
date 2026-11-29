@@ -803,7 +803,6 @@ describe("setup page permissions", () => {
       document.querySelector('[data-step="permissions"]')!.textContent!;
     for (const [platform, place] of [
       ["darwin", "menu bar"],
-      ["win32", "system tray"],
       ["linux", "system tray"],
     ] as const) {
       await openPage({ ...welcome(codex), platform }, "welcome");
@@ -1032,20 +1031,16 @@ describe("setup page installation failure plan", () => {
   });
 
   it("shows data-kept guidance on installation failure and restores progress text on retry", async () => {
-    const folder = "D:\\Software\\Linger";
-    const errorMessage = `Windows private path validation failed: ${folder} is inside a linked folder. Use a current-user owned local directory without links or shared access.`;
+    const folder = "/srv/linger";
+    const errorMessage = `${folder}: Linger can't write to this folder. Choose another one.`;
     const base = state("failed");
     const failedState: SetupState = {
       ...base,
-      platform: "win32",
+      platform: "linux",
       localServer: {
         ...base.localServer,
         message: errorMessage,
         location: { path: folder, custom: true },
-        refusal: {
-          code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-          reason: "UNSAFE_PARENT_LINK",
-        },
       },
     };
     const { push } = await openPage(failedState);

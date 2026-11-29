@@ -81,7 +81,7 @@ func runFakeTool(args []string) int {
 			fmt.Fprintln(os.Stderr, "error: library status failed: /private/path")
 			return exit
 		}
-		status, err := readFileRetrying(filepath.Join(state, "status.json"))
+		status, err := os.ReadFile(filepath.Join(state, "status.json"))
 		if err != nil {
 			return 1
 		}
@@ -119,19 +119,6 @@ func runFakeTool(args []string) int {
 	return script.Exit
 }
 
-func readFileRetrying(path string) ([]byte, error) {
-	// On Windows, a concurrent atomic rename can transiently reject opens
-	// with a sharing violation; retry briefly unless the file is absent.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		data, err := os.ReadFile(path)
-		if err == nil || os.IsNotExist(err) || !time.Now().Before(deadline) {
-			return data, err
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 func writeFileAtomic(dir, name string, data []byte) error {
 	temp, err := os.CreateTemp(dir, "."+name+".*.tmp")
 	if err != nil {
@@ -154,21 +141,11 @@ func writeFileAtomic(dir, name string, data []byte) error {
 	if err := os.Chmod(tmpPath, 0o600); err != nil {
 		return err
 	}
-	target := filepath.Join(dir, name)
-	// On Windows, replacing a file opened by a concurrent status subprocess
-	// can fail transiently with a sharing or access error.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		err = os.Rename(tmpPath, target)
-		if err == nil {
-			cleanup = false
-			return nil
-		}
-		if !time.Now().Before(deadline) {
-			return err
-		}
-		time.Sleep(5 * time.Millisecond)
+	if err := os.Rename(tmpPath, filepath.Join(dir, name)); err != nil {
+		return err
 	}
+	cleanup = false
+	return nil
 }
 
 func waitForGateRemoval(gatePath string, timeout time.Duration) {

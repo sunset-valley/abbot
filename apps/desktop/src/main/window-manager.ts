@@ -87,15 +87,6 @@ const chrome = (platform: NodeJS.Platform): BaseWindowConstructorOptions => {
       titleBarStyle: "hiddenInset",
       trafficLightPosition: { x: 14, y: 13 },
     };
-  if (platform === "win32")
-    return {
-      titleBarStyle: "hidden",
-      titleBarOverlay: {
-        color: CANVAS,
-        symbolColor: "#404040",
-        height: TITLEBAR_HEIGHT - 1,
-      },
-    };
   return { frame: false };
 };
 
@@ -142,8 +133,8 @@ const extractAssetPaths = (documentHtml: string): string[] => {
   return [...paths];
 };
 
-// The main window. Native window controls stay native (macOS
-// traffic lights, the Windows caption overlay); Linux gets drawn controls.
+// The main window. macOS keeps its native traffic lights; Linux gets drawn
+// controls.
 // Closing hides the window; the tray keeps the app running.
 export class WindowManagerModule implements Module {
   readonly name = "WindowManager";
@@ -661,7 +652,7 @@ export class WindowManagerModule implements Module {
         return {
           action: "allow",
           overrideBrowserWindowOptions: {
-            ...voiceWindowOptions(process.platform),
+            ...voiceWindowOptions(),
             backgroundColor: CANVAS,
           },
         };

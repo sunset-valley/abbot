@@ -76,12 +76,6 @@ teamhub agent create --name 'Reviewer' --description 'Checks patches' --prompt-f
 teamhub agent update --agent-id <actor-id> --prompt-file ./reviewer.md --json
 ```
 
-## Windows Subsystem for Linux
-
-When Pi runs the Desktop TeamHub CLI from WSL, use Linux paths directly for Room message attachments (`--attach` and JSON `content-path`), command input files (`--file`, `--prompt-file`), and `docs` file and image arguments. Quote paths with spaces. Message text is passed through as text.
-
-Connected application commands may have their own file options. For those options, convert an absolute Linux path explicitly, for example `gdrive download ... --output "$(wslpath -w /home/me/report.pdf)"`.
-
 ## Connected applications
 
 Nine applications have dedicated commands: Gmail, Outlook (mail via `teamhub outlook` and calendar via `teamhub outlook-calendar`), Feishu Mail (`teamhub feishu-mail`), Slack, Google Calendar, Notion, Google Drive, Figma and GitHub. `teamhub gmail --help` and `teamhub outlook-calendar --help` discover them offline, and each command keeps its own help, examples and Composio support boundary.

@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,9 +20,6 @@ import (
 )
 
 func TestRuntimeMonitorBoundsTransientAuthenticationProbeFailures(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	// Every scenario runs one shared executable: macOS scans each new
 	// executable on its first launch.
 	fixtures := t.TempDir()
@@ -97,9 +93,6 @@ fi
 }
 
 func TestRuntimeMonitorRecoversCodexAuthenticationWithoutRestart(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	codex := filepath.Join(root, "codex")
 	loginMarker := filepath.Join(root, "logged-in")
@@ -217,14 +210,11 @@ func TestRuntimeMonitorSkipsFullRefreshWhileOperationsAreActive(t *testing.T) {
 }
 
 func TestChangedInstallationsNoticesAnInstallOrUpgrade(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	directory := t.TempDir()
 	agy := filepath.Join(directory, "agy")
 	options := DiscoveryOptions{Environment: map[string]string{"HOME": t.TempDir()}}
 	missing := RuntimeDiagnostic{Type: "antigravity", Status: "not_installed", searchPath: directory}
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options, nil); len(changed) != 0 {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options); len(changed) != 0 {
 		t.Fatalf("changed = %v before any install", changed)
 	}
 	writeExecutable := func(content string) {
@@ -239,7 +229,7 @@ func TestChangedInstallationsNoticesAnInstallOrUpgrade(t *testing.T) {
 		}
 	}
 	writeExecutable("#!/bin/sh\necho 1.5.0\n")
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options, nil); !reflect.DeepEqual(changed, []string{"antigravity"}) {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options); !reflect.DeepEqual(changed, []string{"antigravity"}) {
 		t.Fatalf("changed = %v after install, want antigravity", changed)
 	}
 	canonical, err := canonicalExecutable(agy)
@@ -251,19 +241,16 @@ func TestChangedInstallationsNoticesAnInstallOrUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := RuntimeDiagnostic{Type: "antigravity", Status: "incompatible", searchPath: directory, ExecutablePath: canonical, executable: info}
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{old}, options, nil); len(changed) != 0 {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{old}, options); len(changed) != 0 {
 		t.Fatalf("changed = %v for an untouched old install", changed)
 	}
 	writeExecutable("#!/bin/sh\necho 1.5.16\n")
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{old}, options, nil); !reflect.DeepEqual(changed, []string{"antigravity"}) {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{old}, options); !reflect.DeepEqual(changed, []string{"antigravity"}) {
 		t.Fatalf("changed = %v after an upgrade in place, want antigravity", changed)
 	}
 }
 
 func TestRuntimeMonitorRediscoversANewInstallWhileOperationsAreActive(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	directory := t.TempDir()
 	if err := os.WriteFile(filepath.Join(directory, "agy"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -306,9 +293,6 @@ func TestRuntimeMonitorRediscoversANewInstallWhileOperationsAreActive(t *testing
 // A long-running provider blocks full discovery; an authentication transport
 // failure must still recover from its cached, previously verified executable.
 func TestRuntimeMonitorRecoversFailedAuthenticationWhileOperationIsActive(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	codex := filepath.Join(root, "codex")
 	attemptFile := filepath.Join(root, "attempt")
@@ -417,9 +401,6 @@ func TestRuntimeMonitorRunsARequestedFullRefreshBeforeItsSchedule(t *testing.T) 
 }
 
 func TestRuntimeMonitorAppliesShapeOnAuthAndFullRefreshes(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	root := t.TempDir()
 	piAgentDir := filepath.Join(root, ".pi", "agent")
 	if err := os.MkdirAll(piAgentDir, 0o700); err != nil {
@@ -560,9 +541,6 @@ done
 }
 
 func TestRuntimeMonitorSkipsAllRefreshesWhenRefreshDisallowed(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	root := t.TempDir()
 	claude := filepath.Join(root, "claude")
 	authTrace := filepath.Join(root, "auth-trace")
@@ -612,9 +590,6 @@ echo '{"loggedIn":true}'
 // authentication refreshes: Pi stays ready while the Shape adds a model, and
 // returns to signed out on the next refresh once it stops.
 func TestRuntimeMonitorProbesFromTheUnshapedResult(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell")
-	}
 	root := t.TempDir()
 	piAgentDir := filepath.Join(root, ".pi", "agent")
 	if err := os.MkdirAll(piAgentDir, 0o700); err != nil {
@@ -761,9 +736,6 @@ func TestRuntimeMonitorComparesAgainstTheInitialPublishedResult(t *testing.T) {
 }
 
 func TestRuntimeMonitorWithDefaultDiscoverReusesTerminalEnvironmentCache(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	binV1 := filepath.Join(root, "bin-v1")
 	binV2 := filepath.Join(root, "bin-v2")
@@ -944,9 +916,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestRuntimeMonitorCreatesInternalTerminalCacheWhenNil(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	prevSystemRoot := macApplicationSystemRoot
 	macApplicationSystemRoot = root
@@ -1034,9 +1003,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestRuntimeMonitorForceRecapturesTerminalEnvOnExecutableReplacement(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	prevSystemRoot := macApplicationSystemRoot
 	macApplicationSystemRoot = root
@@ -1147,9 +1113,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestRuntimeMonitorChangedInstallationsReusesTerminalEnvironmentCache(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX terminal fixture")
-	}
 	root := t.TempDir()
 	prevSystemRoot := macApplicationSystemRoot
 	macApplicationSystemRoot = root
@@ -1263,9 +1226,6 @@ exec /bin/sh -c "$2"
 }
 
 func TestChangedInstallationsRespectsBundledPaths(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	root := t.TempDir()
 	emptyPath := filepath.Join(root, "empty")
 	bundledBin := filepath.Join(root, "bundled")
@@ -1280,21 +1240,18 @@ func TestChangedInstallationsRespectsBundledPaths(t *testing.T) {
 		BundledPaths: map[string]string{"pi": bundledPi},
 		Environment:  map[string]string{"HOME": filepath.Join(root, "home")},
 	}
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options, nil); len(changed) != 0 {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options); len(changed) != 0 {
 		t.Fatalf("changed = %v before bundled pi exists", changed)
 	}
 	if err := os.WriteFile(bundledPi, []byte("#!/bin/sh\necho 1.5.2\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options, nil); !reflect.DeepEqual(changed, []string{"pi"}) {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options); !reflect.DeepEqual(changed, []string{"pi"}) {
 		t.Fatalf("changed = %v after bundled pi appears, want [pi]", changed)
 	}
 }
 
 func TestChangedInstallationsRespectsManagedPaths(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	root := t.TempDir()
 	emptyPath := filepath.Join(root, "empty")
 	managedBin := filepath.Join(root, "managed")
@@ -1309,21 +1266,18 @@ func TestChangedInstallationsRespectsManagedPaths(t *testing.T) {
 		ManagedPaths: map[string]string{"pi": managedPi},
 		Environment:  map[string]string{"HOME": filepath.Join(root, "home")},
 	}
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options, nil); len(changed) != 0 {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options); len(changed) != 0 {
 		t.Fatalf("changed = %v before managed pi exists", changed)
 	}
 	if err := os.WriteFile(managedPi, []byte("#!/bin/sh\necho 1.7.0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options, nil); !reflect.DeepEqual(changed, []string{"pi"}) {
+	if changed := changedInstallations(t.Context(), []RuntimeDiagnostic{missing}, options); !reflect.DeepEqual(changed, []string{"pi"}) {
 		t.Fatalf("changed = %v after managed pi appears, want [pi]", changed)
 	}
 }
 
 func TestChangedInstallationsDetectsFallbackAppearingBehindIncompatibleShim(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX scripts and symlinks")
-	}
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	shimDir := filepath.Join(root, "shims")
@@ -1347,12 +1301,12 @@ func TestChangedInstallationsDetectsFallbackAppearingBehindIncompatibleShim(t *t
 	if len(initial.Diagnostics) != 1 || initial.Diagnostics[0].Status != "incompatible" {
 		t.Fatalf("initial diagnostic = %+v, want incompatible", initial.Diagnostics)
 	}
-	if changed := changedInstallations(t.Context(), initial.Diagnostics, options, nil); len(changed) != 0 {
+	if changed := changedInstallations(t.Context(), initial.Diagnostics, options); len(changed) != 0 {
 		t.Fatalf("changed = %v before fallback candidate exists", changed)
 	}
 
 	writeFakePiScript(t, filepath.Join(fallbackDir, "pi"), "1.5.2")
-	if changed := changedInstallations(t.Context(), initial.Diagnostics, options, nil); !reflect.DeepEqual(changed, []string{"pi"}) {
+	if changed := changedInstallations(t.Context(), initial.Diagnostics, options); !reflect.DeepEqual(changed, []string{"pi"}) {
 		t.Fatalf("changed = %v after fallback pi appears behind shim, want [pi]", changed)
 	}
 }
@@ -1361,16 +1315,13 @@ func TestChangedInstallationsDetectsFallbackAppearingBehindIncompatibleShim(t *t
 // candidates behind it never start a rediscovery. Without one, any candidate
 // may become the first usable one.
 func TestRuntimeWatchIgnoresCandidatesBehindTheSelectedOne(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX scripts and symlinks")
-	}
 	rewrite := func(t *testing.T, target string) {
 		t.Helper()
 		writeFakePiScript(t, target, "1.5.20")
 	}
 	changed := func(t *testing.T, diagnostics []RuntimeDiagnostic, options DiscoveryOptions) []string {
 		t.Helper()
-		return changedInstallations(t.Context(), diagnostics, options, nil)
+		return changedInstallations(t.Context(), diagnostics, options)
 	}
 	unchanged := func(t *testing.T, diagnostics []RuntimeDiagnostic, options DiscoveryOptions, after string) {
 		t.Helper()
@@ -1824,9 +1775,6 @@ func TestRuntimeMonitorProbesANewlyActiveRuntimeAtOnce(t *testing.T) {
 
 // Authentication refreshes skip a ready Runtime no Agent uses.
 func TestRuntimeMonitorSkipsAuthenticationProbesOfUnusedRuntimes(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX script")
-	}
 	for _, tc := range []struct {
 		name   string
 		active []string

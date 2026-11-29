@@ -256,8 +256,8 @@ export class JobManager {
     const failed = () => {
       record.controller.abort();
     };
-    // Windows protects every job file with a PowerShell call, so progress
-    // is saved at most once a second; any other event is saved at once.
+    // Progress is saved at most once a second, so a download does not rewrite
+    // the private job file for every chunk; any other event is saved at once.
     // start() saves these events once the private input is durable. Publishing
     // a job first would leave an unreadable record if that initial save fails.
     if (!record.starting) {

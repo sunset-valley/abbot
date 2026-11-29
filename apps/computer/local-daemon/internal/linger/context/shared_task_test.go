@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/workspace"
 )
 
 const (
@@ -120,7 +117,7 @@ func TestSharedTaskLinksShareOneTaskBetweenTwoContexts(t *testing.T) {
 	if err != nil || !realDirectory(info) {
 		t.Fatalf("alter_ego Task directory: %v %v", info, err)
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+	if info.Mode().Perm() != 0o700 {
 		t.Fatalf("Task directory mode = %v", info.Mode().Perm())
 	}
 	alterLink := filepath.Join(alter.WorkspacePath, "playground", "task-1")
@@ -436,7 +433,7 @@ func TestSharedTaskEntryOccupiedByUserContentIsAConflict(t *testing.T) {
 	}
 	foreign := t.TempDir()
 	foreignLink := filepath.Join(meta.WorkspacePath, "playground", "task-4")
-	if err := workspace.CreateDirectoryLink(foreign, foreignLink); err != nil {
+	if err := os.Symlink(foreign, foreignLink); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"task-2", "task-3", "task-4"} {
@@ -500,26 +497,6 @@ func TestMetaDiscoveryRestoresARemovedTaskLink(t *testing.T) {
 		info, err := os.Lstat(link)
 		return err == nil && directoryLink(info)
 	})
-
-	// A crash inside a Windows junction creation leaves an empty directory.
-	// Discovery may relink between the two steps, so retry until the
-	// directory takes the place.
-	for attempt := 0; ; attempt++ {
-		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		err := os.Mkdir(link, 0o700)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, os.ErrExist) || attempt == 10 {
-			t.Fatal(err)
-		}
-	}
-	waitFor(t, 2*time.Second, "link over a half-created junction", func() bool {
-		info, err := os.Lstat(link)
-		return err == nil && directoryLink(info)
-	})
 }
 
 func TestForgottenAgentAndGenerationCleanupKeepSharedTaskFiles(t *testing.T) {
@@ -545,14 +522,14 @@ func TestForgottenAgentAndGenerationCleanupKeepSharedTaskFiles(t *testing.T) {
 	if err := os.MkdirAll(generation, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := workspace.CreateDirectoryLink(filepath.Dir(report), filepath.Join(generation, "task-1")); err != nil {
+	if err := os.Symlink(filepath.Dir(report), filepath.Join(generation, "task-1")); err != nil {
 		t.Fatal(err)
 	}
 	if err := removeGeneration(generation); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(report)
-	if err != nil || !readsAs(report, "kept")() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+	if err != nil || !readsAs(report, "kept")() || (info.Mode().Perm() != 0o600) {
 		t.Fatalf("generation cleanup touched the Task: %v %v", info, err)
 	}
 }

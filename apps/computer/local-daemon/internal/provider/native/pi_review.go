@@ -114,7 +114,7 @@ func (t *piTurn) review(payload string) piVerdict {
 	if json.Unmarshal([]byte(payload), &call) != nil || call.ToolName == "" {
 		return piVerdict{Message: "The tool call could not be read for permission review"}
 	}
-	isCommand := call.ToolName == "bash" || call.ToolName == "powershell"
+	isCommand := call.ToolName == "bash"
 	verdict := t.reviewer.Review(t.runCtx, toolReview("pi", call.ToolName, isCommand, call.Input, t.dir))
 	return piVerdict{Allow: verdict.Decision == permission.Allow, Message: verdict.Message}
 }

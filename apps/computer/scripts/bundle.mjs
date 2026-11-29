@@ -26,9 +26,8 @@ const output = path.join(root, "dist/bundle");
 const manifest = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),
 );
-const executable = process.platform === "win32" ? ".exe" : "";
-const daemonName = `daemon/linger-computer-daemon${executable}`;
-const cliName = `cli/linger-computer${executable}`;
+const daemonName = "daemon/linger-computer-daemon";
+const cliName = "cli/linger-computer";
 await rm(output, { recursive: true, force: true });
 await mkdir(path.join(output, "cli"), { recursive: true });
 await stageManagedToolsRuntime(path.join(output, "cli"));
@@ -90,9 +89,7 @@ const entries = [
   ...MANAGED_TOOLS_RUNTIME_FILES.map((name) => `cli/${name}`),
   daemonName,
   "cli/teamhub",
-  ...(process.platform === "win32"
-    ? ["cli/teamhub.exe", "runtime/bin/node.exe"]
-    : ["runtime/bin/node"]),
+  "runtime/bin/node",
   "runtime/LICENSE",
   "cli/teamhub-assets.json",
   // The Daemon derives its TeamHub command allow rules from this manifest.

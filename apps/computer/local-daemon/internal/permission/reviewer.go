@@ -77,13 +77,6 @@ func (r *Reviewer) Review(ctx context.Context, request Request) Verdict {
 		case ShellRunAlone:
 			return Verdict{Decision: Deny, Message: RunAloneMessage(confirm)}
 		}
-	case "PowerShell":
-		switch decision, confirm := ShellPowerShell(request.Action.Command, r.TeamHubCommands); decision {
-		case ShellAllow:
-			return Verdict{Decision: Allow}
-		case ShellRunAlone:
-			return Verdict{Decision: Deny, Message: RunAloneMessage(confirm)}
-		}
 	}
 	reuseKey, reusable := GUIReuseKey(request.Action.Tool, request.Action.Input)
 	if reusable && r.reused(reuseKey) {

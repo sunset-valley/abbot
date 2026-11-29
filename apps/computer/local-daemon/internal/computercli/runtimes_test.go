@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -15,9 +14,6 @@ func TestBundledRuntimePathsForExecutableResolvesCLIInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	ext := ""
-	if runtime.GOOS == "windows" {
-		ext = ".exe"
-	}
 	cli := filepath.Join(root, "cli", "linger-computer"+ext)
 	node := filepath.Join(root, "runtime", "bin", "node"+ext)
 	tools := filepath.Join(root, "cli", "computer-tools")
@@ -71,9 +67,6 @@ func TestBundledRuntimePathsForExecutableResolvesCLIInstallation(t *testing.T) {
 }
 
 func TestDiagnoseRuntimesDiscoversBundledPiWhenMissingFromPATH(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX shell script")
-	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

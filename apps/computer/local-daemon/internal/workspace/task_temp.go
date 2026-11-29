@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
@@ -80,9 +79,6 @@ func RemoveTaskTempDir(dir string) error {
 		// RemoveAll removes a symlink itself and never descends into its target.
 		child := filepath.Join(dir, entry.Name())
 		if err := os.RemoveAll(child); err != nil {
-			if runtime.GOOS == "windows" {
-				return err
-			}
 			makeOwnerWritable(child)
 			if retryErr := os.RemoveAll(child); retryErr != nil {
 				return retryErr
@@ -146,8 +142,8 @@ func PruneTaskTempDirs(base string, logger *slog.Logger) (removed int, freedByte
 			continue
 		}
 		size := regularFileBytes(dir)
-		// Windows cannot finish deleting a directory with an open handle. A
-		// published directory is never claimed again, so this cannot race.
+		// The lock is released before removal; a published directory is never
+		// claimed again, so this cannot race.
 		privatefs.ReleaseLock(lock)
 		if err := RemoveTaskTempDir(dir); err != nil {
 			if logger != nil {

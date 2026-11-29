@@ -61,7 +61,7 @@ describe("readDevLocalmodelsOverride", () => {
     ).toThrow(/absolute paths/i);
   });
 
-  it("reads absolute POSIX and Windows paths with installer layout directories", () => {
+  it("reads absolute paths with installer layout directories", () => {
     expect(
       readDevLocalmodelsOverride(
         {
@@ -69,29 +69,12 @@ describe("readDevLocalmodelsOverride", () => {
           LINGER_LOCALMODELS_DEV_MODULE_DIR: "/src/llm-inference-lab",
         },
         "/tmp/dev-home",
-        path.posix,
       ),
     ).toEqual({
       python: "/opt/venv/bin/python",
       moduleDirectory: "/src/llm-inference-lab",
       stateDirectory: "/tmp/dev-home/runtime/localmodels/state",
       baseDirectory: "/tmp/dev-home/runtime/localmodels/models",
-    });
-
-    expect(
-      readDevLocalmodelsOverride(
-        {
-          LINGER_LOCALMODELS_DEV_PYTHON: "C:\\lab\\.venv\\Scripts\\python.exe",
-          LINGER_LOCALMODELS_DEV_MODULE_DIR: "C:\\lab",
-        },
-        "C:\\dev-home",
-        path.win32,
-      ),
-    ).toEqual({
-      python: "C:\\lab\\.venv\\Scripts\\python.exe",
-      moduleDirectory: "C:\\lab",
-      stateDirectory: "C:\\dev-home\\runtime\\localmodels\\state",
-      baseDirectory: "C:\\dev-home\\runtime\\localmodels\\models",
     });
   });
 });
@@ -106,7 +89,6 @@ describe("applyDevLocalmodelsEnvironment", () => {
         stateDirectory: "/tmp/dev-home/runtime/localmodels/state",
         baseDirectory: "/tmp/dev-home/runtime/localmodels/models",
       },
-      path.posix,
     );
 
     expect(result.LOCALMODELS_DEBUG).toBe("simulate");
@@ -132,7 +114,6 @@ describe("applyDevLocalmodelsEnvironment", () => {
         stateDirectory: "/default/home/runtime/localmodels/state",
         baseDirectory: "/default/home/runtime/localmodels/models",
       },
-      path.posix,
     );
 
     expect(localmodelsToolFromEnvironment(result, path.posix)).toEqual({
@@ -165,9 +146,7 @@ describe("applyDevLocalmodelsEnvironment", () => {
     );
     expect(existsSync(stateDir)).toBe(true);
     expect(existsSync(modelsDir)).toBe(true);
-    if (process.platform !== "win32") {
-      expect(statSync(stateDir).mode & 0o777).toBe(0o700);
-      expect(statSync(modelsDir).mode & 0o777).toBe(0o700);
-    }
+    expect(statSync(stateDir).mode & 0o777).toBe(0o700);
+    expect(statSync(modelsDir).mode & 0o777).toBe(0o700);
   });
 });

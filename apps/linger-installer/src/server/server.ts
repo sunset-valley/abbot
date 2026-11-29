@@ -1,4 +1,3 @@
-import { windowsPrivatePath } from "@linger/local-installation/windows-private";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { chmod, lstat } from "node:fs/promises";
@@ -67,14 +66,12 @@ export async function startInstallerServer(options: ServerOptions) {
     lockInfo &&
     (lockInfo.isSymbolicLink() ||
       !lockInfo.isFile() ||
-      (process.platform !== "win32" && lockInfo.uid !== process.getuid?.()))
+      lockInfo.uid !== process.getuid?.())
   )
     throw new Error("Unsafe installer lock");
   const lock = new DatabaseSync(lockPath);
   try {
-    if (process.platform === "win32")
-      await windowsPrivatePath(lockPath, "file", true);
-    else await chmod(lockPath, 0o600);
+    await chmod(lockPath, 0o600);
     lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
   } catch (error) {
     lock.close();

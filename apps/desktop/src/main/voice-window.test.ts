@@ -53,9 +53,6 @@ describe("adoptVoiceWindow", () => {
 
   it.each([
     ["darwin", "floating"],
-    // Up to "status", Electron puts a Windows window behind the taskbar each
-    // time it is activated.
-    ["win32", "pop-up-menu"],
     ["linux", "pop-up-menu"],
   ] as const)(
     "floats at a level above ordinary windows on %s",
@@ -71,7 +68,7 @@ describe("adoptVoiceWindow", () => {
     const f = fakes();
     const main = new EventEmitter();
     const screen = new EventEmitter();
-    adoptVoiceWindow(f.child as never, f.opener as never, "win32", [
+    adoptVoiceWindow(f.child as never, f.opener as never, "linux", [
       [main, ["show", "restore", "focus"]],
       [screen, ["display-removed"]],
     ]);
@@ -81,8 +78,7 @@ describe("adoptVoiceWindow", () => {
     screen.emit("display-removed");
     f.child.emit("show");
     expect(f.child.setAlwaysOnTop).toHaveBeenCalledTimes(4);
-    // Restacking only: never off and on again, which drops other apps'
-    // always-on-top windows on Windows (electron#31536).
+    // Restacking only: never off and on again.
     expect(
       f.child.setAlwaysOnTop.mock.calls.every(
         ([flag, level]) => flag === true && level === "pop-up-menu",
@@ -98,16 +94,13 @@ describe("adoptVoiceWindow", () => {
     expect(screen.listenerCount("display-removed")).toBe(0);
   });
 
-  it("is a movable window apart from the main window, in the taskbar only where it must be", () => {
-    for (const platform of ["darwin", "win32", "linux"] as const) {
-      const options = voiceWindowOptions(platform);
-      expect(options).toMatchObject({ movable: true, minimizable: false });
-      // No parent and no modal: it neither minimizes with the main window nor
-      // sits under it.
-      expect(options).not.toHaveProperty("parent");
-      expect(options).not.toHaveProperty("modal");
-      expect(options.skipTaskbar).toBe(platform === "win32");
-    }
+  it("is a movable window apart from the main window", () => {
+    const options = voiceWindowOptions();
+    expect(options).toMatchObject({ movable: true, minimizable: false });
+    // No parent and no modal: it neither minimizes with the main window nor
+    // sits under it.
+    expect(options).not.toHaveProperty("parent");
+    expect(options).not.toHaveProperty("modal");
   });
 
   it("follows the person across Spaces on macOS", () => {

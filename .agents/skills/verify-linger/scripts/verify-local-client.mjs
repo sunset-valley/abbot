@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cross-platform (Linux, macOS, Windows) verification helper for Linger Desktop,
+// Cross-platform (Linux, macOS) verification helper for Linger Desktop,
 // Local Installer, Local Installation engine, Local Models, and BYOK surfaces.
 // Runs host-applicable deterministic checks and an isolated live Local Installer
 // loopback proof, retaining structured evidence under test-results/verify-linger/.
@@ -22,7 +22,6 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "../../../..");
-const isWindows = process.platform === "win32";
 const target = `${process.platform}-${process.arch}`;
 const args = new Set(process.argv.slice(2));
 const smokeOnly = args.has("--smoke-only");
@@ -52,38 +51,10 @@ if (nodeMajor !== 26 || nodeMinor < 5) {
   process.exit(2);
 }
 
-function commandName(name) {
-  return isWindows ? `${name}.cmd` : name;
-}
-
-function quoteWindowsCmdArg(arg) {
-  if (/[\r\n]/.test(arg)) {
-    throw new Error(`Unsupported newline in Windows command argument: ${arg}`);
-  }
-  if (/^[A-Za-z0-9_./\\:@+-]+$/.test(arg)) return arg;
-  return `"${arg.replaceAll('"', '\\"')}"`;
-}
-
-function resolveSpawn(command, commandArgs) {
-  if (isWindows && /\.(?:cmd|bat)$/iu.test(command)) {
-    const comspec = process.env.ComSpec || "cmd.exe";
-    const line = [command, ...commandArgs].map(quoteWindowsCmdArg).join(" ");
-    return {
-      command: comspec,
-      args: ["/d", "/s", "/c", `"${line}"`],
-      windowsVerbatimArguments: true,
-    };
-  }
-  return { command, args: commandArgs, windowsVerbatimArguments: false };
-}
-
 function runSyncText(command, commandArgs, cwd = repoRoot) {
-  const spec = resolveSpawn(command, commandArgs);
-  const result = spawnSync(spec.command, spec.args, {
+  const result = spawnSync(command, commandArgs, {
     cwd,
     encoding: "utf8",
-    windowsHide: true,
-    windowsVerbatimArguments: spec.windowsVerbatimArguments,
   });
   return {
     status: result.status ?? 1,
@@ -115,7 +86,7 @@ function logLine(text) {
 
 const head = runSyncText("git", ["rev-parse", "HEAD"]).stdout;
 const statusShort = runSyncText("git", ["status", "--short"]).stdout;
-const pnpmVersion = runSyncText(commandName("pnpm"), ["--version"]).stdout;
+const pnpmVersion = runSyncText("pnpm", ["--version"]).stdout;
 const goVersion = runSyncText("go", ["version"]).stdout;
 
 const sourceInfo = [
@@ -169,13 +140,10 @@ async function runStep(name, command, commandArgs, options = {}) {
   const startedAt = Date.now();
   logLine(`=== [${name}] ${command} ${commandArgs.join(" ")} ===`);
   return await new Promise((resolve) => {
-    const spec = resolveSpawn(command, commandArgs);
-    const child = spawn(spec.command, spec.args, {
+    const child = spawn(command, commandArgs, {
       cwd,
       env: { ...process.env, ...options.env },
       stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-      windowsVerbatimArguments: spec.windowsVerbatimArguments,
     });
     child.stdout.on("data", (chunk) => {
       process.stdout.write(chunk);
@@ -220,7 +188,7 @@ async function waitForFile(filePath, timeoutMs) {
 
 async function runLiveInstallerProof() {
   const startedAt = Date.now();
-  const buildResult = await runStep("installer-build", commandName("pnpm"), [
+  const buildResult = await runStep("installer-build", "pnpm", [
     "--filter",
     "@linger/linger-installer",
     "build",
@@ -270,7 +238,6 @@ async function runLiveInstallerProof() {
       {
         cwd: repoRoot,
         stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
       },
     );
     child.stdout.on("data", (chunk) => logStream.write(chunk));
@@ -282,21 +249,16 @@ async function runLiveInstallerProof() {
       throw new Error("Timed out waiting for installer/launch.html");
     }
 
-    if (!isWindows) {
-      const dirMode = statSync(path.join(tempHome, "installer")).mode & 0o777;
-      const fileMode = statSync(launchFile).mode & 0o777;
-      assertions.posixPrivateModes = {
-        installerDirMode: dirMode.toString(8),
-        launchHtmlMode: fileMode.toString(8),
-      };
-      if (dirMode !== 0o700 || fileMode !== 0o600) {
-        throw new Error(
-          `Expected 700/600 permissions, got ${dirMode.toString(8)}/${fileMode.toString(8)}`,
-        );
-      }
-    } else {
-      assertions.windowsPrivateAclNote =
-        "Windows DACL verified by windows-private.native.test.ts";
+    const dirMode = statSync(path.join(tempHome, "installer")).mode & 0o777;
+    const fileMode = statSync(launchFile).mode & 0o777;
+    assertions.posixPrivateModes = {
+      installerDirMode: dirMode.toString(8),
+      launchHtmlMode: fileMode.toString(8),
+    };
+    if (dirMode !== 0o700 || fileMode !== 0o600) {
+      throw new Error(
+        `Expected 700/600 permissions, got ${dirMode.toString(8)}/${fileMode.toString(8)}`,
+      );
     }
 
     const launchHtml = readFileSync(launchFile, "utf8");
@@ -472,7 +434,7 @@ const skippedOs = [];
 
 if (!smokeOnly) {
   results.push(
-    await runStep("service-kit-byok", commandName("pnpm"), [
+    await runStep("service-kit-byok", "pnpm", [
       "--filter",
       "@linger/service-kit",
       "exec",
@@ -482,29 +444,28 @@ if (!smokeOnly) {
     ]),
   );
   results.push(
-    await runStep("local-installation-suite", commandName("pnpm"), [
+    await runStep("local-installation-suite", "pnpm", [
       "--filter",
       "@linger/local-installation",
       "test",
     ]),
   );
   results.push(
-    await runStep("linger-installer-suite", commandName("pnpm"), [
+    await runStep("linger-installer-suite", "pnpm", [
       "--filter",
       "@linger/linger-installer",
       "test",
     ]),
   );
   results.push(
-    await runStep("desktop-suite", commandName("pnpm"), [
+    await runStep("desktop-suite", "pnpm", [
       "--filter",
       "@linger/desktop",
       "test",
     ]),
   );
-  const pythonCmd = isWindows ? "python" : "python3";
   results.push(
-    await runStep("desktop-packaging-python", pythonCmd, [
+    await runStep("desktop-packaging-python", "python3", [
       "-m",
       "unittest",
       "discover",
@@ -530,34 +491,6 @@ if (!smokeOnly) {
       { cwd: path.join(repoRoot, "apps", "computer", "local-daemon") },
     ),
   );
-
-  if (isWindows) {
-    results.push(
-      await runStep("windows-native-acl-and-process", commandName("pnpm"), [
-        "--filter",
-        "@linger/local-installation",
-        "exec",
-        "vitest",
-        "run",
-        "src/windows-private.native.test.ts",
-        "src/native-process-windows-live.test.ts",
-      ]),
-    );
-    skippedOs.push({
-      check: "windows-nsi-setup-and-uninstall",
-      reason:
-        "Requires packaged NSIS setup executable; run the Windows recipe in features/desktop-and-installer.md",
-    });
-  } else {
-    skippedOs.push({
-      check: "windows-native-acl-and-process",
-      reason: `Requires win32-x64 host (current host is ${target})`,
-    });
-    skippedOs.push({
-      check: "windows-nsi-setup-and-uninstall",
-      reason: `Requires Windows 10/11 x64 desktop (current host is ${target})`,
-    });
-  }
 
   if (process.platform !== "darwin") {
     skippedOs.push({

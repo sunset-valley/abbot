@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -72,9 +71,7 @@ func PrepareCodexHome(home string, opts CodexHomeOptions, logger *slog.Logger) (
 			}
 		}
 	}
-	// Trusted Host Access launches Codex unsandboxed on every platform. A
-	// Windows elevated sandbox would run shell commands as a separate account
-	// that cannot read the TeamHub CLI or the Agent credential.
+	// Trusted Host Access launches Codex unsandboxed on every platform.
 	args := []string{"-c", `sandbox_mode="danger-full-access"`}
 	files := make(map[string][]byte)
 	references := make(map[string][]byte)
@@ -482,18 +479,5 @@ func projectAuthentication(root *os.Root, source string) error {
 	if err := removeProjectionFile(root, "auth.json"); err != nil {
 		return err
 	}
-	if runtime.GOOS != "windows" {
-		return root.Symlink(path, "auth.json")
-	}
-	// Go's Windows (*os.Root).Symlink writes non-relative targets without the
-	// \??\ NT prefix, producing unreadable symlinks when symlink privilege is
-	// available. Project a confined copy through *os.Root instead.
-	data, err := readProjectionSource(path)
-	if err != nil {
-		return err
-	}
-	if data == nil {
-		return errors.New("Codex authentication source disappeared")
-	}
-	return replaceProjectionFile(root, "auth.json", data)
+	return root.Symlink(path, "auth.json")
 }

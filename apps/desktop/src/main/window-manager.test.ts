@@ -691,7 +691,7 @@ describe("WindowManagerModule", () => {
 
   it("serves the shell pages in the shell's language and redraws the title bar on a change", async () => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-    // Only Windows and Linux draw the title bar.
+    // Only Linux draws the title bar.
     Object.defineProperty(process, "platform", { value: "linux" });
     try {
       const { host, language } = setup({ serverUrl: "http://localhost:3000" });

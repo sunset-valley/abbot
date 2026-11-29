@@ -31,13 +31,6 @@ export const defaultBridgeStateDirectory = (
       "bridge",
     );
   }
-  if (platform === "win32") {
-    return path.win32.join(
-      env.LOCALAPPDATA ?? path.win32.join(home, "AppData", "Local"),
-      "Simplex",
-      "bridge",
-    );
-  }
   return path.join(
     env.XDG_STATE_HOME ?? path.join(home, ".local", "state"),
     "simplex",
@@ -45,18 +38,7 @@ export const defaultBridgeStateDirectory = (
   );
 };
 
-export const bridgeSocketPath = (
-  stateDirectory: string,
-  platform: NodeJS.Platform = process.platform,
-): string => {
-  if (platform === "win32") {
-    const key = createHash("sha256")
-      .update(
-        path.win32.resolve(stateDirectory).replaceAll("\\", "/").toLowerCase(),
-      )
-      .digest("hex");
-    return `\\\\.\\pipe\\linger-bridge-${key}`;
-  }
+export const bridgeSocketPath = (stateDirectory: string): string => {
   const resolved = path.resolve(stateDirectory);
   const colocated = path.join(resolved, SOCKET_FILE_NAME);
   if (Buffer.byteLength(colocated) <= MAX_SOCKET_PATH_BYTES) return colocated;

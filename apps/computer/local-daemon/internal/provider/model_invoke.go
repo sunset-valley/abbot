@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -89,17 +88,6 @@ var codexWorkspaceKeptFeatures = map[string]bool{"code_mode_host": true}
 var codexWorkspaceSandboxConfig = []string{
 	"sandbox_workspace_write.exclude_slash_tmp=true",
 	"sandbox_workspace_write.exclude_tmpdir_env_var=true",
-}
-
-// codexInvokeSandboxConfig keeps Codex's Windows sandbox unelevated. The
-// elevated default installs itself through codex-windows-sandbox-setup.exe,
-// which raises a UAC prompt in front of the owner on a model call they never
-// started. Model calls have no shell, so the unelevated sandbox loses nothing.
-func codexInvokeSandboxConfig(goos string) []string {
-	if goos != "windows" {
-		return nil
-	}
-	return []string{"--config", `windows.sandbox="unelevated"`}
 }
 
 // claudeWorkspaceTools are the only Claude tools in workspace mode; --restricted
@@ -381,7 +369,6 @@ func (m ModelInvoker) sessionInvoke(ctx context.Context, request ModelInvokeRequ
 	if named != "" {
 		args = append(args, "--config", fmt.Sprintf("model=%q", named))
 	}
-	args = append(args, codexInvokeSandboxConfig(runtime.GOOS)...)
 	for _, feature := range codexInvokeDisabledFeatures {
 		args = append(args, "--config", "features."+feature+"=false")
 	}
@@ -559,7 +546,6 @@ func codexModelInvokeArgs(mode, effort, model, work, schemaPath, lastPath string
 	if model != "" {
 		args = append(args, "-m", model)
 	}
-	args = append(args, codexInvokeSandboxConfig(runtime.GOOS)...)
 	if mode == ModelInvokeWorkspace {
 		for _, setting := range codexWorkspaceSandboxConfig {
 			args = append(args, "-c", setting)
@@ -861,7 +847,7 @@ func writeModelInvokeFiles(work string, files []ModelInvokeFile) error {
 // modelInvokeReservedPath reports a path the Runtime CLI would load as
 // instructions or configuration: AGENTS.md, AGENTS.override.md and CLAUDE.md
 // at the root, and .codex or .claude at any depth. Matching ignores case
-// because macOS and Windows file systems do.
+// because macOS file systems do.
 func modelInvokeReservedPath(path string) bool {
 	segments := strings.Split(strings.ToLower(filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))), "/")
 	if len(segments) == 1 && (segments[0] == "agents.md" || segments[0] == "agents.override.md" || segments[0] == "claude.md") {

@@ -7,8 +7,6 @@
 package selfupdate
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,10 +25,7 @@ const (
 	webOriginFile      = "web-origin"
 	upgradePendingFile = "upgrade-pending"
 	upgradeFailedFile  = "upgrade-failed"
-	// windowsReleaseIDFile is where the Windows installer records the release
-	// identity of the active bundle.
-	windowsReleaseIDFile = "installed-checksum"
-	serviceCommandEnv    = "LINGER_COMPUTER_SERVICE_COMMAND"
+	serviceCommandEnv  = "LINGER_COMPUTER_SERVICE_COMMAND"
 )
 
 var (
@@ -91,35 +86,6 @@ func (l layout) readAppSHA256(bundle string) (string, error) {
 		return "", errors.New("bundle app-sha256 is not a sha256 digest")
 	}
 	return digest, nil
-}
-
-// readWindowsReleaseID returns the identity the Windows installer recorded in
-// installed-checksum for the active bundle, which must be the running one.
-func (l layout) readWindowsReleaseID() (string, error) {
-	active, err := l.readActiveBundle()
-	if err != nil {
-		return "", err
-	}
-	if active != l.bundle {
-		return "", errors.New("active-bundle does not name the running daemon's bundle")
-	}
-	content, err := os.ReadFile(filepath.Join(l.root, windowsReleaseIDFile))
-	if err != nil {
-		return "", err
-	}
-	digest := strings.TrimSpace(string(content))
-	if !digestPattern.MatchString(digest) {
-		return "", errors.New("installed-checksum is not a sha256 digest")
-	}
-	return digest, nil
-}
-
-// windowsReleaseID combines both archive digests the way the Windows
-// installer records installed-checksum, so a new dependency archive also
-// counts as another build.
-func windowsReleaseID(appSHA256, depsSHA256 string) string {
-	digest := sha256.Sum256([]byte(depsSHA256 + "\n" + appSHA256))
-	return hex.EncodeToString(digest[:])
 }
 
 // readWebOrigin returns the Linger Web origin the installer was configured
@@ -318,7 +284,7 @@ func withEnv(environment []string, key, value string) []string {
 // installer do.
 func releaseTarget(goos, goarch string) (string, error) {
 	architecture := map[string]string{"amd64": "x64", "arm64": "arm64"}[goarch]
-	platform := map[string]string{"darwin": "darwin", "linux": "linux", "windows": "win32"}[goos]
+	platform := map[string]string{"darwin": "darwin", "linux": "linux"}[goos]
 	if platform == "" || architecture == "" {
 		return "", fmt.Errorf("no Computer release for %s/%s", goos, goarch)
 	}

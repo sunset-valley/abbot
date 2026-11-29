@@ -36,7 +36,6 @@ import {
   stageComputerTools,
   validatedComputerToolAssets,
 } from "../apps/computer/scripts/bundle-computer-tools.mjs";
-import { publishWindowsInstallers } from "./publish-windows-installers.mjs";
 
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -52,28 +51,15 @@ export const RELEASE_TARGETS = Object.freeze([
   "darwin-x64",
   "linux-arm64",
   "linux-x64",
-  "win32-arm64",
-  "win32-x64",
 ]);
-// Windows on Arm is built only on request.
-export const DEFAULT_RELEASE_TARGETS = Object.freeze(
-  RELEASE_TARGETS.filter((target) => target !== "win32-arm64"),
-);
 const RELEASE_APPLICATION_ENTRIES = [
   ...MANAGED_TOOLS_RUNTIME_FILES.map((name) => `cli/${name}`),
   "cli/teamhub.js",
   "cli/teamhub",
 ];
-const windows = (target) => target.startsWith("win32-");
-const daemonEntry = (target) =>
-  `daemon/linger-computer-daemon${windows(target) ? ".exe" : ""}`;
-const cliEntry = (target) =>
-  `cli/linger-computer${windows(target) ? ".exe" : ""}`;
-const nodeEntry = (target) =>
-  `runtime/bin/node${windows(target) ? ".exe" : ""}`;
-// The Windows launcher serves as both the stable bin/linger-computer-*.exe
-// commands and the TeamHub CLI entry.
-const WINDOWS_LAUNCHER_ENTRY = "cli/teamhub.exe";
+const DAEMON_ENTRY = "daemon/linger-computer-daemon";
+const CLI_ENTRY = "cli/linger-computer";
+const NODE_ENTRY = "runtime/bin/node";
 const INSTALLER_ENTRY = "installer/linger-computer.sh";
 const RELEASE_TIMESTAMP = new Date("2000-01-01T00:00:00.000Z");
 const GZIP_LEVEL = 9;
@@ -89,8 +75,7 @@ export function parseReleaseArguments(arguments_, environment = process.env) {
     output: path.join(repositoryRoot, ".linger-runtime/computer-release"),
     part: "all",
     targets:
-      environment.COMPUTER_RELEASE_TARGETS?.trim() ||
-      DEFAULT_RELEASE_TARGETS.join(","),
+      environment.COMPUTER_RELEASE_TARGETS?.trim() || RELEASE_TARGETS.join(","),
   };
   for (let index = 0; index < arguments_.length; index += 1) {
     const argument = arguments_[index];
@@ -122,15 +107,14 @@ export function parseReleaseArguments(arguments_, environment = process.env) {
   };
 }
 
-export function hasReleaseExecutableMode(mode, hostPlatform) {
-  return hostPlatform === "win32" || (mode & 0o111) !== 0;
+export function hasReleaseExecutableMode(mode) {
+  return (mode & 0o111) !== 0;
 }
 
 export async function prepareLocalComputerRelease(
   arguments_,
   {
     environment = process.env,
-    hostPlatform = process.platform,
     stageNodeRuntime = stagePinnedNodeRuntime,
     stageToolRuntime = (bundle, target) =>
       stageComputerTools(bundle, { target }),
@@ -138,15 +122,6 @@ export async function prepareLocalComputerRelease(
   } = {},
 ) {
   const options = parseReleaseArguments(arguments_, environment);
-  // Unix archives preserve executable mode bits from the staging filesystem.
-  if (
-    hostPlatform === "win32" &&
-    options.targets.some((target) => !windows(target))
-  ) {
-    throw new Error(
-      "Build Linux and macOS releases on a Unix host. On Windows, select --targets win32-x64 or win32-arm64.",
-    );
-  }
   const filesDirectory = path.join(options.output, "files");
   await mkdir(filesDirectory, { recursive: true });
   const temporaryRoot = await mkdtemp(
@@ -156,7 +131,6 @@ export async function prepareLocalComputerRelease(
     if (options.part !== "app") {
       await removeArchives(filesDirectory, "deps");
       await buildDependencyArchives(options.targets, filesDirectory, {
-        hostPlatform,
         stageNodeRuntime,
         stageToolRuntime,
         temporaryRoot,
@@ -178,7 +152,7 @@ export async function prepareLocalComputerRelease(
       options.targets,
       filesDirectory,
       version,
-      { hostPlatform, stageGoBinaries, temporaryRoot },
+      { stageGoBinaries, temporaryRoot },
     );
     const targets = Object.fromEntries(
       options.targets.map((target) => [
@@ -188,7 +162,6 @@ export async function prepareLocalComputerRelease(
     );
     const release = { version, targets };
     // node-services renders these templates next to release.json.
-    await publishWindowsInstallers(options.output);
     for (const name of [
       "install-linger-computer.sh",
       "uninstall-linger-computer.sh",
@@ -260,7 +233,7 @@ async function allSettledOrThrow(promises) {
 const buildDependencyArchives = async (
   targets,
   filesDirectory,
-  { hostPlatform, stageNodeRuntime, stageToolRuntime, temporaryRoot },
+  { stageNodeRuntime, stageToolRuntime, temporaryRoot },
 ) => {
   if (stageNodeRuntime === stagePinnedNodeRuntime) {
     await Promise.all(targets.map(ensurePinnedNodeRuntimeArchive));
@@ -284,8 +257,8 @@ const buildDependencyArchives = async (
         stageTools(bundle, target),
       ]);
       const toolEntries = await validatedComputerToolAssets(bundle, target);
-      const runtime = path.join(bundle, nodeEntry(target));
-      if (!hasReleaseExecutableMode((await stat(runtime)).mode, hostPlatform)) {
+      const runtime = path.join(bundle, NODE_ENTRY);
+      if (!hasReleaseExecutableMode((await stat(runtime)).mode)) {
         throw new Error("Release Node runtime is not executable.");
       }
       if (target === `${process.platform}-${process.arch}`) {
@@ -297,15 +270,11 @@ const buildDependencyArchives = async (
         }
       }
       // The bash installer links these back into the bundle as runtime/ and
-      // cli/computer-tools/; Windows unpacks both archives into one bundle,
-      // so its entries keep their bundle paths.
+      // cli/computer-tools/.
       const entries = [
-        [nodeEntry(target), nodeEntry(target)],
+        [NODE_ENTRY, NODE_ENTRY],
         ["runtime/LICENSE", "runtime/LICENSE"],
-        ...toolEntries.map((entry) => [
-          windows(target) ? entry : entry.slice("cli/".length),
-          entry,
-        ]),
+        ...toolEntries.map((entry) => [entry.slice("cli/".length), entry]),
       ];
       return await stageArchive(bundle, entries, staging, `deps-${target}`);
     }),
@@ -317,7 +286,7 @@ const buildApplicationArchives = async (
   targets,
   filesDirectory,
   version,
-  { hostPlatform, stageGoBinaries, temporaryRoot },
+  { stageGoBinaries, temporaryRoot },
 ) => {
   const applicationBundle = path.join(temporaryRoot, "application");
   await buildBundle(applicationBundle);
@@ -335,17 +304,14 @@ const buildApplicationArchives = async (
       const bundle = path.join(temporaryRoot, "app", target);
       await cp(applicationBundle, bundle, { recursive: true });
       await stageGoBinaries(bundle, target, version);
-      for (const entry of [daemonEntry(target), cliEntry(target)]) {
+      for (const entry of [DAEMON_ENTRY, CLI_ENTRY]) {
         if (
-          !hasReleaseExecutableMode(
-            (await stat(path.join(bundle, entry))).mode,
-            hostPlatform,
-          )
+          !hasReleaseExecutableMode((await stat(path.join(bundle, entry))).mode)
         )
           throw new Error(`Release ${entry} is not executable.`);
       }
       if (target === `${process.platform}-${process.arch}`) {
-        const result = await runCapture(path.join(bundle, cliEntry(target)), [
+        const result = await runCapture(path.join(bundle, CLI_ENTRY), [
           "version",
         ]);
         if (result.trim() !== `linger-computer ${version}`)
@@ -353,12 +319,11 @@ const buildApplicationArchives = async (
             "Release CLI version does not match release metadata.",
           );
       }
-      // Windows does not update itself, so it needs no bash installer.
       const entries = [
         ...cliEntries,
-        cliEntry(target),
-        daemonEntry(target),
-        ...(windows(target) ? [WINDOWS_LAUNCHER_ENTRY] : [INSTALLER_ENTRY]),
+        CLI_ENTRY,
+        DAEMON_ENTRY,
+        INSTALLER_ENTRY,
       ].map((entry) => [entry, entry]);
       return [
         target,
@@ -405,8 +370,7 @@ export const stagePinnedNodeRuntime = async (bundle, target) => {
 
 // The Daemon and the control CLI report the package version.
 const stageReleaseGoBinaries = async (bundle, target, version) => {
-  const [platform, releaseArch] = target.split("-");
-  const goos = platform === "win32" ? "windows" : platform;
+  const [goos, releaseArch] = target.split("-");
   const goarch = releaseArch === "x64" ? "amd64" : releaseArch;
   const build = async (output, ldflags, command) => {
     await mkdir(path.dirname(output), { recursive: true });
@@ -421,22 +385,11 @@ const stageReleaseGoBinaries = async (bundle, target, version) => {
     `-X github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/linger/transport.ReleaseVersion=${version}`,
   ];
   await build(
-    path.join(bundle, daemonEntry(target)),
+    path.join(bundle, DAEMON_ENTRY),
     versioned,
     "./cmd/linger-computer-daemon",
   );
-  await build(
-    path.join(bundle, cliEntry(target)),
-    versioned,
-    "./cmd/linger-computer",
-  );
-  if (windows(target)) {
-    await build(
-      path.join(bundle, WINDOWS_LAUNCHER_ENTRY),
-      [],
-      "./cmd/linger-computer-launcher",
-    );
-  }
+  await build(path.join(bundle, CLI_ENTRY), versioned, "./cmd/linger-computer");
 };
 
 export const ensurePinnedNodeRuntimeArchive = async (target) => {
@@ -448,9 +401,6 @@ const nodeRuntimeCacheDirectory = () =>
   path.join(repositoryRoot, ".linger-runtime", "node-distributions");
 
 export const extractNodeRuntime = async (archivePath, bundle, archiveName) => {
-  if (archiveName.endsWith(".zip")) {
-    return await extractWindowsNodeRuntime(archivePath, bundle, archiveName);
-  }
   const distributionRoot = archiveName.replace(/\.tar\.gz$/u, "");
   const required = new Map([
     [
@@ -496,58 +446,6 @@ export const extractNodeRuntime = async (archivePath, bundle, archiveName) => {
     if (!extracted.has(requiredEntry)) {
       throw new Error(`Node runtime archive is missing ${requiredEntry}.`);
     }
-  }
-};
-
-// apps/computer/scripts/bundle.mjs also stages Windows development bundles.
-const extractWindowsNodeRuntime = async (archivePath, bundle, archiveName) => {
-  const yauzl = requireComputerBuildDependency("yauzl");
-  const distributionRoot = archiveName.replace(/\.zip$/u, "");
-  const required = new Map([
-    [`${distributionRoot}/node.exe`, "runtime/bin/node.exe"],
-    [`${distributionRoot}/LICENSE`, "runtime/LICENSE"],
-  ]);
-  const extracted = new Set();
-  await new Promise((resolve, reject) => {
-    yauzl.open(archivePath, { lazyEntries: true }, (error, archive) => {
-      if (error) return reject(error);
-      const fail = (failure) => {
-        archive.close();
-        reject(failure);
-      };
-      archive.once("error", fail);
-      archive.once("end", resolve);
-      archive.on("entry", (entry) => {
-        const destination = required.get(entry.fileName);
-        if (!destination) return archive.readEntry();
-        const mode = entry.externalFileAttributes >>> 16;
-        if (extracted.has(entry.fileName) || (mode & 0o170000) === 0o120000) {
-          return fail(
-            new Error(
-              `Node runtime archive entry is invalid: ${entry.fileName}.`,
-            ),
-          );
-        }
-        extracted.add(entry.fileName);
-        archive.openReadStream(entry, (readError, stream) => {
-          if (readError) return fail(readError);
-          void (async () => {
-            const output = path.join(bundle, destination);
-            await mkdir(path.dirname(output), { recursive: true });
-            await pipeline(
-              stream,
-              createWriteStream(output, { flags: "wx", mode: 0o755 }),
-            );
-            archive.readEntry();
-          })().catch(fail);
-        });
-      });
-      archive.readEntry();
-    });
-  });
-  for (const requiredEntry of required.keys()) {
-    if (!extracted.has(requiredEntry))
-      throw new Error(`Node runtime archive is missing ${requiredEntry}.`);
   }
 };
 

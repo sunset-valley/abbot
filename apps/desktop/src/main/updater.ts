@@ -1,6 +1,6 @@
-import { execFile, spawn as spawnProcess } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -48,10 +48,7 @@ export type AnnouncedUpdate = Extract<
 export type UpdateInstall =
   // macOS: the installed Linger.app, swapped for the release's app archive.
   | { readonly kind: "app-bundle"; readonly appBundle: string }
-  // Windows, installed by the setup program: the release's setup program
-  // runs silently over the installation and starts Linger again.
-  | { readonly kind: "windows-setup" }
-  // Linux and the portable Windows folder: the person downloads the release.
+  // Linux: the person downloads the release.
   | { readonly kind: "download" };
 
 export interface UpdaterOptions {
@@ -65,9 +62,6 @@ export interface UpdaterOptions {
   // Stops modules, including the daemon, and relaunches the app from
   // the app bundle, which by then holds the new version and its daemon.
   readonly restart: () => Promise<void>;
-  // Stops modules and quits without relaunching: the setup program, already
-  // running, replaces the files and starts the new version.
-  readonly quit: () => Promise<void>;
   readonly openExternal: (url: string) => Promise<void>;
   // Tells the person once per version that an update is ready or available.
   readonly announce?: (state: AnnouncedUpdate) => void;
@@ -79,28 +73,12 @@ export interface UpdaterOptions {
   ) => Promise<void>;
   readonly fetch?: typeof fetch;
   readonly extract?: (archive: string, directory: string) => Promise<void>;
-  readonly spawn?: SpawnSetup;
   readonly publicKey?: string;
   readonly checkDelayMs?: number;
   readonly checkIntervalMs?: number;
   readonly retryDelayMs?: number;
   readonly cleanupDelayMs?: number;
 }
-
-export interface SetupProcess {
-  once(event: "spawn", listener: () => void): unknown;
-  once(event: "error", listener: (error: Error) => void): unknown;
-  unref(): void;
-}
-export type SpawnSetup = (
-  file: string,
-  args: readonly string[],
-  options: { detached: true; stdio: "ignore" },
-) => SetupProcess;
-
-// installer.nsi: /update shows only its progress page and the questions about
-// a locked file, then closes; /relaunch starts Linger after.
-export const SETUP_ARGS = ["/update", "/relaunch"] as const;
 
 const CHECK_DELAY_MS = 60_000;
 const CHECK_INTERVAL_MS = 60 * 60_000;
@@ -130,8 +108,7 @@ export class UpdaterModule implements Module {
   readonly #options: UpdaterOptions;
   #ctx: ModuleContext | undefined;
   #state: UpdateState = { kind: "idle" };
-  // The unpacked app bundle (macOS) or the downloaded setup program
-  // (Windows), with the package it came from.
+  // The unpacked app bundle, with the package it came from.
   #staged: { path: string; pkg: UpdatePackage } | undefined;
   #timer: NodeJS.Timeout | undefined;
   #cleanupTimer: NodeJS.Timeout | undefined;
@@ -248,13 +225,8 @@ export class UpdaterModule implements Module {
     this.#setState({ kind: "installing", version: state.version });
     this.#ctx!.log.info("update.installing", { version: state.version });
     try {
-      if (this.#options.install?.kind === "windows-setup") {
-        await this.#runSetup();
-        await this.#options.quit();
-      } else {
-        await this.#swap();
-        await this.#options.restart();
-      }
+      await this.#swap();
+      await this.#options.restart();
     } catch (error) {
       this.#fail("update.install_failed", error);
     }
@@ -318,18 +290,11 @@ export class UpdaterModule implements Module {
       const file = path.join(this.#options.downloadDirectory, pkg.file);
       await this.#download(packageUrl(feed, version, pkg.file), file, pkg);
       if (this.#generation !== generation) return;
-      const stagedPath =
-        install.kind === "app-bundle"
-          ? await this.#extract(file, version)
-          : file;
-      if (install.kind === "app-bundle") await rm(file, { force: true });
+      const stagedPath = await this.#extract(file, version);
+      await rm(file, { force: true });
       if (this.#generation !== generation) return;
       this.#staged = { path: stagedPath, pkg };
-      if (
-        install.kind === "app-bundle" &&
-        this.#options.prepareUpdate &&
-        this.#staged
-      ) {
+      if (this.#options.prepareUpdate && this.#staged) {
         this.#prepareAbort?.abort();
         const prepareAbort = new AbortController();
         this.#prepareAbort = prepareAbort;
@@ -391,7 +356,7 @@ export class UpdaterModule implements Module {
   async #verify(
     source: Readable,
     pkg: UpdatePackage,
-    sink?: NodeJS.WritableStream,
+    sink: NodeJS.WritableStream,
   ): Promise<void> {
     const hash = createHash("sha256");
     let received = 0;
@@ -404,29 +369,9 @@ export class UpdaterModule implements Module {
         yield chunk;
       }
     }
-    if (sink) await pipeline(source, meter, sink);
-    else for await (const _chunk of meter(source));
+    await pipeline(source, meter, sink);
     if (received !== pkg.size || hash.digest("hex") !== pkg.sha256)
       throw new UpdateError("Update package does not match its checksum");
-  }
-
-  // Checks the setup program again, since it waited on disk, then starts it
-  // detached so it outlives this app, which it replaces.
-  async #runSetup(): Promise<void> {
-    const staged = this.#staged;
-    if (!staged) throw new UpdateError("No update is ready");
-    await this.#verify(createReadStream(staged.path), staged.pkg);
-    const child = (this.#options.spawn ?? (spawnProcess as SpawnSetup))(
-      staged.path,
-      SETUP_ARGS,
-      { detached: true, stdio: "ignore" },
-    );
-    await new Promise<void>((resolve, reject) => {
-      child.once("spawn", resolve);
-      child.once("error", reject);
-    });
-    child.unref();
-    this.#staged = undefined;
   }
 
   // Unpacks next to the installed bundle so the swap is two renames on one
@@ -596,24 +541,14 @@ export function appBundleOf(execPath: string): string | undefined {
   return bundle.endsWith(".app") ? bundle : undefined;
 }
 
-// How a packaged app at execPath takes updates. A Windows installation from
-// the setup program has its uninstaller beside Linger.exe (installer.nsi);
-// the portable folder has none.
+// How a packaged app at execPath takes updates.
 export function updateInstallFor(
   platform: string,
   execPath: string,
-  exists: (file: string) => boolean,
 ): UpdateInstall {
   if (platform === "darwin") {
     const appBundle = appBundleOf(execPath);
     if (appBundle) return { kind: "app-bundle", appBundle };
   }
-  if (
-    platform === "win32" &&
-    exists(
-      path.win32.join(path.win32.dirname(execPath), "Uninstall Linger.exe"),
-    )
-  )
-    return { kind: "windows-setup" };
   return { kind: "download" };
 }

@@ -50,11 +50,16 @@ const source = {
   postgresVersion: "17.10",
   pgvectorVersion: "0.8.6",
 };
+// A supported target other than this computer's.
+const otherTarget =
+  `${process.platform}-${process.arch}` === "linux-x64"
+    ? "darwin-arm64"
+    : "linux-x64";
 describe("trusted native dependency inputs", () => {
   it("rejects credentials, unsupported targets and unpinned versions", () => {
     for (const value of [
       { ...source, url: "https://user:secret@example.com/a" },
-      { ...source, target: "win32-arm64" },
+      { ...source, target: "freebsd-x64" },
       { ...source, postgresVersion: "latest" },
       { ...source, pgvectorVersion: "0.8" },
     ])
@@ -75,17 +80,17 @@ describe("trusted native dependency inputs", () => {
     await writeFile(
       file,
       JSON.stringify({
-        platform: "win32",
-        arch: "arm64",
+        platform: "freebsd",
+        arch: "x64",
         nativeSources: [source],
       }),
     );
     await expect(readPublishedNativeSources(file)).rejects.toThrow(/target/);
   });
   it("takes a bundled archive only as a contained file beside distribution.json", async () => {
-    const name = "native/postgres-win32-x64.tar.gz";
+    const name = "native/postgres-linux-x64.tar.gz";
     const bundled = {
-      target: "win32-x64",
+      target: "linux-x64",
       file: name,
       sha256: source.sha256,
       bytes: source.bytes,
@@ -163,11 +168,7 @@ describe("verified extraction", () => {
     if (link) {
       const outside = path.join(root, "outside");
       await mkdir(outside);
-      await symlink(
-        outside,
-        path.join(input, "bin/escape"),
-        process.platform === "win32" ? "junction" : "dir",
-      );
+      await symlink(outside, path.join(input, "bin/escape"), "dir");
     }
     const archive = path.join(root, "payload.tgz");
     await pack({ cwd: input, file: archive, gzip: true }, ["bin"]);
@@ -247,46 +248,6 @@ describe("verified extraction", () => {
         f.fetcher,
       ),
     ).rejects.toThrow(/cache/);
-  });
-  it("publishes verified Windows PostgreSQL manifests separately from the original cache", async () => {
-    const { home, artifact, fetcher } = await fixture();
-    const signal = new AbortController().signal;
-    const load = (windowsPostgres: boolean) =>
-      acquireNativeArtifact(
-        home,
-        { ...artifact, windowsPostgres },
-        signal,
-        undefined,
-        fetcher,
-      );
-    const original = await load(false);
-    const prepared = await load(true);
-    expect(original).toBe(path.join(home, artifact.digest));
-    expect(prepared).toBe(original + "-utf8");
-
-    const tree = JSON.parse(
-      await readFile(path.join(prepared, ".simplex-files.json"), "utf8"),
-    );
-    for (const program of [
-      "postgres",
-      "initdb",
-      "pg_ctl",
-      "pg_isready",
-      "psql",
-      "createdb",
-    ]) {
-      const name = `bin/${program}.exe.manifest`;
-      const manifest = await readFile(path.join(prepared, name), "utf8");
-      expect(manifest).toContain(
-        '<activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>',
-      );
-      expect(tree[name]).toBe(
-        createHash("sha256").update(manifest).digest("hex"),
-      );
-    }
-    expect(await load(true)).toBe(prepared);
-    expect(await readdir(path.join(original, "bin"))).toEqual(["tool"]);
-    expect(await load(false)).toBe(original);
   });
   it("preserves readdir traversal key order in .simplex-files.json when entries finish hashing out of order", async () => {
     const root = await temp(),
@@ -547,70 +508,6 @@ describe("verified extraction", () => {
   });
 });
 
-describe("verified zip extraction", () => {
-  // Small release-style fixtures generated with Python's zipfile. Tests do
-  // not need a Python executable or the Windows Store's python3 alias.
-  async function zip(name: string) {
-    const root = await temp();
-    const bytes = await readFile(
-      new URL(`../test/fixtures/${name}.zip`, import.meta.url),
-    );
-    return {
-      home: path.join(root, "home"),
-      artifact: {
-        url: "https://releases.example/tool.zip",
-        algorithm: "sha256" as const,
-        digest: createHash("sha256").update(bytes).digest("hex"),
-        maxBytes: bytes.length,
-        format: "zip" as const,
-      },
-      fetcher: (async () => new Response(bytes)) as typeof fetch,
-    };
-  }
-  it.each([false, true])(
-    "extracts and caches a release zip (stored=%s)",
-    async (stored) => {
-      const f = await zip(stored ? "stored" : "deflated");
-      const directory = await acquireNativeArtifact(
-        f.home,
-        f.artifact,
-        new AbortController().signal,
-        undefined,
-        f.fetcher,
-      );
-      expect(
-        await readFile(path.join(directory, "go/bin/go.exe"), "utf8"),
-      ).toBe("binary".repeat(100));
-      expect(
-        await acquireNativeArtifact(
-          f.home,
-          f.artifact,
-          new AbortController().signal,
-          undefined,
-          f.fetcher,
-        ),
-      ).toBe(directory);
-    },
-  );
-  it.each([
-    ["../escape", "parent-path"],
-    ["go\\..\\escape", "backslash-parent-path"],
-    ["C:/escape", "absolute-path"],
-  ])("rejects the unsafe zip entry %s", async (_entry, name) => {
-    const f = await zip(name);
-    await expect(
-      acquireNativeArtifact(
-        f.home,
-        f.artifact,
-        new AbortController().signal,
-        undefined,
-        f.fetcher,
-      ),
-    ).rejects.toThrow(/archive/);
-    expect(await readdir(f.home)).not.toContain("escape");
-  });
-});
-
 describe("failure and cancellation boundaries", () => {
   it("rejects traversal without writing outside staging", async () => {
     const root = await temp(),
@@ -642,11 +539,7 @@ describe("failure and cancellation boundaries", () => {
     const root = await temp(),
       outside = await temp(),
       base = path.join(root, "cache");
-    await symlink(
-      outside,
-      base,
-      process.platform === "win32" ? "junction" : "dir",
-    );
+    await symlink(outside, base, "dir");
     await expect(
       acquireNativeArtifact(
         base,
@@ -697,11 +590,7 @@ it("validates checksum identity before resolving cache paths", async () => {
   ).rejects.toThrow();
 });
 
-it("prepares real executable launchers and reuses verified warm dependencies entirely offline", async ({
-  skip,
-}) => {
-  if (process.platform === "win32")
-    skip("The fixture uses POSIX Go and PostgreSQL shell executables");
+it("prepares real executable launchers and reuses verified warm dependencies entirely offline", async () => {
   const root = await temp(),
     repo = path.join(root, "repo"),
     home = path.join(root, "home");
@@ -1057,7 +946,7 @@ describe("native voice tools", () => {
       expect(await prepareNativeVoiceTools({ home, signal })).toBeUndefined();
       vi.stubEnv(
         "LINGER_NATIVE_VOICE_TOOLS_JSON",
-        JSON.stringify([{ ...pinned, target: "win32-x64" }]),
+        JSON.stringify([{ ...pinned, target: otherTarget }]),
       );
       expect(await prepareNativeVoiceTools({ home, signal })).toBeUndefined();
       vi.stubEnv("LINGER_NATIVE_VOICE_TOOLS_JSON", JSON.stringify([pinned]));
@@ -1077,7 +966,6 @@ describe("native voice tools", () => {
   it("resolves deterministic voice tools plan paths and prepared state without extracting", async () => {
     const home = await temp();
     const target = `${process.platform}-${process.arch}`;
-    const exe = process.platform === "win32" ? ".exe" : "";
     const entry = {
       ...voice,
       target,
@@ -1093,7 +981,7 @@ describe("native voice tools", () => {
       JSON.stringify([
         {
           ...entry,
-          target: target === "win32-x64" ? "linux-x64" : "win32-x64",
+          target: otherTarget,
         },
       ]),
     );
@@ -1117,7 +1005,7 @@ describe("native voice tools", () => {
       entry.sha256,
     );
     const bin = path.join(directory, "bin");
-    const livekit = path.join(bin, `livekit-server${exe}`);
+    const livekit = path.join(bin, "livekit-server");
 
     expect(await resolveNativeVoiceToolsPlan(home)).toEqual({
       bin,
@@ -1129,7 +1017,7 @@ describe("native voice tools", () => {
     await mkdir(bin, { recursive: true });
     await writeFile(path.join(directory, ".simplex-files.json"), "{}");
     await writeFile(livekit, "livekit");
-    await writeFile(path.join(bin, `ffmpeg${exe}`), "ffmpeg");
+    await writeFile(path.join(bin, "ffmpeg"), "ffmpeg");
     // Component directory exists without all required files -> damaged.
     expect(await resolveNativeVoiceToolsPlan(home)).toEqual({
       bin,
@@ -1138,7 +1026,7 @@ describe("native voice tools", () => {
       damaged: true,
     });
 
-    await writeFile(path.join(bin, `ffprobe${exe}`), "ffprobe");
+    await writeFile(path.join(bin, "ffprobe"), "ffprobe");
     expect(await resolveNativeVoiceToolsPlan(home)).toEqual({
       bin,
       livekit,

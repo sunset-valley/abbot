@@ -177,9 +177,6 @@ func claudeWriteMarker(root, identity, prompt string) error {
 		if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
-		if err := protectPrivateDir(root); err != nil {
-			return err
-		}
 	}
 	marker, err := claudeReadMarker(root, identity)
 	if err != nil {

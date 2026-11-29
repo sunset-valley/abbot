@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { lstat, open, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { renameRetrying } from "./fs-retry.js";
+import { renameUnlessCancelled } from "./fs-retry.js";
 
 export interface DownloadTiming {
   /**
@@ -231,8 +231,8 @@ export async function downloadVerified(
         return { status: "done", bytes: 0, bytesPerSecond: 0 };
       }
       if (completed && response.status === 200) {
-        // The host ignored the range. Windows append handles cannot truncate,
-        // so start over with a newly created private partial file.
+        // The host ignored the range: start over with a newly created
+        // private partial file.
         await handle.close();
         await rm(partial, { force: true });
         handle = await open(partial, "ax", 0o600);
@@ -476,7 +476,7 @@ export async function downloadVerified(
     await handle.sync();
     options.signal.throwIfAborted();
     await handle.close();
-    await renameRetrying(partial, options.output, {
+    await renameUnlessCancelled(partial, options.output, {
       signal: options.signal,
     });
     published = true;

@@ -162,13 +162,12 @@ func TestCodexManagedProjection(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "outside.toml")
 	_ = os.WriteFile(target, []byte("x = 1\n"), 0o600)
 	_ = os.Remove(config)
-	if symlinkOrSkip(t, target, config) {
-		if err := codexProjectMCP(home, raw); err == nil {
-			t.Fatal("symlinked config accepted")
-		}
-		if data, _ := os.ReadFile(target); string(data) != "x = 1\n" {
-			t.Fatal("symlink target modified")
-		}
+	mustSymlink(t, target, config)
+	if err := codexProjectMCP(home, raw); err == nil {
+		t.Fatal("symlinked config accepted")
+	}
+	if data, _ := os.ReadFile(target); string(data) != "x = 1\n" {
+		t.Fatal("symlink target modified")
 	}
 	if err := codexProjectMCP("", raw); !errors.Is(err, errCodexMissingHome) {
 		t.Fatalf("missing home = %v", err)
@@ -268,7 +267,7 @@ func TestCodexRolloutScan(t *testing.T) {
 	codexWriteRollout(t, home, "2026/10/29", "rollout.jsonl", `{"type":"session_meta","payload":{"id":"thread-a"}}`,
 		`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":30,"cached_input_tokens":10,"output_tokens":7}}}}`)
 	real := codexWriteRollout(t, home, "x", "target.jsonl", `{"type":"session_meta","payload":{"id":"thread-b"}}`)
-	symlinkOrSkip(t, real, filepath.Join(home, "sessions", "link.jsonl"))
+	mustSymlink(t, real, filepath.Join(home, "sessions", "link.jsonl"))
 	rollout, ok := codexScanRollout(home, "thread-a", time.Time{}, false)
 	if !ok || rollout.usage.receipt() != (TokenCount{Input: 20, CacheRead: 10, Output: 7}) {
 		t.Fatalf("rollout = %+v %t", rollout, ok)
@@ -647,11 +646,11 @@ func TestCodexExecutionArgsDisableWebSearchLast(t *testing.T) {
 }
 
 func TestCodexMismatchDetectsPathChange(t *testing.T) {
-	process := &codexProcess{pathEnv: `C:\Windows\system32`}
-	if fields := codexMismatch(Profile{Env: map[string]string{"PATH": `C:\Windows\system32;C:\Program Files\nodejs`}}, RunSpec{}, "")(process); !slices.Contains(fields, "path") {
+	process := &codexProcess{pathEnv: "/usr/bin"}
+	if fields := codexMismatch(Profile{Env: map[string]string{"PATH": "/usr/bin:/opt/node/bin"}}, RunSpec{}, "")(process); !slices.Contains(fields, "path") {
 		t.Fatalf("expected path mismatch, got %v", fields)
 	}
-	if fields := codexMismatch(Profile{Env: map[string]string{"PATH": `C:\Windows\system32`}}, RunSpec{}, "")(process); slices.Contains(fields, "path") {
+	if fields := codexMismatch(Profile{Env: map[string]string{"PATH": "/usr/bin"}}, RunSpec{}, "")(process); slices.Contains(fields, "path") {
 		t.Fatalf("unexpected path mismatch for identical PATH: %v", fields)
 	}
 }

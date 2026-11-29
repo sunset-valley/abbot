@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,9 +17,6 @@ import (
 )
 
 func TestModelInvokerPi(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture launches the POSIX pnpm Pi shim")
-	}
 	const structuredReply, textReply = `{"answer":"local"}`, "Local model reply."
 	pi, err := filepath.Abs("../../../node_modules/.bin/pi")
 	if err != nil {

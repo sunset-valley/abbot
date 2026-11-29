@@ -4,8 +4,7 @@ Linger desktop releases are published in the public
 [simplexai-labs/linger](https://github.com/simplexai-labs/linger) repository:
 pushing a `desktop-v<version>` tag there runs GitHub Actions
 ([`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml)),
-which builds the packages for Apple silicon, Linux x64 and Windows x64 and
-publishes them as the GitHub Release of that tag. The workflow calls
+which builds the packages for Apple silicon and Linux x64 and publishes them as the GitHub Release of that tag. The workflow calls
 [`scripts/ci/desktop-release.sh`](../scripts/ci/desktop-release.sh), so the
 same steps also run on a developer machine.
 
@@ -60,37 +59,23 @@ scripts/ci/desktop-release.sh publish desktop-v0.16.36 --notes-file notes.md
 The workflow runs for `desktop-v*` tags and from Actions → Desktop release →
 Run workflow. `prepare` validates the version and stops before building when
 an official `simplexai-labs/linger` publish lacks the required macOS signing,
-notarization, or update-manifest secrets. Its `build` (`darwin-arm64`,
-`linux-x64`) and `build-win32` (`win32-x64`) jobs run on `ubuntu-24.04` (the
-macOS and Windows runners have no Docker), pull the prebuilt `dmgtool` and
-`wintool` images from GHCR (published by
+notarization, or update-manifest secrets. Its `build` job (`darwin-arm64`,
+`linux-x64`) runs on `ubuntu-24.04` (the macOS runners have no Docker), pulls
+the prebuilt `dmgtool` image from GHCR (published by
 [`.github/workflows/desktop-packaging-images.yml`](../.github/workflows/desktop-packaging-images.yml)
 whenever a packaging Dockerfile changes, with automatic fallback to local
-`docker build`), notarize and staple `Linger.app` (`Contents/CodeResources`)
-before building the DMG and then sign, notarize, and staple the DMG in a second
+`docker build`), notarizes and staples `Linger.app` (`Contents/CodeResources`)
+before building the DMG and then signs, notarizes, and staples the DMG in a second
 Apple submission (overlapping `.app.tar.gz` creation with DMG packaging so both
-the DMG and the nested app work offline without CloudKit lookup), and upload
+the DMG and the nested app work offline without CloudKit lookup), and uploads
 each release file once as an uncompressed workflow
-artifact for 14 days (under its exact filename, such as the `.dmg`, the
-`-setup.exe`, or the Linux `.tar.gz`), so testers download the installer
-directly and `windows-smoke` / `release` consume the same artifact without
-duplicate uploads. `windows-smoke` depends only on `prepare` and `build-win32`,
-so it starts as soon as `win32-x64` finishes without waiting for `darwin-arm64`;
-it downloads `Linger-<version>-windows-x64-setup.exe` and `windows-setup.sha256`,
-verifies the Setup against `windows-setup.sha256`, and installs those bytes
-silently under a fresh standard user on `windows-2022`. It requests only
-packaged Pi preparation and checks the real Pi RPC handshake (`get_state`,
-`get_commands`) and the registered `mcp` command from the bundled managed MCP
-extension, with no `NODE_PATH` override. It starts no full Linger services,
-uses no model credentials, downloads no model weights, and does not verify the
-graphical installer, model inference, restart persistence, or uninstallation.
-`release` requires `windows-smoke` to pass, downloads every `Linger-<version>-*`
-artifact and `windows-setup.sha256`, checks the same digest before removing
-that file, writes `SHA256SUMS.txt`, and creates the GitHub Release (as a draft
-for stable tags or published prerelease for hyphenated tags; reruns upload
-files to an existing release with `--clobber`). A manual run creates a release
-only with `publish` set, and a `publish=false` run still executes
-`windows-smoke`.
+artifact for 14 days (under its exact filename, such as the `.dmg` or the
+Linux `.tar.gz`), so testers download the installer directly and `release`
+consumes the same artifact without duplicate uploads. `release` downloads every
+`Linger-<version>-*` artifact, writes `SHA256SUMS.txt`, and creates the GitHub
+Release (as a draft for stable tags or published prerelease for hyphenated
+tags; reruns upload files to an existing release with `--clobber`). A manual
+run creates a release only with `publish` set.
 
 The release goes to `RELEASE_REPO`, `simplexai-labs/linger` by default:
 
@@ -125,8 +110,6 @@ that runs the workflow:
 | `MACOS_DEVELOPER_ID_PASSWORD`   | secret               | with the `.p12`                           | Password of that `.p12`.                                                                                                                                                                                                                          |
 | `MACOS_NOTARY_KEY_JSON`         | secret               | official publish                          | App Store Connect API key JSON; needs the Developer ID. Required when publishing to `simplexai-labs/linger`; optional on forks or `publish=false` runs.                                                                                           |
 | `DESKTOP_UPDATE_KEY_PEM`        | secret               | official publish                          | Ed25519 private key (PEM) that signs `manifest.json`. Required when publishing to `simplexai-labs/linger`; on forks without it the release has no manifest and installed apps are not offered it.                                                 |
-| `WINDOWS_SIGNING_P12_BASE64`    | secret               | no                                        | Base64 of an Authenticode `.p12`. Without it the setup program is unsigned.                                                                                                                                                                       |
-| `WINDOWS_SIGNING_PASSWORD`      | secret               | with the `.p12`                           | Password of that `.p12`.                                                                                                                                                                                                                          |
 
 ### Bundled archives
 
@@ -191,40 +174,10 @@ cd apps/desktop && python3 packaging/mac/sign_native_archives.py --developer-id 
    standalone test prerelease can still be removed with
    `gh release delete desktop-v0.16.36-rc.1 --repo simplexai-labs/linger --cleanup-tag`).
 
-### Physical Windows acceptance
+### Room journey helper
 
-This is a manual verification flow for real Windows machines; it does not run
-in CI and does not gate releases. Use a digest-verified Windows Setup
-candidate on a clean, ordinary-user desktop with working mouse and keyboard,
-free disk, default Defender, and access from Windows to the configured external
-model endpoint. Pre-stage the Setup; do not build on the test laptop. Codex CLI
-and CC Switch are not prerequisites.
-
-1. Install through the actual Setup UI and complete Quick Install in Pi mode
-   with the configured external model. Record signing/SmartScreen and setup
-   independently. Confirm the Computer is online and its Pi catalog and
-   workspace grant are ready.
-2. Run one unique Room journey using
-   [`room-journey.mjs`](../scripts/acceptance/room-journey.mjs).
-   An aborted Run is a failure as soon as TeamHub persists it for the test
-   message. Success requires a completed Run, its persisted reply linked to
-   that Run with the matching SHA-256 digest, exact new file bytes, and the
-   successful write and terminal events for that Run.
-   Quit and reopen the installed Desktop, then verify that the configuration,
-   Room reply, and file persist.
-3. Test the real graphical uninstaller independently of the Room outcome.
-   Record the app payload, per-user uninstall and startup registrations,
-   shortcuts, process identities, listeners, and retained data checksums
-   before and after. Exit code zero alone does not prove cleanup; report
-   remaining payload, running processes or listeners, and any retry
-   separately from the first attempt.
-
-Keep fault injection and recovery matrices on disposable environments;
-label Windows ARM and native Windows x64 evidence separately. Record build,
-transfer, setup, operator wait, Room terminal detection, reopen, and uninstall
-times separately to show where the next optimization belongs.
-
-For the Room helper, set `LINGER_ACCEPTANCE_BASE_URL` (loopback),
+To check a Room journey on an installed Desktop with
+[`room-journey.mjs`](../scripts/acceptance/room-journey.mjs), set `LINGER_ACCEPTANCE_BASE_URL` (loopback),
 `LINGER_ACCEPTANCE_OWNER_FILE` (private local owner JSON), and
 `LINGER_ACCEPTANCE_COMPUTER_ID`; use `LINGER_ACCEPTANCE_MODEL` to select a
 specific catalog entry and `LINGER_ACCEPTANCE_TIMEOUT_SECONDS` to override the
@@ -244,15 +197,13 @@ linked; verify the file bytes and Agent logs separately with
 
 ## Release Files
 
-| File                                        | Contents                                                       |
-| ------------------------------------------- | -------------------------------------------------------------- |
-| `Linger-<version>-macos-arm64.dmg`          | macOS 14.0 or later, Apple silicon                             |
-| `Linger-<version>-linux-x64.tar.gz`         | Linux x64 (requires glibc 2.35 or newer)                       |
-| `Linger-<version>-windows-x64-setup.exe`    | Windows x64 per-user installer                                 |
-| `Linger-<version>-windows-x64-portable.zip` | Windows x64 folder to run without installing                   |
-| `Linger-<version>-macos-arm64.app.tar.gz`   | macOS app the updater swaps in                                 |
-| `manifest.json`, `manifest.json.sig`        | only with the update key: the [auto-update](#auto-update) feed |
-| `SHA256SUMS.txt`                            | SHA-256 of every file above                                    |
+| File                                      | Contents                                                       |
+| ----------------------------------------- | -------------------------------------------------------------- |
+| `Linger-<version>-macos-arm64.dmg`        | macOS 14.0 or later, Apple silicon                             |
+| `Linger-<version>-linux-x64.tar.gz`       | Linux x64 (requires glibc 2.35 or newer)                       |
+| `Linger-<version>-macos-arm64.app.tar.gz` | macOS app the updater swaps in                                 |
+| `manifest.json`, `manifest.json.sig`      | only with the update key: the [auto-update](#auto-update) feed |
+| `SHA256SUMS.txt`                          | SHA-256 of every file above                                    |
 
 Each package bundles the source package, PostgreSQL, voice tools, TeamHub and
 the Native services as described in
@@ -287,11 +238,6 @@ with its size and SHA-256:
       "file": "Linger-0.16.36-linux-x64.tar.gz",
       "sha256": "…",
       "size": 123
-    },
-    "win32-x64": {
-      "file": "Linger-0.16.36-windows-x64-setup.exe",
-      "sha256": "…",
-      "size": 123
     }
   }
 }
@@ -301,23 +247,10 @@ The app downloads the package from `releases/download/desktop-v<version>/` and
 checks its size and SHA-256 while downloading. What happens next depends on
 how Linger was installed:
 
-| Install                 | Update                                                                                                                                                                                                                                                                 |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS `Linger.app`      | The archive is unpacked beside the app. "Restart to Update" waits for running tasks, swaps the bundle and relaunches.                                                                                                                                                  |
-| Windows setup program   | The setup program is downloaded. "Restart to Update" waits for running tasks, checks the file again, starts it with `/update /relaunch` and quits; the installer stops the services, replaces the app in the folder it was installed to and starts it (details below). |
-| Windows portable folder | No download: the tray offers "Download Linger <version>…", which opens the release page.                                                                                                                                                                               |
-| Linux                   | The same as the portable folder.                                                                                                                                                                                                                                       |
-
-On Windows, `/update` runs the setup program in passive mode: it shows only its
-progress page, titled "Updating Linger to <version>...", and needs no click.
-It closes by itself when the files are in place, and `/relaunch` starts the new
-Linger. If a file stays locked, the same "Linger is running ... Retry" question
-as in a normal install appears, and Retry stops Linger's services again. After
-Cancel, or a file the setup could not write, the setup says Linger was not
-updated: if it had not replaced any file yet it starts the earlier Linger,
-which offers the update again; otherwise it names the setup program to run
-again. The install stays per user without administrator rights. `/S` still
-installs with no window at all, for scripted installs.
+| Install            | Update                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| macOS `Linger.app` | The archive is unpacked beside the app. "Restart to Update" waits for running tasks, swaps the bundle and relaunches. |
+| Linux              | No download: the tray offers "Download Linger <version>…", which opens the release page.                              |
 
 A system notification announces each new version once, and the tray shows the
 state; after a failure "Try Updating Again" checks at once. The account menu
@@ -338,7 +271,7 @@ manifest must be signed by the same key.
 ### Signing key
 
 The `release` job signs `manifest.json` with `DESKTOP_UPDATE_KEY_PEM`
-(`desktop-release.sh manifest`) after all three packages are built, and
+(`desktop-release.sh manifest`) after both packages are built, and
 refuses a key whose public half is not `UPDATE_PUBLIC_KEY`, since installed
 apps would reject its signature. Official `simplexai-labs/linger` publishes
 fail fast when the secret is missing; on forks without the secret, the job logs
@@ -367,9 +300,8 @@ scripts/ci/desktop-release.sh checksums .linger-runtime/desktop-release/assets 0
 
 With the archives already in `LINGER_NATIVE_POSTGRES_DIR` (default
 `~/.cache/linger-desktop`), `LINGER_NATIVE_DEPS_URL` is not needed.
-`manifest` needs the macOS app archive, the Linux archive and the setup program
-of that version; `checksums` refuses a folder without the DMG, the Linux
-archive and the setup program.
+`manifest` needs the macOS app archive and the Linux archive of that version;
+`checksums` refuses a folder without the DMG and the Linux archive.
 
 ## Packaging Details
 
@@ -403,8 +335,7 @@ package at install time; one commit always gives the same digest. Without
 either (and without `LINGER_CHECKOUT`) the build does not offer a local install.
 
 The staged Computer tools (`cli/computer-tools/` and `runtime/bin/node`) also
-ship the bundled Pi 1.5.2 runtime (`cli/computer-tools/bin/pi`, or `bin/pi.exe`
-on Windows) running on the bundled Node.js runtime, so local setup and the
+ship the bundled Pi 1.5.2 runtime (`cli/computer-tools/bin/pi`) running on the bundled Node.js runtime, so local setup and the
 Daemon can use Pi immediately without downloading npm packages while still
 preferring a user-installed or newer harness-managed Pi when present.
 
@@ -440,7 +371,7 @@ PostgreSQL package for the target. They are pinned in
 source with an optional `mirrors` list of https URLs for the same file). The build copies the
 file of its target (`LINGER_DESKTOP_DAEMON_TARGETS`, else this machine) beside
 the bundled installer, which reads it at start; `LINGER_DESKTOP_DISTRIBUTION`
-names another file instead. A source with `file` (Windows) instead of `url`
+names another file instead. A source with `file` instead of `url`
 names an archive the app ships: the build copies it from
 `LINGER_NATIVE_POSTGRES_DIR` (default `~/.cache/linger-desktop`) to
 `dist/installer/native/` after checking its size and sha256, and the installer
@@ -459,12 +390,7 @@ finds `cli/computer-tools/` (with its frozen `manifest.json`) and
 daemon from `resources/computer/`, so every package carries them as
 `resources/cli/computer-tools/` and `resources/runtime/` (on macOS under
 `Contents/Resources/`). Without them the daemon still starts and logs
-`computer_tools.missing` in `computer-daemon.log`. On Windows,
-`packaging/win/package.py` also downloads, SHA-256-verifies, and unpacks
-portable PowerShell 7.6.10 LTS (`PowerShell-7.6.10-win-x64.zip`, cached in
-`~/.cache/linger-desktop`, optional `PWSH_MIRROR` override) into
-`resources/runtime/pwsh/pwsh.exe`, which the Daemon appends to the end of
-Windows Runtime `PATH` as the default `pwsh` fallback.
+`computer_tools.missing` in `computer-daemon.log`.
 
 `build.mjs` stages them for each daemon target into
 `dist/computer-tools/<target>/` (`scripts/stage-computer-tools.mjs`) with
@@ -479,7 +405,7 @@ tools that still validate against the manifest and the Node.js pin, and links
 `dist/computer/cli` and `dist/computer/runtime` to this machine's tools; delete
 `dist/computer-tools/` to stage them again. `packaging/computer_tools.py`
 copies them into the app, checks them with the same validator and checks the
-finished `.tar.gz`, `.zip` or update archive for them; a package without them
+finished `.tar.gz` or update archive for them; a package without them
 fails.
 On macOS the tools' Node.js is signed with `node-entitlements.plist`, and Cua's
 driver (`CuaDriver.app` and the standalone `cua-driver`) keeps Cua's own
@@ -494,9 +420,8 @@ When enabling Linger in System Settings under Screen Recording, choose
 still asks you to open Settings, quit Linger completely and reopen it.
 This restarts the embedded driver with the new grant.
 
-Compressed, they add about 66 MB to the Linux archive, 73 MB to the
-Windows zip, 46 MB to the Windows setup program and 115 MB to the macOS disk
-image, most of it Node.js and the universal Cua driver.
+Compressed, they add about 66 MB to the Linux archive and 115 MB to the macOS
+disk image, most of it Node.js and the universal Cua driver.
 
 ### Release
 
@@ -509,10 +434,7 @@ file and build. For one release:
    `node scripts/prepare-native-postgres.mjs --output DIR --base-url URL`; it
    refuses to cross-build. Before uploading, check `initdb`, a connection and
    `CREATE EXTENSION vector` against a private data directory. Upload the
-   `.tar.gz` to `URL` and keep `postgres-<target>.json` from `DIR`. Windows
-   repackages the pinned EDB binaries, builds only pgvector and adds the
-   Visual C++ runtime the EDB zip leaves out, so run it there from an x64
-   Native Tools Command Prompt for Visual Studio. The installer accepts only
+   `.tar.gz` to `URL` and keep `postgres-<target>.json` from `DIR`. The installer accepts only
    credential-free HTTPS URLs, so `URL` must be the HTTPS CDN.
 3. For a new PostgreSQL or localmodels release, update
    `distribution/<target>.json`: `localmodelsTool` for the localmodels
@@ -534,7 +456,7 @@ file and build. For one release:
 
 Official releases come from the public simplexai-labs/linger repository: a
 `desktop-v<version>` tag pushed there runs steps 4 and the packaging for
-`darwin-arm64`, `linux-x64` and `win32-x64` in GitHub Actions and publishes a
+`darwin-arm64` and `linux-x64` in GitHub Actions and publishes a
 linger GitHub Release with `SHA256SUMS.txt`; see
 [How the workflow runs](#how-the-workflow-runs). The workflow
 fetches the bundled archives from the assets of the `native-deps` prerelease
@@ -560,23 +482,19 @@ neither asks for the microphone nor refuses it: voice and recordings get a
 live track of silence. An ad-hoc build has no hardened runtime and works
 either way, so check such a change on a Developer ID build.
 
-Windows, Linux x64 and Apple silicon bundle PostgreSQL in the app instead
-(`file` in `distribution/<target>.json`; 35 MB on Windows, 10–12 MB
-elsewhere), so Native works without the CDN. Put the pinned archives in
+Linux x64 and Apple silicon bundle PostgreSQL in the app instead
+(`file` in `distribution/<target>.json`; 10–12 MB), so Native works without the CDN. Put the pinned archives in
 `LINGER_NATIVE_POSTGRES_DIR` before `node build.mjs`; the build fails without
 them. To download it instead, replace `file` with the HTTPS `url` once it is on
-the CDN. `postgres.exe` refuses a token with Administrators enabled, so an
-elevated Linger ("Run as administrator", the built-in Administrator) starts it
-from a copy of its token with that group disabled, as `pg_ctl` does. Native
-PostgreSQL still refuses root elsewhere.
+the CDN. Native PostgreSQL refuses to run as root.
 
 Every target also bundles the voice tools (`voiceTools`, about 40 MB each):
 the official LiveKit server release (Apple silicon: built from the tagged
 source with the pinned Go, since LiveKit publishes no macOS binary; without
 cgo, so its vendored go-osstat reports an idle CPU, which only matters when
 LiveKit spreads rooms over several servers) and a
-static LGPL ffmpeg/ffprobe (Linux and Windows: built from the FFmpeg release
-in the pinned Alpine image, Windows with MinGW-w64; Apple silicon: the
+static LGPL ffmpeg/ffprobe (Linux: built from the FFmpeg release in the
+pinned Alpine image; Apple silicon: the
 pinned serversideup LGPL build, which links OpenSSL statically). Make them on
 Linux with `node scripts/prepare-native-voice-tools.mjs --target <target>
 --output DIR` (Docker; Go for Apple silicon), copy the archive to
@@ -590,14 +508,7 @@ the services' `PATH`, passes it to TeamHub as `TEAMHUB_VOICE_TOOLS_BIN`
 (TeamHub resolves `ffmpeg`/`ffprobe` lazily from it, and the voice workers run
 them from `PATH`), and runs `livekit-server` as the `livekit` Native service:
 HTTP and WebSocket signalling on one free `127.0.0.1` port and media on one
-free UDP port (bound to `127.0.0.1` on macOS and Linux, and to local interfaces
-alongside `127.0.0.1` with ICE-Lite on Windows because Windows blocks
-cross-scope UDP between WebRTC's non-loopback sockets and `127.0.0.1`; ICE-Lite
-keeps LiveKit from adding default public STUN servers when `node_ip` is unset,
-while signalling stays loopback-only so LAN peers cannot obtain ICE
-credentials; binding non-loopback UDP on Windows can trigger a Windows Defender
-Firewall prompt and single-port UDPMux snapshots local interfaces at startup so
-network changes require restarting LiveKit), both kept with the generated API
+free UDP port bound to `127.0.0.1`, both kept with the generated API
 key and secret in the owner-only `livekit.env` of the instance, logs in
 `native/logs/livekit.log`. On a cold first install where the archive is not yet
 extracted (and no voice provider key is configured), a detached background
@@ -613,7 +524,7 @@ the archive, outside the app's signature, like PostgreSQL; their Mach-O files
 are signed with the Developer ID before the archive is pinned (see
 [Bundled archives](#bundled-archives)).
 
-A build with a source package for `win32-x64`, `linux-x64` or `darwin-arm64`
+A build with a source package for `linux-x64` or `darwin-arm64`
 also ships TeamHub prebuilt (`scripts/build-teamhub.mjs`): build.mjs
 cross-compiles `teamhub`, `migrate` and `account` from that package (`go` in
 PATH, `CGO_ENABLED=0`) into `dist/installer/native/teamhub-<target>/` with a
@@ -634,13 +545,12 @@ The same targets ship the services Native runs, built from that package
 (`scripts/build-native-runtime.mjs`): Web's production files and Node
 Services bundled with esbuild beside the node_modules it loads at runtime,
 in `dist/installer/native/runtime-<target>/` with a `manifest.json`
-(schema 1). Windows and Linux ship `runtime.tar.zst`, and Apple silicon
+(schema 1). Linux ships `runtime.tar.zst`, and Apple silicon
 ships the `runtime/` folder unpacked because the app's signature must cover
 every Mach-O file. Rather than shipping a second copy of Node.js inside
 `runtime-<target>/`, `manifest.json` records `node.shared: true` with the
 expected path, byte size and sha256 of the pinned Node.js already bundled
-with Computer tools (`resources/runtime/bin/node` or
-`resources/runtime/bin/node.exe`), which `packaging/native_bundle.py`
+with Computer tools (`resources/runtime/bin/node`), which `packaging/native_bundle.py`
 verifies on every target. On Apple silicon, `packaging/mac/package.py`
 signs the unpacked `runtime/` binaries and the shared
 `resources/runtime/bin/node` with the app (Node.js with

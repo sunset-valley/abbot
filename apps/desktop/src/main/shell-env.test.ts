@@ -17,7 +17,7 @@ const framed = (variables: Record<string, string>): string =>
     .map(([key, value]) => `${key}=${value}\0`)
     .join("")}__LINGER_ENV__`;
 
-describe.skipIf(process.platform === "win32")("loginShellEnvironment", () => {
+describe("loginShellEnvironment", () => {
   it("reads the interactive login shell's variables past its banner", async () => {
     const calls: { args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
     const run: RunShell = async (_shell, args, options) => {
@@ -333,7 +333,7 @@ describe.skipIf(process.platform === "win32")("loginShellEnvironment", () => {
   });
 });
 
-describe.skipIf(process.platform === "win32")("withLoginShell", () => {
+describe("withLoginShell", () => {
   it("puts the terminal PATH first and keeps the common install directories", () => {
     expect(
       runtimeSearchPath("/usr/bin:/bin", undefined, "/Users/me").split(
@@ -470,45 +470,12 @@ describe.skipIf(process.platform === "win32")("withLoginShell", () => {
   });
 });
 
-describe("withLoginShell Windows single PATH key", () => {
-  it("preserves Path without emitting duplicate Path and PATH keys on Windows", () => {
-    const winEnv = withLoginShell(
-      { Path: "C:\\Windows\\System32;C:\\Tools", FOO: "1" },
-      { PATH: "C:\\Extra" },
-      "C:\\Users\\lx",
-      { platform: "win32" },
-    );
-    expect(Object.keys(winEnv).filter((key) => /^path$/i.test(key))).toEqual([
-      "Path",
-    ]);
-    expect(winEnv.Path).toBe("C:\\Extra;C:\\Windows\\System32;C:\\Tools");
-    expect(winEnv.PATH).toBeUndefined();
-    expect(winEnv.FOO).toBe("1");
-
-    const collapser = withLoginShell(
-      {
-        PATH: "C:\\Program Files\\nodejs",
-        Path: "C:\\Windows\\System32",
-        FOO: "1",
-      },
-      undefined,
-      "C:\\Users\\lx",
-      { platform: "win32" },
-    );
-    expect(Object.keys(collapser).filter((key) => /^path$/i.test(key))).toEqual(
-      ["PATH"],
-    );
-    expect(collapser.PATH).toBe(
-      "C:\\Program Files\\nodejs;C:\\Windows\\System32",
-    );
-  });
-
+describe("withLoginShell single PATH key", () => {
   it("collapses case-variant Path into PATH on POSIX without duplicate keys", () => {
     const posixEnv = withLoginShell(
       { Path: "/custom/bin", FOO: "1" },
       undefined,
       "/Users/me",
-      { platform: "darwin" },
     );
     expect(Object.keys(posixEnv).filter((key) => /^path$/i.test(key))).toEqual([
       "PATH",

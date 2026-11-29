@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -18,9 +17,6 @@ import (
 // answers with stdout, stderr and an exit code.
 func fakeCardCLI(t *testing.T, stdout, stderr string, exit int) (directory, record string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake CLI is a shell script")
-	}
 	directory = t.TempDir()
 	record = filepath.Join(t.TempDir(), "record")
 	script := "#!/bin/sh\n" +
@@ -121,8 +117,7 @@ func TestPlaygroundCardRefusesAnInvalidCardOrMissingCredential(t *testing.T) {
 	}
 }
 
-// Both the Computer bundle and Desktop ship teamhub.exe on Windows and teamhub
-// on other platforms; cmd.exe batch wrappers are never invoked.
+// Both the Computer bundle and Desktop ship a teamhub command.
 func TestPlaygroundCardFindsTheCLIOnEveryLayout(t *testing.T) {
 	touch := func(name string) {
 		t.Helper()
@@ -133,23 +128,12 @@ func TestPlaygroundCardFindsTheCLIOnEveryLayout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	windowsDir := t.TempDir()
-	touch(filepath.Join(windowsDir, "teamhub.exe"))
-	if program, ok := cardCLIProgram(windowsDir, "windows"); !ok || program != filepath.Join(windowsDir, "teamhub.exe") {
-		t.Fatalf("Windows CLI: %s %v", program, ok)
-	}
-	cmdOnly := t.TempDir()
-	touch(filepath.Join(cmdOnly, "teamhub.cmd"))
-	touch(filepath.Join(cmdOnly, "teamhub.js"))
-	if _, ok := cardCLIProgram(cmdOnly, "windows"); ok {
-		t.Fatal("accepted teamhub.cmd without teamhub.exe")
-	}
 	posixDir := t.TempDir()
 	touch(filepath.Join(posixDir, "teamhub"))
-	if program, ok := cardCLIProgram(posixDir, "darwin"); !ok || program != filepath.Join(posixDir, "teamhub") {
+	if program, ok := cardCLIProgram(posixDir); !ok || program != filepath.Join(posixDir, "teamhub") {
 		t.Fatalf("POSIX CLI: %s %v", program, ok)
 	}
-	if _, ok := cardCLIProgram(t.TempDir(), "darwin"); ok {
+	if _, ok := cardCLIProgram(t.TempDir()); ok {
 		t.Fatal("found a CLI in an empty directory")
 	}
 }
@@ -197,9 +181,6 @@ func TestPlaygroundAgentCLIConfigUsesDaemonOperationTempBase(t *testing.T) {
 		t.Fatalf("CLI temp dir survived cleanup: %v", err)
 	}
 
-	if runtime.GOOS == "windows" {
-		return
-	}
 	// Verify runAgentCLI places TEAMHUB_CONFIG inside stateDirectory/operation-tmp
 	// and cleans it up when the CLI finishes.
 	cliDir := t.TempDir()

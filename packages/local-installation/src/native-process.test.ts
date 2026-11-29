@@ -29,7 +29,6 @@ vi.mock("./instance.js", async (original) => {
 });
 import { test as base, vi, type TestContext } from "vitest";
 import {
-  NATIVE_PROCESS_IDENTITY_UNVERIFIED,
   NATIVE_PROCESS_REPLACED,
   foldersInUse,
   nativeConfigurationChanged,
@@ -39,14 +38,10 @@ import {
   stopNativeProcess,
 } from "./native-process.js";
 
-// Every test owns a separate process tree. Run Windows trees in sequence
-// because each inspection reads the same system-wide process inventory.
-const windows = process.platform === "win32";
-const test = windows ? base : base.concurrent;
-const posix = windows ? test.skip : test;
-const win32 = windows ? test : test.skip;
+// Every test owns a separate process tree.
+const test = base.concurrent;
 vi.setConfig({
-  testTimeout: windows ? 60_000 : 30_000,
+  testTimeout: 30_000,
   hookTimeout: 60_000,
   expect: { poll: { timeout: 15_000 } },
 });
@@ -58,14 +53,10 @@ async function fixture({ onTestFinished }: TestContext) {
     // then end whatever still runs from this root.
     for (const name of ["web", "teamhub"] as const)
       await stopNativeProcess(root, name, 300).catch(() => {});
-    if (windows) {
-      await reclaimNativeOrphans(root, { ports: [], paths: [] });
-    } else {
-      try {
-        execFileSync("pkill", ["-KILL", "-f", root]);
-      } catch {
-        // pkill exits 1 when nothing matched.
-      }
+    try {
+      execFileSync("pkill", ["-KILL", "-f", root]);
+    } catch {
+      // pkill exits 1 when nothing matched.
     }
     await rm(root, { recursive: true, force: true, maxRetries: 10 });
   });
@@ -113,41 +104,6 @@ test("retains an owned service after launch and reuses its identity", async (con
     await readFile(path.join(root, "native/logs/web.log"), "utf8"),
   ).toContain("native fixture ready");
 });
-win32(
-  "starts a service from a token with Administrators disabled",
-  async (context) => {
-    const { expect } = context;
-    const root = await fixture(context);
-    const args = ["a b", "", 'say "hi"', "C:\\dir with space\\", "trailing\\"];
-    // The service reports the arguments it received and whether its token
-    // holds Administrators; an elevated test run proves the group is gone.
-    const report = [
-      "const ps=require('node:path').win32.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');",
-      "const role='([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)';",
-      "const administrator=require('node:child_process').execFileSync(ps,['-NoProfile','-NonInteractive','-Command',role],{encoding:'utf8'}).trim();",
-      "console.log(JSON.stringify({args:process.argv.slice(1),administrator}));",
-      "setInterval(()=>{},1000);",
-    ].join("");
-    await startNativeProcess({
-      root,
-      name: "web",
-      executable: process.execPath,
-      args: ["-e", report, ...args],
-      cwd: root,
-      env: process.env,
-      withoutAdministrators: true,
-    });
-    await expect
-      .poll(
-        async () => readFile(path.join(root, "native/logs/web.log"), "utf8"),
-        { timeout: 45_000 },
-      )
-      .toContain(JSON.stringify({ args, administrator: "False" }));
-    expect((await inspectNativeProcess(root, "web")).running).toBe(true);
-    await stopNativeProcess(root, "web");
-    expect((await inspectNativeProcess(root, "web")).running).toBe(false);
-  },
-);
 test("refuses to signal a PID whose recorded lease differs", async (context) => {
   const { expect } = context;
   const root = await fixture(context);
@@ -167,16 +123,8 @@ test("refuses to signal a PID whose recorded lease differs", async (context) => 
   await writeFile(file, JSON.stringify(altered), { mode: 0o600 });
   expect((await inspectNativeProcess(root, "web")).running).toBe(false);
   await expect(stopNativeProcess(root, "web")).rejects.toMatchObject({
-    code:
-      process.platform === "win32"
-        ? NATIVE_PROCESS_IDENTITY_UNVERIFIED
-        : NATIVE_PROCESS_REPLACED,
+    code: NATIVE_PROCESS_REPLACED,
   });
-  if (windows) {
-    expect(await readdir(path.join(root, "native/processes"))).toEqual([
-      "web.json",
-    ]);
-  }
   await expect(startNativeProcess(options)).rejects.toThrow(/identity/i);
   expect(() => process.kill(processState.pid!, 0)).not.toThrow();
   await writeFile(file, original, { mode: 0o600 });
@@ -246,139 +194,119 @@ test("redacts complete lines before persisting split writes and known secrets", 
   expect(log).toContain("[REDACTED]");
 });
 
-posix(
-  "stops descendants that ignore SIGINT after the service leader exits",
-  async (context) => {
-    const { expect } = context;
-    const root = await fixture(context);
-    const childCode =
-      "process.on('SIGINT',()=>{});console.log('descendant-ready');setInterval(()=>{},1000)";
-    await startNativeProcess({
-      root,
-      name: "web",
-      executable: process.execPath,
-      args: [
-        "-e",
-        `const {spawn}=require('node:child_process');const fs=require('node:fs');const c=spawn(process.execPath,['-e',${JSON.stringify(childCode)}],{stdio:'inherit'});fs.writeFileSync('descendant.pid',String(c.pid));process.on('SIGINT',()=>process.exit(0));setInterval(()=>{},1000)`,
-      ],
-      cwd: root,
-      env: process.env,
-    });
-    await expect
-      .poll(async () =>
-        readFile(path.join(root, "native/logs/web.log"), "utf8"),
-      )
-      .toContain("descendant-ready");
-    const pid = Number(
-      await readFile(path.join(root, "descendant.pid"), "utf8"),
-    );
-    // The descendant ignores SIGINT, so only the SIGKILL escalation ends it;
-    // a short interrupt window reaches it without the production wait.
-    await stopNativeProcess(root, "web", 300);
-    await expect.poll(() => exited(pid)).toBe(true);
-  },
-);
+test("stops descendants that ignore SIGINT after the service leader exits", async (context) => {
+  const { expect } = context;
+  const root = await fixture(context);
+  const childCode =
+    "process.on('SIGINT',()=>{});console.log('descendant-ready');setInterval(()=>{},1000)";
+  await startNativeProcess({
+    root,
+    name: "web",
+    executable: process.execPath,
+    args: [
+      "-e",
+      `const {spawn}=require('node:child_process');const fs=require('node:fs');const c=spawn(process.execPath,['-e',${JSON.stringify(childCode)}],{stdio:'inherit'});fs.writeFileSync('descendant.pid',String(c.pid));process.on('SIGINT',()=>process.exit(0));setInterval(()=>{},1000)`,
+    ],
+    cwd: root,
+    env: process.env,
+  });
+  await expect
+    .poll(async () => readFile(path.join(root, "native/logs/web.log"), "utf8"))
+    .toContain("descendant-ready");
+  const pid = Number(await readFile(path.join(root, "descendant.pid"), "utf8"));
+  // The descendant ignores SIGINT, so only the SIGKILL escalation ends it;
+  // a short interrupt window reaches it without the production wait.
+  await stopNativeProcess(root, "web", 300);
+  await expect.poll(() => exited(pid)).toBe(true);
+});
 
-posix(
-  "stops a descendant spawned while handling SIGINT before concluding drain",
-  async (context) => {
-    const { expect } = context;
-    const root = await fixture(context);
-    const childCode = "process.on('SIGINT',()=>{});setInterval(()=>{},1000)";
-    await startNativeProcess({
-      root,
-      name: "web",
-      executable: process.execPath,
-      args: [
-        "-e",
-        `const {spawn}=require('node:child_process');const fs=require('node:fs');process.on('SIGINT',()=>{const c=spawn(process.execPath,['-e',${JSON.stringify(childCode)}],{detached:true,stdio:'ignore'});fs.writeFileSync('spawned.pid',String(c.pid));c.unref();process.exit(0);});console.log('handler-ready');setInterval(()=>{},1000)`,
-      ],
-      cwd: root,
-      env: process.env,
-    });
-    await expect
-      .poll(async () =>
-        readFile(path.join(root, "native/logs/web.log"), "utf8"),
-      )
-      .toContain("handler-ready");
-    await stopNativeProcess(root, "web", 300);
-    const spawned = Number(
-      await readFile(path.join(root, "spawned.pid"), "utf8"),
-    );
-    expect(spawned).toBeGreaterThan(0);
-    await expect.poll(() => exited(spawned)).toBe(true);
-  },
-);
+test("stops a descendant spawned while handling SIGINT before concluding drain", async (context) => {
+  const { expect } = context;
+  const root = await fixture(context);
+  const childCode = "process.on('SIGINT',()=>{});setInterval(()=>{},1000)";
+  await startNativeProcess({
+    root,
+    name: "web",
+    executable: process.execPath,
+    args: [
+      "-e",
+      `const {spawn}=require('node:child_process');const fs=require('node:fs');process.on('SIGINT',()=>{const c=spawn(process.execPath,['-e',${JSON.stringify(childCode)}],{detached:true,stdio:'ignore'});fs.writeFileSync('spawned.pid',String(c.pid));c.unref();process.exit(0);});console.log('handler-ready');setInterval(()=>{},1000)`,
+    ],
+    cwd: root,
+    env: process.env,
+  });
+  await expect
+    .poll(async () => readFile(path.join(root, "native/logs/web.log"), "utf8"))
+    .toContain("handler-ready");
+  await stopNativeProcess(root, "web", 300);
+  const spawned = Number(
+    await readFile(path.join(root, "spawned.pid"), "utf8"),
+  );
+  expect(spawned).toBeGreaterThan(0);
+  await expect.poll(() => exited(spawned)).toBe(true);
+});
 
-posix(
-  "replaces a service whose supervisor was killed with the app",
-  async (context) => {
-    const { expect } = context;
-    const root = await fixture(context);
-    const options = {
-      root,
-      name: "web" as const,
-      executable: process.execPath,
-      args: [
-        "-e",
-        "require('node:fs').writeFileSync('service.pid',String(process.pid));setInterval(()=>{},1000)",
-      ],
-      cwd: root,
-      env: process.env,
-    };
-    const first = await startNativeProcess(options);
-    await expect
-      .poll(async () =>
-        readFile(path.join(root, "service.pid"), "utf8").catch(() => ""),
-      )
-      .not.toBe("");
-    const orphan = Number(
-      await readFile(path.join(root, "service.pid"), "utf8"),
-    );
-    await rm(path.join(root, "service.pid"));
-    process.kill(first.pid!, "SIGKILL");
-    await expect.poll(() => exited(first.pid!)).toBe(true);
-    expect(exited(orphan)).toBe(false);
+test("replaces a service whose supervisor was killed with the app", async (context) => {
+  const { expect } = context;
+  const root = await fixture(context);
+  const options = {
+    root,
+    name: "web" as const,
+    executable: process.execPath,
+    args: [
+      "-e",
+      "require('node:fs').writeFileSync('service.pid',String(process.pid));setInterval(()=>{},1000)",
+    ],
+    cwd: root,
+    env: process.env,
+  };
+  const first = await startNativeProcess(options);
+  await expect
+    .poll(async () =>
+      readFile(path.join(root, "service.pid"), "utf8").catch(() => ""),
+    )
+    .not.toBe("");
+  const orphan = Number(await readFile(path.join(root, "service.pid"), "utf8"));
+  await rm(path.join(root, "service.pid"));
+  process.kill(first.pid!, "SIGKILL");
+  await expect.poll(() => exited(first.pid!)).toBe(true);
+  expect(exited(orphan)).toBe(false);
 
-    const second = await startNativeProcess(options);
-    expect(second.pid).not.toBe(first.pid);
-    await expect.poll(() => exited(orphan)).toBe(true);
-    expect((await inspectNativeProcess(root, "web")).running).toBe(true);
-  },
-);
+  const second = await startNativeProcess(options);
+  expect(second.pid).not.toBe(first.pid);
+  await expect.poll(() => exited(orphan)).toBe(true);
+  expect((await inspectNativeProcess(root, "web")).running).toBe(true);
+});
 
-posix(
-  "reclaims a service an earlier attempt left under a lease no record holds",
-  async (context) => {
-    const { expect } = context;
-    const root = await fixture(context);
-    const service = (name: "web" | "teamhub") => ({
-      root,
-      name,
-      executable: process.execPath,
-      args: [
-        "-e",
-        `require('node:fs').writeFileSync('${name}.pid',String(process.pid));setInterval(()=>{},1000)`,
-      ],
-      cwd: root,
-      env: process.env,
-    });
-    const lost = await startNativeProcess(service("web"));
-    const kept = await startNativeProcess(service("teamhub"));
-    const pid = async (name: string) =>
-      Number(await readFile(path.join(root, `${name}.pid`), "utf8"));
-    await expect.poll(() => pid("web").catch(() => 0)).not.toBe(0);
-    await expect.poll(() => pid("teamhub").catch(() => 0)).not.toBe(0);
-    // The attempt that started it failed before its record was kept.
-    await rm(path.join(root, "native/processes/web.json"));
-    const ended = await reclaimNativeOrphans(root, { ports: [], paths: [] });
-    expect(ended).toContain(lost.pid);
-    await expect.poll(async () => exited(await pid("web"))).toBe(true);
-    expect(exited(lost.pid!)).toBe(true);
-    expect(exited(kept.pid!)).toBe(false);
-    expect(exited(await pid("teamhub"))).toBe(false);
-  },
-);
+test("reclaims a service an earlier attempt left under a lease no record holds", async (context) => {
+  const { expect } = context;
+  const root = await fixture(context);
+  const service = (name: "web" | "teamhub") => ({
+    root,
+    name,
+    executable: process.execPath,
+    args: [
+      "-e",
+      `require('node:fs').writeFileSync('${name}.pid',String(process.pid));setInterval(()=>{},1000)`,
+    ],
+    cwd: root,
+    env: process.env,
+  });
+  const lost = await startNativeProcess(service("web"));
+  const kept = await startNativeProcess(service("teamhub"));
+  const pid = async (name: string) =>
+    Number(await readFile(path.join(root, `${name}.pid`), "utf8"));
+  await expect.poll(() => pid("web").catch(() => 0)).not.toBe(0);
+  await expect.poll(() => pid("teamhub").catch(() => 0)).not.toBe(0);
+  // The attempt that started it failed before its record was kept.
+  await rm(path.join(root, "native/processes/web.json"));
+  const ended = await reclaimNativeOrphans(root);
+  expect(ended).toContain(lost.pid);
+  await expect.poll(async () => exited(await pid("web"))).toBe(true);
+  expect(exited(lost.pid!)).toBe(true);
+  expect(exited(kept.pid!)).toBe(false);
+  expect(exited(await pid("teamhub"))).toBe(false);
+});
 
 test("cleans launched owned processes when identity persistence fails", async (context) => {
   const { expect } = context;
@@ -532,12 +460,12 @@ test.for(["ENOSPC", "EIO"])(
       expect(() => process.kill(owner.pid!, 0)).toThrow();
       expect(() => process.kill(service, 0)).toThrow();
     } finally {
-      // Keep the group escape hatch for POSIX; the fixture cleans Windows by lease.
+      // Keep the group escape hatch in case the stop failed.
       const record = await readFile(
         path.join(root, "native/processes/web.json"),
         "utf8",
       ).catch(() => "");
-      if (!windows && record) {
+      if (record) {
         try {
           process.kill(-JSON.parse(record).pid, "SIGKILL");
         } catch {
@@ -548,7 +476,7 @@ test.for(["ENOSPC", "EIO"])(
   },
 );
 
-posix.for([false, true])(
+test.for([false, true])(
   "stops leased orphan descendants across groups (owner killed: %s)",
   async (killOwner, context) => {
     const { expect } = context;
@@ -812,9 +740,7 @@ test("restarts a supervised service that exits unasked and logs each exit", asyn
     .toEqual([
       expect.stringMatching(/^\[linger-supervisor\] web started pid=\d+$/),
       expect.stringMatching(
-        process.platform === "win32"
-          ? /^\[linger-supervisor\] web exited code=1 signal=null uptime_ms=\d+ restarting_in_ms=100$/
-          : /^\[linger-supervisor\] web exited code=null signal=SIGKILL uptime_ms=\d+ restarting_in_ms=100$/,
+        /^\[linger-supervisor\] web exited code=null signal=SIGKILL uptime_ms=\d+ restarting_in_ms=100$/,
       ),
       expect.stringMatching(
         /^\[linger-supervisor\] web restarted pid=\d+ attempt=1$/,
@@ -857,9 +783,7 @@ test("never restarts a service an intended stop ends", async (context) => {
   const lines = await supervisorLines(root);
   expect(lines).toHaveLength(2);
   expect(lines[1]).toMatch(
-    process.platform === "win32"
-      ? /^\[linger-supervisor\] web exited code=1 signal=null uptime_ms=\d+ restart=no reason=stop_requested$/
-      : /^\[linger-supervisor\] web exited code=0 signal=null uptime_ms=\d+ restart=no reason=stop_requested$/,
+    /^\[linger-supervisor\] web exited code=0 signal=null uptime_ms=\d+ restart=no reason=stop_requested$/,
   );
   expect((await inspectNativeProcess(root, "web")).running).toBe(false);
 });
@@ -895,8 +819,7 @@ test("gives up after the crash-loop limit and leaves the service stopped", async
     env: process.env,
     restartOnExit: fastRestart,
   });
-  // On Windows, a supervisor between restart attempts has no child and
-  // inspects as stopped; wait for the supervisor's crash-loop exit first.
+  // Wait for the supervisor's crash-loop exit first.
   await expect
     .poll(async () => (await supervisorLines(root)).at(-1))
     .toBe(
@@ -945,7 +868,7 @@ test.for([
     );
   },
 );
-posix("names the folders a running process starts from", async (context) => {
+test("names the folders a running process starts from", async (context) => {
   const { expect } = context;
   const root = await fixture(context);
   const used = path.join(root, "used");

@@ -188,17 +188,6 @@ func target(build string) *protocol.TargetRelease {
 	}}
 }
 
-// windowsTarget is a welcome target_release naming build for Windows.
-func windowsTarget(build string) *protocol.TargetRelease {
-	platform, err := releaseTarget("windows", runtime.GOARCH)
-	if err != nil {
-		panic(err)
-	}
-	return &protocol.TargetRelease{Targets: map[string]protocol.TargetReleaseFiles{
-		platform: {App: protocol.ReleaseFile{SHA256: buildSHA(build), Size: 1024}, Deps: protocol.ReleaseFile{SHA256: buildSHA("deps"), Size: 4096}},
-	}}
-}
-
 // shas maps build names to their app sha256 values.
 func shas(builds ...string) []string {
 	result := make([]string, 0, len(builds))
@@ -282,7 +271,6 @@ func TestTriggerSkips(t *testing.T) {
 			}
 			return release
 		}()},
-		{name: "windows without installed-checksum", target: windowsTarget("2.0.0"), prepare: func(_ *testing.T, _ string, o *Options) { o.GOOS = "windows" }},
 		{name: "bundle without app-sha256", target: target("2.0.0"), prepare: func(t *testing.T, root string, _ *Options) {
 			if err := os.Remove(filepath.Join(root, "lib-old", appSHA256File)); err != nil {
 				t.Fatal(err)
@@ -333,9 +321,6 @@ func TestTriggerSkips(t *testing.T) {
 // The target is a build, not a version: a build the Agent rolled back to is
 // installed like any other, and a plain HTTP origin counts too.
 func TestAnyOtherBuildIsATarget(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	cases := map[string]func(t *testing.T, root string, options *Options){
 		"build of an older version": func(_ *testing.T, _ string, o *Options) { o.ReleaseVersion = "9.0.0" },
 		"plain HTTP origin": func(t *testing.T, root string, _ *Options) {
@@ -364,9 +349,6 @@ func TestAnyOtherBuildIsATarget(t *testing.T) {
 }
 
 func TestSingleFlightWaitsWhileBusy(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-old")
 	writeBundle(t, root, "lib-new")
 	admission := &fakeAdmission{busy: []int{2, 1}}
@@ -412,9 +394,6 @@ func TestSingleFlightWaitsWhileBusy(t *testing.T) {
 }
 
 func TestSuccessYieldsExecTargetWithRebuiltEnvironment(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-old")
 	stop := newStopSignal()
 	stager := &fakeStager{activate: switchingActivate(t, root, "lib-new")}
@@ -470,9 +449,6 @@ func TestStageFailureResumesAdmissionAndBacksOff(t *testing.T) {
 }
 
 func TestStageRetriesAfterBackoff(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-old")
 	writeBundle(t, root, "lib-new")
 	admission := &fakeAdmission{}
@@ -538,9 +514,6 @@ func TestConfirmedWelcomeRemovesMarkerAndKeepsBundle(t *testing.T) {
 }
 
 func TestRollbackOnConfirmationTimeout(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	writeMarker(t, root, "lib-old", "lib-new")
@@ -559,9 +532,6 @@ func TestRollbackOnConfirmationTimeout(t *testing.T) {
 }
 
 func TestRollbackOnProtocolRejectionBeforeWelcome(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	writeMarker(t, root, "lib-old", "lib-new")
@@ -694,9 +664,6 @@ func containsEnv(environment []string, entry string) bool {
 }
 
 func TestRollbackRecordsFailedTarget(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	writeMarker(t, root, "lib-old", "lib-new")
@@ -775,9 +742,6 @@ func TestFailedRecordClearedWhenRunningTheFailedBuild(t *testing.T) {
 }
 
 func TestConfirmationDeadlineCountsFromMarkerCreation(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	createdAt := time.Date(2026, 10, 22, 6, 0, 0, 0, time.UTC)
@@ -799,9 +763,6 @@ func TestConfirmationDeadlineCountsFromMarkerCreation(t *testing.T) {
 }
 
 func TestRecoverAtStartupCountsStartsUntilLimit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	writeMarker(t, root, "lib-old", "lib-new")
@@ -834,9 +795,6 @@ func TestRecoverAtStartupCountsStartsUntilLimit(t *testing.T) {
 }
 
 func TestRecoverAtStartupLeavesOtherReleasesAndFutureMarkers(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	writeMarker(t, root, "lib-old", "lib-other")
@@ -867,9 +825,6 @@ func TestRecoverAtStartupLeavesOtherReleasesAndFutureMarkers(t *testing.T) {
 }
 
 func TestUnavailableGatewayPostponesConfirmation(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	writeMarker(t, root, "lib-old", "lib-new")
@@ -948,9 +903,6 @@ func TestRolledBackTargetIsRetriedAfterCooldown(t *testing.T) {
 // The installer was killed after switching active-bundle; its trap never ran.
 // The next start of the new bundle restores the previous bundle from the marker.
 func TestStartupRepairsInstallerKilledAfterSwitch(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	writeFile(t, filepath.Join(root, "upgrade-pending"), `{"previous_bundle":"lib-old","target_app_sha256":"`+buildSHA("lib-new")+`","created_at":"`+
@@ -1008,9 +960,6 @@ func waitForPostponement(t *testing.T, root string) *upgradePending {
 // regression, a connection that never completes). Postponements stop one hour
 // after the switch and the upgrade rolls back.
 func TestUnavailableGatewayRollsBackAfterConfirmationLimit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	createdAt := time.Date(2026, 10, 22, 6, 0, 0, 0, time.UTC)
@@ -1045,9 +994,6 @@ func TestUnavailableGatewayRollsBackAfterConfirmationLimit(t *testing.T) {
 // only until one hour after the switch. Every failure goes through the real
 // classifier.
 func TestRepeatedUnavailableFailuresRollBackAtConfirmationLimit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	verificationUnavailable := &websocket.CloseError{Code: websocket.CloseInternalServerErr, Text: "Runner credential verification unavailable"}
 	unreachable := &transport.GatewayUnreachableError{Err: errors.New("connect Runner Gateway: no route to host")}
 	reset := &net.OpError{Op: "read", Err: errors.New("connection reset")}
@@ -1117,9 +1063,6 @@ func TestRepeatedUnavailableFailuresRollBackAtConfirmationLimit(t *testing.T) {
 // The limit holds across restarts: a confirm_by written past it does not
 // keep the upgrade at startup.
 func TestRecoverAtStartupCapsPostponedDeadline(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	createdAt := time.Now().Add(-time.Hour).UTC()
@@ -1138,9 +1081,6 @@ func TestRecoverAtStartupCapsPostponedDeadline(t *testing.T) {
 // Rejections caused by this daemon's own credential header or hello do not
 // postpone the deadline.
 func TestSelfCausedRejectionsDoNotPostponeConfirmation(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	cases := []struct {
 		name     string
 		err      error
@@ -1185,9 +1125,6 @@ func TestSelfCausedRejectionsDoNotPostponeConfirmation(t *testing.T) {
 // A process that postponed its deadline still counts toward the start limit:
 // a later restart loop rolls back before the postponed deadline.
 func TestPostponementKeepsStartLimit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	createdAt := time.Date(2026, 10, 22, 6, 0, 0, 0, time.UTC)
@@ -1226,9 +1163,6 @@ func TestPostponementKeepsStartLimit(t *testing.T) {
 // An outage reported earlier must not postpone the deadline forever while a
 // later connection attempt hangs without ending.
 func TestHungConnectionStopsPostponingConfirmation(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	createdAt := time.Date(2026, 10, 22, 6, 0, 0, 0, time.UTC)
@@ -1256,9 +1190,6 @@ func TestHungConnectionStopsPostponingConfirmation(t *testing.T) {
 // An attempt that just started after an outage keeps the postponement: a slow
 // dial during an outage is no evidence against the release.
 func TestRecentConnectionAttemptKeepsPostponement(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-new")
 	writeBundle(t, root, "lib-old")
 	createdAt := time.Date(2026, 10, 22, 6, 0, 0, 0, time.UTC)
@@ -1362,9 +1293,6 @@ func TestStartDelayIsDeterministicPerComputer(t *testing.T) {
 }
 
 func TestWelcomeWaitsStartDelayButBackoffRetryDoesNot(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	// A window of a few seconds keeps the test short; the ID is chosen so the
 	// delay is long enough to tell a retry apart from the first attempt.
 	const window = 3 * time.Second
@@ -1549,9 +1477,6 @@ func TestPrepareFailureResumesAdmissionAndLogsTransient(t *testing.T) {
 }
 
 func TestCanceledWhileWaitingForIdleReturnsToIdle(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-old")
 	admission := &fakeAdmission{active: 1}
 	stop := newStopSignal()
@@ -1579,9 +1504,6 @@ func TestCanceledWhileWaitingForIdleReturnsToIdle(t *testing.T) {
 }
 
 func TestNewerTargetDuringPrepareIsPreparedNext(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-old")
 	release := make(chan struct{})
 	var attempts atomic.Int32
@@ -1613,9 +1535,6 @@ func TestNewerTargetDuringPrepareIsPreparedNext(t *testing.T) {
 }
 
 func TestNewerTargetWhileWaitingForIdleIsPreparedNext(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-old")
 	var manager *Manager
 	admission := &fakeAdmission{busy: []int{1}, onDrain: func(call int) {
@@ -1640,9 +1559,6 @@ func TestNewerTargetWhileWaitingForIdleIsPreparedNext(t *testing.T) {
 }
 
 func TestConnectionLossDuringPrepareDoesNotCancelIt(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX handoff and directory sync are not used by Windows upgrades")
-	}
 	root, executable := installRoot(t, "lib-old")
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -1724,228 +1640,5 @@ func TestRunningBuildTargetDuringBackoffCancelsRetry(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	if n := stager.calls.Load(); n != 1 {
 		t.Fatalf("prepare calls = %d, want the retry of 2.0.0 abandoned", n)
-	}
-}
-
-// Windows compares the installer's installed-checksum, which covers both
-// archives, and leaves the switch to the installer: no handoff follows.
-func TestWindowsUpgradesByCombinedIdentityWithoutHandoff(t *testing.T) {
-	root, _ := installRoot(t, "lib-old")
-	executable := filepath.Join(root, "lib-old", "daemon", daemonEntry+".exe")
-	writeFile(t, filepath.Join(root, "installed-checksum"), windowsReleaseID(buildSHA("1.0.0"), buildSHA("deps"))+"\n", 0o600)
-	admission := &fakeAdmission{}
-	activated := make(chan struct{})
-	stager := &fakeStager{activate: func(ctx context.Context, _ *Prepared) error {
-		close(activated)
-		<-ctx.Done()
-		return ctx.Err()
-	}}
-	stop := newStopSignal()
-	options := testOptions(executable, admission, stager, stop.stop)
-	options.GOOS = "windows"
-	ctx, cancel := context.WithCancel(context.Background())
-
-	New(options).WelcomeAccepted(ctx, windowsTarget("1.0.0"))
-	time.Sleep(10 * time.Millisecond)
-	if n := stager.calls.Load(); n != 0 {
-		t.Fatalf("stage calls for the installed build = %d, want 0", n)
-	}
-
-	manager := New(options)
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	<-activated
-	if got := stager.last.ID; got != windowsReleaseID(buildSHA("2.0.0"), buildSHA("deps")) {
-		t.Fatalf("stage ID = %s", got)
-	}
-	// The installer stops the daemon, which cancels its context.
-	cancel()
-	time.Sleep(10 * time.Millisecond)
-	if _, resumes := admission.counts(); resumes != 0 {
-		t.Fatalf("resumes = %d, want 0 while the installer stops the daemon", resumes)
-	}
-	if manager.Handoff() != nil || stop.fired() {
-		t.Fatal("Windows must not hand off")
-	}
-}
-
-// The Windows installer records a rolled-back release in upgrade-failed; the
-// restarted daemon waits out the cooldown for it.
-func TestWindowsSkipsReleaseTheInstallerRolledBack(t *testing.T) {
-	root, _ := installRoot(t, "lib-old")
-	executable := filepath.Join(root, "lib-old", "daemon", daemonEntry+".exe")
-	writeFile(t, filepath.Join(root, "installed-checksum"), windowsReleaseID(buildSHA("1.0.0"), buildSHA("deps"))+"\n", 0o600)
-	failed := windowsReleaseID(buildSHA("2.0.0"), buildSHA("deps"))
-	writeFile(t, filepath.Join(root, upgradeFailedFile), `{"app_sha256":"`+failed+`","failed_at":"`+time.Now().UTC().Format(time.RFC3339Nano)+`"}`+"\n", 0o600)
-	stager := &fakeStager{}
-	options := testOptions(executable, &fakeAdmission{}, stager, func() {})
-	options.GOOS = "windows"
-
-	manager := New(options)
-	manager.WelcomeAccepted(context.Background(), windowsTarget("2.0.0"))
-	time.Sleep(10 * time.Millisecond)
-	if n := stager.calls.Load(); n != 0 {
-		t.Fatalf("stage calls = %d, want 0 during the cooldown", n)
-	}
-	manager.WelcomeAccepted(context.Background(), windowsTarget("3.0.0"))
-	eventually(t, func() bool { return stager.calls.Load() == 1 })
-}
-
-// Windows activation is owned by the installer; cancellation represents the
-// installer stopping this daemon after the common prepare and drain stages.
-func windowsManagerFixture(t *testing.T, admission Admission, stager Stager) (*Manager, context.Context, context.CancelFunc) {
-	t.Helper()
-	root, _ := installRoot(t, "lib-old")
-	executable := filepath.Join(root, "lib-old", "daemon", daemonEntry+".exe")
-	writeFile(t, filepath.Join(root, windowsReleaseIDFile), windowsReleaseID(buildSHA("lib-old"), buildSHA("deps"))+"\n", 0o600)
-	options := testOptions(executable, admission, stager, newStopSignal().stop)
-	options.GOOS = "windows"
-	ctx, cancel := context.WithCancel(t.Context())
-	return New(options), ctx, cancel
-}
-
-func TestWindowsSingleFlightWaitsWhileBusy(t *testing.T) {
-	admission := &fakeAdmission{busy: []int{2, 1}}
-	release := make(chan struct{})
-	activated := make(chan struct{})
-	var drainsAtPrepare, drainsAtActivate int
-	stager := &fakeStager{stage: func(ctx context.Context, _ StageRequest) error {
-		drainsAtPrepare, _ = admission.counts()
-		select {
-		case <-release:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}, activate: func(ctx context.Context, _ *Prepared) error {
-		drainsAtActivate, _ = admission.counts()
-		close(activated)
-		<-ctx.Done()
-		return ctx.Err()
-	}}
-	manager, ctx, cancel := windowsManagerFixture(t, admission, stager)
-	defer cancel()
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	eventually(t, func() bool { return stager.calls.Load() == 1 })
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	close(release)
-	select {
-	case <-activated:
-	case <-time.After(5 * time.Second):
-		t.Fatal("installer was not activated")
-	}
-	if stager.calls.Load() != 1 || drainsAtPrepare != 0 || drainsAtActivate != 3 {
-		t.Fatalf("prepares=%d prepare drains=%d activate drains=%d", stager.calls.Load(), drainsAtPrepare, drainsAtActivate)
-	}
-	if manager.Handoff() != nil {
-		t.Fatal("Windows must not hand off")
-	}
-}
-
-func TestWindowsNewerTargetDuringPrepareIsPreparedNext(t *testing.T) {
-	release, activated := make(chan struct{}), make(chan struct{})
-	var attempts atomic.Int32
-	stager := &fakeStager{stage: func(ctx context.Context, _ StageRequest) error {
-		if attempts.Add(1) == 1 {
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return nil
-	}, activate: func(ctx context.Context, _ *Prepared) error { close(activated); <-ctx.Done(); return ctx.Err() }}
-	manager, ctx, cancel := windowsManagerFixture(t, &fakeAdmission{}, stager)
-	defer cancel()
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	eventually(t, func() bool { return stager.calls.Load() == 1 })
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.1"))
-	close(release)
-	select {
-	case <-activated:
-	case <-time.After(5 * time.Second):
-		t.Fatal("installer was not activated")
-	}
-	prepared, actual := stager.targets()
-	want := shas("2.0.0", "2.0.1")
-	if !slices.Equal(prepared, want) || !slices.Equal(actual, want[1:]) {
-		t.Fatalf("prepared=%v activated=%v want=%v", prepared, actual, want)
-	}
-}
-
-func TestWindowsNewerTargetWhileWaitingForIdleIsPreparedNext(t *testing.T) {
-	var manager *Manager
-	var ctx context.Context
-	admission := &fakeAdmission{busy: []int{1}, onDrain: func(call int) {
-		if call == 1 {
-			manager.WelcomeAccepted(ctx, windowsTarget("2.0.1"))
-		}
-	}}
-	activated := make(chan struct{})
-	stager := &fakeStager{activate: func(ctx context.Context, _ *Prepared) error { close(activated); <-ctx.Done(); return ctx.Err() }}
-	var cancel context.CancelFunc
-	manager, ctx, cancel = windowsManagerFixture(t, admission, stager)
-	defer cancel()
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	select {
-	case <-activated:
-	case <-time.After(5 * time.Second):
-		t.Fatal("installer was not activated")
-	}
-	prepared, actual := stager.targets()
-	want := shas("2.0.0", "2.0.1")
-	if !slices.Equal(prepared, want) || !slices.Equal(actual, want[1:]) {
-		t.Fatalf("prepared=%v activated=%v want=%v", prepared, actual, want)
-	}
-}
-
-func TestWindowsCanceledWhileWaitingForIdleCanRetry(t *testing.T) {
-	admission := &fakeAdmission{active: 1}
-	activated := make(chan struct{})
-	stager := &fakeStager{activate: func(ctx context.Context, _ *Prepared) error { close(activated); <-ctx.Done(); return ctx.Err() }}
-	manager, ctx, cancel := windowsManagerFixture(t, admission, stager)
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	eventually(t, func() bool { drains, _ := admission.counts(); return drains >= 2 })
-	cancel()
-	waitForPhase(t, manager, phaseIdle)
-	if stager.activations() != 0 || manager.Handoff() != nil {
-		t.Fatal("canceled upgrade activated or handed off")
-	}
-	admission.setActive(0)
-	retry, stop := context.WithCancel(t.Context())
-	defer stop()
-	manager.WelcomeAccepted(retry, windowsTarget("2.0.0"))
-	select {
-	case <-activated:
-	case <-time.After(5 * time.Second):
-		t.Fatal("later welcome did not activate")
-	}
-}
-
-func TestWindowsConnectionLossDuringPrepareDoesNotCancelIt(t *testing.T) {
-	started, release, activated := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	stager := &fakeStager{stage: func(ctx context.Context, _ StageRequest) error {
-		close(started)
-		select {
-		case <-release:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}, activate: func(ctx context.Context, _ *Prepared) error { close(activated); <-ctx.Done(); return ctx.Err() }}
-	manager, ctx, cancel := windowsManagerFixture(t, &fakeAdmission{}, stager)
-	defer cancel()
-	manager.WelcomeAccepted(ctx, windowsTarget("2.0.0"))
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("prepare did not start")
-	}
-	manager.ConnectionFailed(errors.New("gateway unreachable"), transport.FailureUnavailable)
-	close(release)
-	select {
-	case <-activated:
-	case <-time.After(5 * time.Second):
-		t.Fatal("connection loss prevented activation")
 	}
 }

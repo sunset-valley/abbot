@@ -107,9 +107,9 @@ Commands:
   linger-computer runtime login <codex|claude|pi|antigravity> [options]
 
 Open a runtime on this terminal so you can sign in to it, for example enter
-/login in Pi. The runtime starts the way the daemon starts it: its native entry
-point and, on Windows, the Node runtime this Computer ships rather than the
-Node on your PATH. When the runtime exits, this command checks it again.
+/login in Pi. The runtime starts the way the daemon starts it, with the same
+discovery and environment. When the runtime exits, this command checks it
+again.
 
 Options:
 ` + runtimePathOptions + "\n" + configOption + "\n",

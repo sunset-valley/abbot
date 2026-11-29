@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -18,7 +17,6 @@ import (
 	"time"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/provider"
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/workspace"
 )
 
 // SharedTaskScope is the TeamHub-trusted identity of a shared Task directory
@@ -112,20 +110,9 @@ func ensureOwnedDirectories(root string, components []string) error {
 	return nil
 }
 
-// directoryLink reports a symbolic link or, on Windows, a junction (which Go
-// reports as an irregular directory rather than a symbolic link).
+// directoryLink reports a symbolic link.
 func directoryLink(info os.FileInfo) bool {
-	return info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0
-}
-
-func emptyDirectory(path string) bool {
-	directory, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer directory.Close()
-	_, err = directory.Readdirnames(1)
-	return errors.Is(err, io.EOF)
+	return info.Mode()&os.ModeSymlink != 0
 }
 
 func realDirectory(info os.FileInfo) bool {
@@ -330,11 +317,6 @@ func (s *ViewStore) sharedTaskLinkState(ctx context.Context, key, workspace, tas
 	if !found && realDirectory(info) {
 		return link, "", false, fmt.Errorf("%w: %w: %s", ErrSharedTaskPathConflict, errLegacyTaskDirectory, link)
 	}
-	if found && realDirectory(info) && emptyDirectory(link) {
-		// A junction starts as an empty directory; a crash between its two
-		// steps leaves one behind, which counts as a missing link.
-		return link, registered, false, nil
-	}
 	if !found || !directoryLink(info) {
 		return "", "", false, fmt.Errorf("%w: %s", ErrSharedTaskPathConflict, link)
 	}
@@ -368,7 +350,7 @@ func (s *ViewStore) ensureSharedTaskLink(ctx context.Context, key, workspaceDir,
 	if err := os.Mkdir(filepath.Dir(link), 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	if info, err := os.Lstat(link); exists || (err == nil && realDirectory(info)) {
+	if exists {
 		if err := os.Remove(link); err != nil {
 			return err
 		}
@@ -378,7 +360,7 @@ func (s *ViewStore) ensureSharedTaskLink(ctx context.Context, key, workspaceDir,
 		key, taskID, link, target); err != nil {
 		return err
 	}
-	return workspace.CreateDirectoryLink(target, link)
+	return os.Symlink(target, link)
 }
 
 // registeredSharedTaskLink reads the target this daemon registered for a link.

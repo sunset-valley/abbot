@@ -177,10 +177,9 @@ export class RuntimeLoginManager {
           : {}),
       },
       shell: false,
-      detached: process.platform !== "win32",
       // Its output is read here; the browser opens on its own unless the
       // caller asked to open it.
-      windowsHide: true,
+      detached: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
     const session: Session = {
@@ -281,10 +280,7 @@ export class RuntimeLoginManager {
     clearTimeout(session.timer);
     if (session.child.exitCode === null && session.child.pid) {
       try {
-        process.kill(
-          process.platform === "win32" ? session.child.pid : -session.child.pid,
-          "SIGTERM",
-        );
+        process.kill(-session.child.pid, "SIGTERM");
       } catch {
         /* Owned login already exited. */
       }

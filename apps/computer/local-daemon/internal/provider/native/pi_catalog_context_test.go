@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -62,15 +61,13 @@ func TestPiCatalogPreservesContextCauseAfterChildCleanup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if runtime.GOOS != "windows" {
-				child, err := os.FindProcess(pid)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer child.Release()
-				if child.Signal(syscall.Signal(0)) == nil {
-					t.Fatal("catalog child survived cancellation")
-				}
+			child, err := os.FindProcess(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer child.Release()
+			if child.Signal(syscall.Signal(0)) == nil {
+				t.Fatal("catalog child survived cancellation")
 			}
 		})
 	}

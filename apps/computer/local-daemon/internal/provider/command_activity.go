@@ -9,29 +9,26 @@ import (
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/provider/native"
 )
 
-// commandBase returns the filename of a POSIX or Windows command path.
+// commandBase returns the filename of a command path.
 func commandBase(word string) string {
-	word = strings.TrimRight(word, `/\`)
-	if slash := strings.LastIndexAny(word, `/\`); slash >= 0 {
+	word = strings.TrimRight(word, "/")
+	if slash := strings.LastIndexByte(word, '/'); slash >= 0 {
 		return word[slash+1:]
 	}
 	return word
 }
 
-// isTeamHubProgram reports whether word invokes the TeamHub CLI on POSIX or Windows.
+// isTeamHubProgram reports whether word invokes the TeamHub CLI.
 func isTeamHubProgram(word string) bool {
-	base := commandBase(word)
-	return strings.EqualFold(base, "teamhub") ||
-		strings.EqualFold(base, "teamhub.cmd") ||
-		strings.EqualFold(base, "teamhub.exe")
+	return strings.EqualFold(commandBase(word), "teamhub")
 }
 
 // scriptStepsFor names the steps of a shell script for the Room status line,
 // the same for every Runtime's shell tool: each command of its lists, a
 // pipeline by its first stage, without navigation, output shaping, or the
 // commands that only supply an argument. Unrecognized commands are left out.
-func scriptStepsFor(script string, powerShell bool) []step {
-	commands := simpleCommandsFor(script, powerShell)
+func scriptStepsFor(script string) []step {
+	commands := simpleCommandsFor(script)
 	if waitsForReplies(commands) {
 		return []step{{kind: native.ActivityMessageRead, text: "Waiting for replies"}}
 	}
@@ -290,8 +287,8 @@ var messageSends = map[string]bool{"send": true, "direct": true, "emoji": true, 
 
 // createsTaskFor reports a script that is one `teamhub task create` call. Its
 // receipt names the Task it created, which the Room links the step to.
-func createsTaskFor(script string, powerShell bool) bool {
-	commands := simpleCommandsFor(script, powerShell)
+func createsTaskFor(script string) bool {
+	commands := simpleCommandsFor(script)
 	if len(commands) != 1 || !isTeamHubProgram(commands[0].words[0]) {
 		return false
 	}
@@ -477,7 +474,7 @@ var (
 // heredoc bodies, leading keywords such as `do`, and variable assignments are
 // dropped, and redirections are kept apart from the words. An unclosed quote
 // runs to the end.
-func simpleCommandsFor(script string, powerShell bool) []shellCommand {
+func simpleCommandsFor(script string) []shellCommand {
 	var commands []shellCommand
 	var current shellCommand
 	var heredocs []string
@@ -514,18 +511,6 @@ func simpleCommandsFor(script string, powerShell bool) []shellCommand {
 		switch {
 		case char == ' ' || char == '\t' || char == '\r':
 			endWord()
-		case (!inWord || strings.HasSuffix(word.String(), "=")) &&
-			(strings.HasPrefix(script[index:], "@'") || strings.HasPrefix(script[index:], `@"`)):
-			if after, ok := skipPowerShellHereString(script, index); ok {
-				if inWord {
-					word.Reset()
-					inWord, dropWord, writeWord = false, false, false
-				}
-				index = after - 1
-			} else {
-				word.WriteByte(char)
-				inWord = true
-			}
 		case char == '\n':
 			endCommand()
 			for _, delimiter := range heredocs {
@@ -545,20 +530,6 @@ func simpleCommandsFor(script string, powerShell bool) []shellCommand {
 				}
 			}
 			heredocs = nil
-		case char == '\'' && powerShell:
-			index++
-			for ; index < len(script); index++ {
-				if script[index] == '\'' {
-					if index+1 < len(script) && script[index+1] == '\'' {
-						word.WriteByte('\'')
-						index++
-						continue
-					}
-					break
-				}
-				word.WriteByte(script[index])
-			}
-			inWord = true
 		case char == '\'':
 			closing := strings.IndexByte(script[index+1:], '\'')
 			if closing < 0 {
@@ -566,15 +537,6 @@ func simpleCommandsFor(script string, powerShell bool) []shellCommand {
 			}
 			word.WriteString(script[index+1 : index+1+closing])
 			inWord, index = true, index+1+closing
-		case char == '"' && powerShell:
-			index++
-			for ; index < len(script) && script[index] != '"'; index++ {
-				if script[index] == '`' && index+1 < len(script) {
-					index++
-				}
-				word.WriteByte(script[index])
-			}
-			inWord = true
 		case char == '"':
 			index++
 			for ; index < len(script) && script[index] != '"'; index++ {
@@ -584,18 +546,7 @@ func simpleCommandsFor(script string, powerShell bool) []shellCommand {
 				word.WriteByte(script[index])
 			}
 			inWord = true
-		case char == '`' && powerShell:
-			switch {
-			case strings.HasPrefix(script[index+1:], "\r\n"):
-				index += 2
-			case index+1 < len(script) && script[index+1] == '\n':
-				index++
-			case index+1 < len(script):
-				index++
-				word.WriteByte(script[index])
-				inWord = true
-			}
-		case !powerShell && char == '\\' && index+1 < len(script):
+		case char == '\\' && index+1 < len(script):
 			next := script[index+1]
 			switch {
 			case next == '\n':
@@ -667,36 +618,6 @@ func simpleCommandsFor(script string, powerShell bool) []shellCommand {
 	}
 	endCommand()
 	return commands
-}
-
-// skipPowerShellHereString skips a PowerShell @'...'@ or @"..."@ here-string
-// starting at start (when only horizontal whitespace and \r precede \n on the
-// opening line) and returns the index immediately after the closing '@ or "@,
-// or len(script) when unclosed.
-func skipPowerShellHereString(script string, start int) (int, bool) {
-	if start+2 > len(script) || script[start] != '@' || (script[start+1] != '\'' && script[start+1] != '"') {
-		return 0, false
-	}
-	closing := string([]byte{script[start+1], '@'})
-	pos := start + 2
-	for pos < len(script) && (script[pos] == ' ' || script[pos] == '\t' || script[pos] == '\r') {
-		pos++
-	}
-	if pos >= len(script) || script[pos] != '\n' {
-		return 0, false
-	}
-	pos++
-	for pos < len(script) {
-		if strings.HasPrefix(script[pos:], closing) {
-			return pos + 2, true
-		}
-		nl := strings.IndexByte(script[pos:], '\n')
-		if nl < 0 {
-			return len(script), true
-		}
-		pos += nl + 1
-	}
-	return len(script), true
 }
 
 // shellScript returns the script of `bash -lc '…'`, or the command itself.

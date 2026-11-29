@@ -307,7 +307,7 @@ func TestLocalCopyNeverFollowsSymbolicLinkSource(t *testing.T) {
 	if err := os.Remove(source); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestFileLink(t, outside, source); err != nil {
+	if err := os.Symlink(outside, source); err != nil {
 		t.Fatal(err)
 	}
 

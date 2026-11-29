@@ -169,7 +169,7 @@ describe("document command syntax", () => {
   });
 });
 describe("standalone file CLI output", () => {
-  it("labels the Windows save commands with their required shells", async () => {
+  it("prints the save command for a read-only download", async () => {
     const result = await run(
       ["docs", "get", "document_abc", "--format", "blocks"],
       new Response("downloaded", {
@@ -185,13 +185,7 @@ describe("standalone file CLI output", () => {
       }),
     );
     expect(result.code).toBe(0);
-    if (process.platform === "win32") {
-      expect(result.stdout).toContain("Save (PowerShell): teamhub ");
-      expect(result.stdout).toContain("Save (Git Bash): teamhub ");
-    } else {
-      expect(result.stdout).toContain("Save: teamhub ");
-      expect(result.stdout).not.toContain("Save (Git Bash)");
-    }
+    expect(result.stdout).toContain("Save: teamhub ");
   });
 
   it("lists readable metadata and keeps the JSON shape", async () => {

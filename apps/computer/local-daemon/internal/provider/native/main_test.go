@@ -3,13 +3,10 @@ package native
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -118,23 +115,10 @@ func claudeCatalogFixture(args []string) int {
 	return 0
 }
 
-// errSymlinkPrivilege is Windows ERROR_PRIVILEGE_NOT_HELD: a normal user
-// without Developer Mode cannot create symlinks.
-const errSymlinkPrivilege = syscall.Errno(1314)
-
-// symlinkOrSkip creates link pointing at target. Only on Windows without the
-// symlink privilege does it log and return false, so the caller skips just the
-// symlink case; every other failure fails the test.
-func symlinkOrSkip(t *testing.T, target, link string) bool {
+// mustSymlink creates link pointing at target or fails the test.
+func mustSymlink(t *testing.T, target, link string) {
 	t.Helper()
-	err := os.Symlink(target, link)
-	if err == nil {
-		return true
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
 	}
-	if runtime.GOOS == "windows" && errors.Is(err, errSymlinkPrivilege) {
-		t.Logf("symlink case skipped: %v", err)
-		return false
-	}
-	t.Fatal(err)
-	return false
 }

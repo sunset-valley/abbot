@@ -8,7 +8,6 @@ import {
   listedComponents,
   machoSigned,
   missingComponents,
-  peImports,
   verifySource,
 } from "./prepare-native-voice-tools.mjs";
 
@@ -36,8 +35,9 @@ describe("native voice tools publisher", () => {
     expect(DARWIN_CPU_STUB).not.toContain('import "C"');
   });
   it("rejects unknown targets and corrupt sources", () => {
-    expect(assertTarget("win32-x64")).toBe("win32-x64");
-    expect(() => assertTarget("linux-arm64")).toThrow("Unsupported");
+    expect(assertTarget("linux-x64")).toBe("linux-x64");
+    for (const target of ["linux-arm64", "win32-x64"])
+      expect(() => assertTarget(target)).toThrow("Unsupported");
     expect(() => verifySource(Buffer.from("x"), "0".repeat(64))).toThrow(
       "checksum mismatch",
     );
@@ -75,26 +75,5 @@ describe("native voice tools publisher", () => {
     expect(machoSigned(macho(0x1d))).toBe(true);
     expect(machoSigned(macho(0x19))).toBe(false);
     expect(machoSigned(Buffer.from("MZ" + "\0".repeat(30)))).toBe(false);
-  });
-  it("lists the DLLs a Windows program imports", () => {
-    // DOS header, PE header, PE32+ optional header with one section that
-    // holds the import directory and its DLL name.
-    const file = Buffer.alloc(0x400);
-    file.write("MZ", 0);
-    file.writeUInt32LE(0x40, 0x3c);
-    file.writeUInt32LE(0x4550, 0x40);
-    file.writeUInt16LE(1, 0x46);
-    file.writeUInt16LE(240, 0x54);
-    const optional = 0x58;
-    file.writeUInt16LE(0x20b, optional);
-    file.writeUInt32LE(0x1000, optional + 120);
-    const section = optional + 240;
-    file.writeUInt32LE(0x1000, section + 12);
-    file.writeUInt32LE(0x200, section + 16);
-    file.writeUInt32LE(0x200, section + 20);
-    file.writeUInt32LE(0x1100, 0x200 + 12);
-    file.write("libwinpthread-1.dll\0", 0x300, "latin1");
-    expect(peImports(file)).toEqual(["libwinpthread-1.dll"]);
-    expect(() => peImports(Buffer.alloc(0x100))).toThrow("Not a PE");
   });
 });

@@ -127,8 +127,6 @@ vi.mock("./native-process.js", () => {
     inspectNativeProcess,
     inspectNativeProcesses: async (root: string, names: readonly string[]) =>
       Promise.all(names.map((name) => inspectNativeProcess(root, name))),
-    // Port ownership is checked only on Windows; elsewhere it is the
-    // process state.
     inspectNativeListeners: vi.fn(
       async (root: string, listeners: { name: string; port: number }[]) =>
         Promise.all(
@@ -1328,51 +1326,13 @@ test("a service that stops because another program took its port names the port"
   }
 });
 
-test("a port an earlier TeamHub still holds fails startup instead of passing its health check", async () => {
-  const f = await fixture();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  vi.useFakeTimers({ toFake: ["Date"] });
-  try {
-    // The earlier TeamHub answers /healthz on the port; each probe is ten
-    // seconds later.
-    vi.mocked(inspectNativeListeners).mockImplementation(
-      async (_root, listeners) => {
-        vi.setSystemTime(Date.now() + 10_000);
-        return listeners.map(({ name }) =>
-          name === "teamhub"
-            ? { running: true, foreign: 4328 }
-            : { running: true },
-        );
-      },
-    );
-    const result = await installNativeSource({
-      ...f,
-      name: "native-flow",
-      setupChoice: "pi",
-      signal: new AbortController().signal,
-      onEvent: () => {},
-    });
-    expect(result).toMatchObject({ code: 1 });
-    expect(result.message).toMatch(
-      /Native teamhub cannot listen on port \d+: another program \(PID 4328\) is using it/,
-    );
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-// What scripts/source-native.mjs logs when go build fails, as on Windows
-// before TeamHub had a Windows disk-capacity probe.
+// What scripts/source-native.mjs logs when go build fails.
 const failedBuild = [
   "building...",
   "go: downloading github.com/gin-gonic/gin v1.10.1",
   "# github.com/simplexai-labs/linger/apps/teamhub/internal/artifact",
-  "internal\\artifact\\storage.go:276:17: undefined: unix.Statfs_t",
-  "internal\\artifact\\storage.go:277:17: undefined: unix.Statfs",
+  "internal/artifact/storage.go:276:17: undefined: unix.Statfs_t",
+  "internal/artifact/storage.go:277:17: undefined: unix.Statfs",
   "failed to build, error: exit status 1",
   "",
 ].join("\n");
@@ -1384,8 +1344,8 @@ test("a compile excerpt keeps the compiler's lines from the last build", () => {
     [
       "go: downloading github.com/gin-gonic/gin v1.10.1",
       "# github.com/simplexai-labs/linger/apps/teamhub/internal/artifact",
-      "internal\\artifact\\storage.go:276:17: undefined: unix.Statfs_t",
-      "internal\\artifact\\storage.go:277:17: undefined: unix.Statfs",
+      "internal/artifact/storage.go:276:17: undefined: unix.Statfs_t",
+      "internal/artifact/storage.go:277:17: undefined: unix.Statfs",
       "failed to build, error: exit status 1",
     ].join("\n"),
   );
@@ -1440,7 +1400,7 @@ test("a failed compile shows the compiler's lines on the setup page", async () =
   });
   expect(result).toMatchObject({ code: 1 });
   expect(result.message).toContain(
-    "# github.com/simplexai-labs/linger/apps/teamhub/internal/artifact\ninternal\\artifact\\storage.go:276:17: undefined: unix.Statfs_t",
+    "# github.com/simplexai-labs/linger/apps/teamhub/internal/artifact\ninternal/artifact/storage.go:276:17: undefined: unix.Statfs_t",
   );
   expect(result.message).toContain(
     `Inspect ${path.join(logs, "teamhub.log")}.`,
@@ -1996,9 +1956,9 @@ test("bundled TeamHub binaries that verify spare the Go toolchain", async () => 
   const binaries: Record<string, object> = {};
   for (const command of TEAMHUB_COMMANDS) {
     const body = `${command} binary`;
-    await writeFile(path.join(directory, `${command}.exe`), body);
+    await writeFile(path.join(directory, command), body);
     binaries[command] = {
-      file: `${command}.exe`,
+      file: command,
       sha256: createHash("sha256").update(body).digest("hex"),
       bytes: body.length,
     };
@@ -2033,7 +1993,7 @@ test("bundled TeamHub binaries that verify spare the Go toolchain", async () => 
     false,
   );
   // A changed binary is dropped, and Native compiles TeamHub with Go.
-  await writeFile(path.join(directory, "migrate.exe"), "migrate binarY");
+  await writeFile(path.join(directory, "migrate"), "migrate binarY");
   expect(await install()).toContain(
     "The bundled TeamHub binaries do not verify; compiling TeamHub instead.\n",
   );
@@ -4539,9 +4499,9 @@ async function seedVerifiedTeamhubBinaries(repo: string) {
   const binaries: Record<string, object> = {};
   for (const command of TEAMHUB_COMMANDS) {
     const body = `${command} binary`;
-    await writeFile(path.join(directory, `${command}.exe`), body);
+    await writeFile(path.join(directory, command), body);
     binaries[command] = {
-      file: `${command}.exe`,
+      file: command,
       sha256: createHash("sha256").update(body).digest("hex"),
       bytes: body.length,
     };
@@ -4617,7 +4577,7 @@ test("minimal 8-file release skeleton fails fast without Go or pnpm fallback whe
     const f = await fixture();
     await makeMinimalSkeletonRepo(f.repo);
     const binDir = await seedVerifiedTeamhubBinaries(f.repo);
-    await writeFile(path.join(binDir, "migrate.exe"), "corrupted");
+    await writeFile(path.join(binDir, "migrate"), "corrupted");
     const logs: string[] = [];
     const outcome = await installNativeSource({
       ...f,

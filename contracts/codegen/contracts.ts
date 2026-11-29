@@ -145,7 +145,7 @@ function firstLineDifference(
 export function diffDirectories(
   committedDir: string,
   generatedDir: string,
-  normalizeCrlf = process.platform === "win32",
+  normalizeCrlf = false,
 ): string[] {
   const committedFiles = listTreeFiles(committedDir);
   const generatedFiles = listTreeFiles(generatedDir);
@@ -189,17 +189,15 @@ function directoryDiffers(
   committedDir: string,
   generatedDir: string,
 ): boolean {
-  if (process.platform !== "win32") {
-    const result = spawnSync("diff", ["-ru", committedDir, generatedDir], {
-      cwd: repositoryRoot,
-      stdio: "inherit",
-    });
-    if (!result.error) {
-      return result.status !== 0;
-    }
-    if ((result.error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw result.error;
-    }
+  const result = spawnSync("diff", ["-ru", committedDir, generatedDir], {
+    cwd: repositoryRoot,
+    stdio: "inherit",
+  });
+  if (!result.error) {
+    return result.status !== 0;
+  }
+  if ((result.error as NodeJS.ErrnoException).code !== "ENOENT") {
+    throw result.error;
   }
   const differences = diffDirectories(committedDir, generatedDir);
   for (const difference of differences) {

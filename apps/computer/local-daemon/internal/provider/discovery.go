@@ -179,14 +179,14 @@ func ValidateRuntimeSelection(types []string) error {
 var discoveryStageBudget = defaultDiscoveryStageBudget(runtime.GOOS)
 
 func defaultDiscoveryStageBudget(goos string) time.Duration {
-	if goos == "windows" || goos == "linux" {
+	if goos == "linux" {
 		return 30 * time.Second
 	}
 	return 15 * time.Second
 }
 
 func Discover(ctx context.Context, options DiscoveryOptions) (DiscoveryResult, error) {
-	options.Environment = terminalEnvironment(ctx, platformEnvironment(options.Environment))
+	options.Environment = terminalEnvironment(ctx, options.Environment)
 	return discoverResolved(ctx, options), nil
 }
 
@@ -380,23 +380,14 @@ func redactCandidatePath(path string, environment map[string]string) string {
 	if cleaned == "" {
 		return ""
 	}
-	env := platformEnvironment(environment)
-	home := strings.TrimRight(env["HOME"], `/\`)
+	home := strings.TrimRight(environment["HOME"], "/")
 	if home == "" {
 		if userHome, err := os.UserHomeDir(); err == nil {
-			home = strings.TrimRight(userHome, `/\`)
+			home = strings.TrimRight(userHome, "/")
 		}
 	}
-	if home != "" && len(strings.FieldsFunc(home, func(r rune) bool { return r == '/' || r == '\\' })) >= 2 {
-		matched := false
-		if runtime.GOOS == "windows" {
-			if len(cleaned) >= len(home) && strings.EqualFold(cleaned[:len(home)], home) {
-				matched = len(cleaned) == len(home) || cleaned[len(home)] == '\\' || cleaned[len(home)] == '/'
-			}
-		} else if strings.HasPrefix(cleaned, home) {
-			matched = len(cleaned) == len(home) || cleaned[len(home)] == '/'
-		}
-		if matched {
+	if home != "" && len(strings.FieldsFunc(home, func(r rune) bool { return r == '/' })) >= 2 {
+		if strings.HasPrefix(cleaned, home) && (len(cleaned) == len(home) || cleaned[len(home)] == '/') {
 			cleaned = "~" + cleaned[len(home):]
 		}
 	}
@@ -622,11 +613,7 @@ func boundedModelCatalogError(err error) string {
 }
 
 func candidateKey(canonical string) string {
-	cleaned := filepath.Clean(canonical)
-	if runtime.GOOS == "windows" {
-		return strings.ToLower(cleaned)
-	}
-	return cleaned
+	return filepath.Clean(canonical)
 }
 
 func resolveExecutableCandidates(_ context.Context, kind, name string, options DiscoveryOptions) []executableCandidate {
@@ -659,7 +646,7 @@ func resolveExecutableCandidates(_ context.Context, kind, name string, options D
 			return candidates
 		}
 	}
-	env := platformEnvironment(options.Environment)
+	env := options.Environment
 	pathValue := env["PATH"]
 	if pathValue == "" {
 		pathValue = os.Getenv("PATH")
@@ -667,28 +654,14 @@ func resolveExecutableCandidates(_ context.Context, kind, name string, options D
 	for _, candidate := range executableCandidates(name, pathValue, env) {
 		add(candidate, "path")
 	}
-	switch runtime.GOOS {
-	case "darwin":
+	if runtime.GOOS == "darwin" {
 		for _, candidate := range resolveMacApplicationBundleCandidates(kind, env["HOME"]) {
-			add(candidate, "app_bundle")
-		}
-	case "windows":
-		for _, candidate := range resolveWindowsDesktopCLICandidates(kind, env["APPDATA"]) {
 			add(candidate, "app_bundle")
 		}
 	}
 	add(options.ManagedPaths[kind], "managed")
 	add(options.BundledPaths[kind], "bundled")
 	return candidates
-}
-
-// Windows Claude Desktop stores versioned Claude Code binaries under
-// %APPDATA%\Claude\claude-code\<version>\claude.exe (or nested under a hash dir).
-func resolveWindowsDesktopCLICandidates(kind, appData string) []string {
-	if kind != "claude" || strings.TrimSpace(appData) == "" {
-		return nil
-	}
-	return resolveClaudeDesktopManagedCLICandidatesAt(filepath.Join(appData, "Claude", "claude-code"), "claude.exe")
 }
 
 // macOS desktop apps ship their CLI inside the app bundle or Application Support,
@@ -737,8 +710,7 @@ func resolveMacApplicationBundleCandidatesIn(kind, systemRoot, home string) []st
 
 // Claude Desktop downloads versioned Claude Code bundles into
 // ~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude
-// (or <version>/claude on earlier releases, and %APPDATA%\Claude\claude-code\<version>\claude.exe
-// on Windows). Pick the highest semver first.
+// (or <version>/claude on earlier releases). Pick the highest semver first.
 func resolveClaudeDesktopManagedCLICandidatesAt(root, binaryName string) []string {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -841,7 +813,7 @@ func canonicalExecutable(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", os.ErrNotExist
 	}
-	resolved, err := resolveFinalPath(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", err
 	}
@@ -849,7 +821,7 @@ func canonicalExecutable(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 		return "", os.ErrNotExist
 	}
 	return resolved, nil

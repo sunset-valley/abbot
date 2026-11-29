@@ -25,14 +25,6 @@ export const NODE_RUNTIME_RELEASES = Object.freeze({
     archive: `node-v${NODE_RUNTIME_VERSION}-linux-x64.tar.gz`,
     sha256: "22b5f47ad6ae78837e4c2b846019965ce1a06ba143de176102294a1bf44fc677",
   },
-  "win32-arm64": {
-    archive: `node-v${NODE_RUNTIME_VERSION}-win-arm64.zip`,
-    sha256: "c0cfa5877b6de743301e622f5abc4d26fb0ff8798adffc8fffd2885f426008ba",
-  },
-  "win32-x64": {
-    archive: `node-v${NODE_RUNTIME_VERSION}-win-x64.zip`,
-    sha256: "d3b2277dbcccfdf24ef6302928f64f484cff1d77a6d3caa3a28f4d20ce9158f6",
-  },
 });
 
 export const RELEASE_TARGETS = Object.freeze(

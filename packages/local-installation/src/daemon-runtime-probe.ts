@@ -40,7 +40,6 @@ export interface DaemonRuntimeProbeOptions {
   readonly includeBundled?: boolean;
   readonly env?: NodeJS.ProcessEnv;
   readonly daemonExecutable?: string;
-  readonly platform?: NodeJS.Platform;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly run?: typeof runProcess;
@@ -61,25 +60,13 @@ const VALID_STATUSES = new Set<DaemonRuntimeStatus>([
   "error",
 ]);
 
-function isAbsoluteForPlatform(
-  candidate: string,
-  platform: NodeJS.Platform,
-): boolean {
-  return platform === "win32"
-    ? path.win32.isAbsolute(candidate)
-    : path.isAbsolute(candidate);
-}
-
-function isExecutableFile(
-  candidate: string,
-  platform: NodeJS.Platform,
-): string | null {
-  if (!candidate || !isAbsoluteForPlatform(candidate, platform)) return null;
+function isExecutableFile(candidate: string): string | null {
+  if (!candidate || !path.isAbsolute(candidate)) return null;
   try {
     const resolved = realpathSync(candidate);
     const info = statSync(resolved);
     if (!info.isFile()) return null;
-    if (platform !== "win32" && (info.mode & 0o111) === 0) return null;
+    if ((info.mode & 0o111) === 0) return null;
     return resolved;
   } catch {
     return null;
@@ -93,32 +80,18 @@ function isExecutableFile(
 export function resolveDaemonExecutable(
   env: NodeJS.ProcessEnv = process.env,
   explicitPath?: string,
-  platform: NodeJS.Platform = process.platform,
 ): string | null {
   for (const candidate of [explicitPath, env.LINGER_COMPUTER_DAEMON]) {
     const trimmed = candidate?.trim();
     if (!trimmed) continue;
-    const resolved = isExecutableFile(trimmed, platform);
+    const resolved = isExecutableFile(trimmed);
     if (resolved) return resolved;
   }
-  const binary =
-    platform === "win32"
-      ? "linger-computer-daemon.exe"
-      : "linger-computer-daemon";
-  const delimiter = platform === "win32" ? ";" : ":";
-  const pathValue =
-    platform === "win32"
-      ? (Object.entries(env).find(
-          ([key]) => key.toUpperCase() === "PATH",
-        )?.[1] ?? "")
-      : (env.PATH ?? "");
-  for (const directory of pathValue.split(delimiter).filter(Boolean)) {
-    if (!isAbsoluteForPlatform(directory, platform)) continue;
-    const candidate =
-      platform === "win32"
-        ? path.win32.join(directory, binary)
-        : path.join(directory, binary);
-    const resolved = isExecutableFile(candidate, platform);
+  for (const directory of (env.PATH ?? "").split(":").filter(Boolean)) {
+    if (!path.isAbsolute(directory)) continue;
+    const resolved = isExecutableFile(
+      path.join(directory, "linger-computer-daemon"),
+    );
     if (resolved) return resolved;
   }
   return null;
@@ -203,11 +176,10 @@ export async function probeRuntimesWithDaemon(
   options: DaemonRuntimeProbeOptions = {},
 ): Promise<DaemonRuntimeObservation[] | null> {
   options.signal?.throwIfAborted();
-  const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const daemon = options.run
     ? (options.daemonExecutable ?? env.LINGER_COMPUTER_DAEMON ?? null)
-    : resolveDaemonExecutable(env, options.daemonExecutable, platform);
+    : resolveDaemonExecutable(env, options.daemonExecutable);
   if (!daemon) return null;
 
   const args: string[] = ["probe-runtimes", "--json"];
@@ -225,7 +197,7 @@ export async function probeRuntimesWithDaemon(
   ];
   for (const [kind, flag] of pathFlags) {
     const configured = options.configuredPaths?.[kind]?.trim();
-    if (configured && isAbsoluteForPlatform(configured, platform)) {
+    if (configured && path.isAbsolute(configured)) {
       args.push(flag, configured);
     }
   }

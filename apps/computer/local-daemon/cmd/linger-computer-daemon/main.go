@@ -104,9 +104,6 @@ func recoverPendingUpgrade(args []string) *selfupdate.Handoff {
 }
 
 func run(args []string) (resultErr error) {
-	if handled, err := platformEntry(args); handled {
-		return err
-	}
 	if len(args) > 0 && args[0] == "probe-runtimes" {
 		return runProbeRuntimes(context.Background(), args[1:], computerconfig.ProcessEnvironment(), os.Stdout)
 	}
@@ -167,8 +164,6 @@ func run(args []string) (resultErr error) {
 		// Agents on this computer then have no browser or computer-control
 		// tools; say so instead of leaving them silently missing.
 		slog.Warn("computer_tools.missing: browser and computer-control tools are disabled", "expected", localtools.ToolsDirectory(executable))
-	} else if toolInstallation.PowerShellPath != "" {
-		baseProviderEnvironment = withBundledPowerShellPath(baseProviderEnvironment, toolInstallation.PowerShellPath, runtime.GOOS)
 	}
 	currentDiscoveryOptions := func() provider.DiscoveryOptions {
 		var managedPi string
@@ -275,10 +270,9 @@ func run(args []string) (resultErr error) {
 		teamhubBin = managedToolsBin
 	}
 	resolver := lingercontext.ExecutionResolver{
-		ServiceCommand:       serviceCommand,
-		TeamHubCLIBin:        teamhubBin,
-		HostEnvironmentGuide: hostEnvironmentGuide(runtime.GOOS),
-		ProviderLookup:       providerCatalog.Lookup, WorkspaceGrants: workspaceGrants, Views: views,
+		ServiceCommand: serviceCommand,
+		TeamHubCLIBin:  teamhubBin,
+		ProviderLookup: providerCatalog.Lookup, WorkspaceGrants: workspaceGrants, Views: views,
 		CLICredentials: cliCredentials,
 		RegistrationLookup: func(ctx context.Context, registrationID string) (lingercontext.RegistrationBinding, bool, error) {
 			items, err := registrationStore.List(ctx)
@@ -327,8 +321,6 @@ func run(args []string) (resultErr error) {
 			resolver.ToolGuide = localtools.MacToolGuide
 		} else if runtime.GOOS == "linux" {
 			resolver.ToolGuide = localtools.NativeLinuxToolGuide
-		} else if runtime.GOOS == "windows" {
-			resolver.ToolGuide = localtools.WindowsToolGuide
 		}
 		if toolManager.ConnectsEverydayBrowser() {
 			browserConnections = toolManager
@@ -490,14 +482,10 @@ func run(args []string) (resultErr error) {
 	// shows as the upgrade-required Gateway state.
 	var updates *selfupdate.Manager
 	if computer.Desktop == nil {
-		var stager selfupdate.Stager = selfupdate.ScriptStager{}
-		if runtime.GOOS == "windows" {
-			stager = selfupdate.WindowsStager{}
-		}
 		updates = selfupdate.New(selfupdate.Options{
 			ReleaseVersion: transport.ReleaseVersion, GOOS: runtime.GOOS, Executable: executable, ComputerID: computer.ComputerID,
 			ConfigPath: absoluteConfig, Args: os.Args, Env: os.Environ(),
-			Admission: localDaemon, Stager: stager, Stop: cancel,
+			Admission: localDaemon, Stager: selfupdate.ScriptStager{}, Stop: cancel,
 		})
 		localDaemon.SetSelfUpdater(updates)
 	}
@@ -873,9 +861,6 @@ func (i *runtimeInventory) republish() {
 // refusals expire by time only.
 func runtimeCredentialFiles(environment map[string]string) map[string]string {
 	home := environment["HOME"]
-	if home == "" {
-		home = environment["USERPROFILE"]
-	}
 	codexHome := environment["CODEX_HOME"]
 	if codexHome == "" {
 		codexHome = filepath.Join(environment["HOME"], ".codex")
@@ -949,13 +934,6 @@ func providerInstallations(discovered provider.DiscoveryResult, environment map[
 	return providers, runtimes
 }
 
-func hostEnvironmentGuide(goos string) string {
-	if goos == "windows" {
-		return lingercontext.WindowsHostEnvironmentGuide
-	}
-	return ""
-}
-
 func installedTeamHubCLIBin() string {
 	executable, err := os.Executable()
 	if err != nil {
@@ -966,12 +944,8 @@ func installedTeamHubCLIBin() string {
 
 func installedTeamHubCLIBinAt(executable string) string {
 	directory := filepath.Clean(filepath.Join(filepath.Dir(executable), "..", "cli"))
-	entry := "teamhub"
-	if runtime.GOOS == "windows" {
-		entry += ".exe"
-	}
-	info, err := os.Stat(filepath.Join(directory, entry))
-	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0) {
+	info, err := os.Stat(filepath.Join(directory, "teamhub"))
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return ""
 	}
 	return directory
@@ -1045,34 +1019,6 @@ func withManagedPiPath(paths map[string]string, managed string) map[string]strin
 	return cloned
 }
 
-func withBundledPowerShellPath(env map[string]string, powerShellPath, goos string) map[string]string {
-	if goos != "windows" || strings.TrimSpace(powerShellPath) == "" {
-		return env
-	}
-	cloned := maps.Clone(env)
-	if cloned == nil {
-		cloned = make(map[string]string, 1)
-	}
-	var existing string
-	if value, ok := cloned["PATH"]; ok {
-		existing = value
-		delete(cloned, "PATH")
-	}
-	var variantKeys []string
-	for key := range cloned {
-		if strings.EqualFold(key, "PATH") {
-			variantKeys = append(variantKeys, key)
-		}
-	}
-	sort.Strings(variantKeys)
-	for _, key := range variantKeys {
-		existing = provider.AppendWindowsSearchPath(existing, cloned[key])
-		delete(cloned, key)
-	}
-	cloned["PATH"] = provider.AppendWindowsSearchPath(existing, filepath.Dir(powerShellPath))
-	return cloned
-}
-
 func withPiProvisionStatus(diagnostics []provider.RuntimeDiagnostic, failed bool) []provider.RuntimeDiagnostic {
 	if !failed {
 		return diagnostics
@@ -1128,9 +1074,6 @@ func boundServiceCommand(encoded, configPath, executable string) ([]string, erro
 		return command, nil
 	}
 	bundled := filepath.Join(filepath.Dir(executable), "..", "cli", "linger-computer")
-	if runtime.GOOS == "windows" {
-		bundled += ".exe"
-	}
 	if !regularFile(bundled) {
 		return nil, errors.New("Computer service command names a missing program")
 	}

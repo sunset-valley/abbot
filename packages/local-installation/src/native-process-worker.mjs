@@ -2,16 +2,11 @@
 import { spawn } from "node:child_process";
 import { constants, closeSync, existsSync, writeSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
-import path from "node:path";
 import { lineRedactor } from "./redaction.ts";
 import {
   nativeLeaseProcesses,
   nativeProcessIdentity,
 } from "./native-process-identity.ts";
-import {
-  WITHOUT_ADMINISTRATORS_SCRIPT,
-  windowsCommandLine,
-} from "./windows-restricted-token.ts";
 
 const file = process.argv[2];
 // Absent for a service nothing restarts; native-process.ts sets the values.
@@ -28,11 +23,9 @@ const validRestart = (policy) =>
 /**
  * Ends what an exited service left running under this lease, SIGTERM first
  * and SIGKILL after five seconds, rechecking each process's lease right
- * before signalling it. Windows links descendants only through their
- * parent, so there the exited service's are already out of reach.
+ * before signalling it.
  */
 async function endLeftovers(lease) {
-  if (process.platform === "win32") return;
   const deadline = Date.now() + 7_000;
   for (let signal = "SIGTERM"; ; ) {
     const owned = await nativeLeaseProcesses(lease).catch(() => []);
@@ -48,11 +41,8 @@ async function endLeftovers(lease) {
     if (Date.now() >= deadline - 2_000) signal = "SIGKILL";
   }
 }
-// Windows reports neither owner nor mode bits; the native directory ACL,
-// repaired by privateDirectory, is what keeps these files private there.
 const privateOwner = (info) =>
-  process.platform === "win32" ||
-  (info.uid === process.getuid?.() && !(info.mode & 0o077));
+  info.uid === process.getuid?.() && !(info.mode & 0o077);
 let output;
 try {
   const input = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -78,8 +68,7 @@ try {
     !job.env ||
     job.env.LINGER_NATIVE_PROCESS_LEASE !==
       process.env.LINGER_NATIVE_PROCESS_LEASE ||
-    !Array.isArray(job.redactions) ||
-    ![undefined, true].includes(job.withoutAdministrators)
+    !Array.isArray(job.redactions)
   )
     throw new Error("Invalid native job");
   output = await open(
@@ -126,36 +115,12 @@ try {
   // Stay group leader after the service exits: descendants may still be alive.
   process.on("SIGINT", () => {});
   process.on("SIGTERM", () => {});
-  const restricted = job.withoutAdministrators && process.platform === "win32";
   const launch = () => {
-    const child = restricted
-      ? spawn(
-          path.win32.join(
-            process.env.SystemRoot ?? "C:\\Windows",
-            "System32",
-            "WindowsPowerShell",
-            "v1.0",
-            "powershell.exe",
-          ),
-          [
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-EncodedCommand",
-            Buffer.from(WITHOUT_ADMINISTRATORS_SCRIPT, "utf16le").toString(
-              "base64",
-            ),
-          ],
-          { cwd: job.cwd, env: job.env, windowsHide: true },
-        )
-      : spawn(job.executable, job.args, {
-          cwd: job.cwd,
-          env: job.env,
-          // This detached supervisor has no console, so on Windows the service
-          // would open a visible one that air, PowerShell and go then share.
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "pipe"],
-        });
+    const child = spawn(job.executable, job.args, {
+      cwd: job.cwd,
+      env: job.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const run = {
       child,
       startedAt: Date.now(),
@@ -168,10 +133,6 @@ try {
         child.once("close", (code, signal) => resolve({ code, signal }));
       }),
     };
-    if (restricted)
-      child.stdin.end(
-        JSON.stringify(windowsCommandLine(job.executable, job.args)),
-      );
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => streams[0].write(chunk));
@@ -191,7 +152,6 @@ try {
   const policy = job.restart;
   const exits = [];
   let armed = false;
-  let stopReason;
   for (;;) {
     const { code, signal } = await run.exited;
     for (const stream of streams) stream.flush();
@@ -210,7 +170,6 @@ try {
       if (exits.length >= policy.limit) reason = "crash_loop";
     }
     if (reason) {
-      stopReason = reason;
       note(`${exit} restart=no reason=${reason}`);
       if (reason === "crash_loop")
         note(
@@ -225,7 +184,6 @@ try {
     // What the exited service started would hold its port and files.
     await endLeftovers(lease);
     if (stopRequested()) {
-      stopReason = "stop_requested";
       note("restart cancelled reason=stop_requested");
       break;
     }
@@ -236,16 +194,6 @@ try {
     } catch (error) {
       note(`restart failed error=${error?.code ?? "unknown"}`);
     }
-  }
-  if (
-    process.platform === "win32" &&
-    (stopReason === "stop_requested" || stopRequested())
-  ) {
-    // On Windows, parent links are already severed once the direct child exits
-    // and the installer owns stopping the full tree leaves-first after writing
-    // `.stop`, so skip the PowerShell lease check and exit immediately.
-    closeSync(output.fd);
-    process.exit(0);
   }
   const check = async () => {
     try {

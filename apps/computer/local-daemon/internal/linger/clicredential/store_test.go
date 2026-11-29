@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -82,9 +81,6 @@ func TestPrivateModesAndDirectories(t *testing.T) {
 		if err := privatefs.CheckPath(file, "file", true); err != nil {
 			t.Fatalf("CheckPath %s: %v", file, err)
 		}
-	}
-	if runtimeSkipsPOSIXModes() {
-		return
 	}
 	for _, directory := range []string{root, agentDirectory} {
 		info, err := os.Stat(directory)
@@ -181,7 +177,7 @@ func TestSymlinkComponentIsRefused(t *testing.T) {
 	if err := os.RemoveAll(agentDirectory); err != nil {
 		t.Fatalf("remove agent dir: %v", err)
 	}
-	if err := createTestDirectoryLink(redirect, agentDirectory); err != nil {
+	if err := os.Symlink(redirect, agentDirectory); err != nil {
 		t.Fatalf("symlink agent dir: %v", err)
 	}
 	if _, err := store.Lookup("tenant-one", "agent-one"); err == nil {
@@ -365,14 +361,7 @@ func TestRetryableSeparatesTransientStorageErrors(t *testing.T) {
 	}
 }
 
-func runtimeSkipsPOSIXModes() bool {
-	return runtime.GOOS == "windows"
-}
-
 func TestLookupCurrentAndPutRepairLegacyLoosePermissions(t *testing.T) {
-	if runtimeSkipsPOSIXModes() {
-		t.Skip("POSIX mode bits test; Windows ACL coverage is in store_windows_test.go")
-	}
 	profile := testProfile("tenant-one", "agent-one")
 	for _, op := range []struct {
 		name string
@@ -479,9 +468,6 @@ func TestLookupCurrentAndPutRefuseLinkedFiles(t *testing.T) {
 			}
 		})
 
-		if runtimeSkipsPOSIXModes() {
-			continue
-		}
 		t.Run("symlink/"+targetName, func(t *testing.T) {
 			base := t.TempDir()
 			root := filepath.Join(base, "agent-cli-credentials")

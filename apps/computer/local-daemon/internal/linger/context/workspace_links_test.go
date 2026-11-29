@@ -36,10 +36,10 @@ func TestRepositoryLinksSurviveRefreshAndRecovery(t *testing.T) {
 			}
 			for relative, target := range map[string]string{"CLAUDE.md": "AGENTS.md", ".agents/skills": "../.claude/skills", "absolute": filepath.Join(repository, "AGENTS.md")} {
 				if relative == ".agents/skills" {
-					if err := createTestDirectoryLink(filepath.Join(repository, ".claude", "skills"), filepath.Join(repository, relative)); err != nil {
+					if err := os.Symlink(filepath.Join(repository, ".claude", "skills"), filepath.Join(repository, relative)); err != nil {
 						t.Fatal(err)
 					}
-				} else if err := createTestRepositoryLink(t, target, filepath.Join(repository, relative)); err != nil {
+				} else if err := os.Symlink(target, filepath.Join(repository, relative)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -63,10 +63,10 @@ func TestRepositoryLinksSurviveRefreshAndRecovery(t *testing.T) {
 			target := map[string]string{"cycle": "unsafe", "dangling": "missing", "escape": t.TempDir()}[invalid]
 			unsafe := filepath.Join(repository, "unsafe")
 			if invalid == "escape" {
-				if err := createTestDirectoryLink(target, unsafe); err != nil {
+				if err := os.Symlink(target, unsafe); err != nil {
 					t.Fatal(err)
 				}
-			} else if err := createTestRepositoryLink(t, target, unsafe); err != nil {
+			} else if err := os.Symlink(target, unsafe); err != nil {
 				t.Fatal(err)
 			}
 			encoded, err := json.Marshal(ViewRef{ViewDigest: refresh.ViewDigest})
@@ -111,7 +111,7 @@ func TestReadOnlyProjectionLinkBlocksRefresh(t *testing.T) {
 	if err := os.Chmod(inbox, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(filepath.Join(first.WorkspacePath, "playground"), filepath.Join(inbox, "alias")); err != nil {
+	if err := os.Symlink(filepath.Join(first.WorkspacePath, "playground"), filepath.Join(inbox, "alias")); err != nil {
 		t.Fatal(err)
 	}
 	encoded, err := json.Marshal(ViewRef{ViewDigest: first.View.ViewDigest})
@@ -149,7 +149,7 @@ func TestWorkspaceLinksRejectReadonlyAndIndirectEscapes(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(workspace, "inbox", "rules")
-	if err := createTestRepositoryLink(t, "../rules", link); err != nil {
+	if err := os.Symlink("../rules", link); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateWorkspaceLinks(workspace, []Mapping{{TargetPath: "inbox", Access: "read_only"}}); err == nil {
@@ -158,10 +158,10 @@ func TestWorkspaceLinksRejectReadonlyAndIndirectEscapes(t *testing.T) {
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(t.TempDir(), filepath.Join(workspace, "outside")); err != nil {
+	if err := os.Symlink(t.TempDir(), filepath.Join(workspace, "outside")); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(filepath.Join(workspace, "outside"), link); err != nil {
+	if err := os.Symlink(filepath.Join(workspace, "outside"), link); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateWorkspaceLinks(workspace, []Mapping{{TargetPath: "inbox", Access: "read_only"}}); err == nil {
@@ -185,7 +185,7 @@ func TestWorkspaceLinksTolerateUnresolvableRepositoryLinks(t *testing.T) {
 		"loop":            "loop",                             // self-referential
 		"through-file":    "README/inner",                     // crosses a regular file
 	} {
-		if err := createTestRepositoryLink(t, target, filepath.Join(repository, relative)); err != nil {
+		if err := os.Symlink(target, filepath.Join(repository, relative)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -195,7 +195,7 @@ func TestWorkspaceLinksTolerateUnresolvableRepositoryLinks(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(workspace, "inbox"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestRepositoryLink(t, "../missing", filepath.Join(workspace, "inbox", "dangling")); err != nil {
+	if err := os.Symlink("../missing", filepath.Join(workspace, "inbox", "dangling")); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateWorkspaceLinks(workspace, []Mapping{{TargetPath: "inbox", Access: "read_only"}}); err == nil {
@@ -211,7 +211,7 @@ func TestWorkspaceLinksTolerateUnresolvableRepositoryLinks(t *testing.T) {
 	if err := os.Remove(filepath.Join(repository, "absolute")); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestRepositoryLink(t, outside, filepath.Join(repository, "absolute")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(repository, "absolute")); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateWorkspaceLinks(workspace, []Mapping{
@@ -231,7 +231,7 @@ func TestWorkspaceLinksIgnoreWritableHostLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := t.TempDir()
-	if err := createTestDirectoryLink(host, filepath.Join(workspace, "playground", "deployed", "yauzl")); err != nil {
+	if err := os.Symlink(host, filepath.Join(workspace, "playground", "deployed", "yauzl")); err != nil {
 		t.Fatal(err)
 	}
 	mappings := []Mapping{

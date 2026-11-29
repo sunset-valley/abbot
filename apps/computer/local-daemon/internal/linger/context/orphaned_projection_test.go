@@ -86,9 +86,9 @@ func TestRowNamingMovedDataFolderRecovers(t *testing.T) {
 	}
 }
 
-// Windows spells one directory several ways (letter case, 8.3 short names,
-// junctions). A row naming another spelling still owns its files, so nothing
-// is set aside and unchanged files are reused.
+// One directory has several spellings, such as a path through a symbolic link.
+// A row naming another spelling still owns its files, so nothing is set aside
+// and unchanged files are reused.
 func TestRowNamingAnotherSpellingOfWorkspaceKeepsOwnership(t *testing.T) {
 	fixture := newProjectionRecoveryFixture(t)
 	first := requireProjection(t, fixture, orphanTestView(fixture, "a", "same thread"))

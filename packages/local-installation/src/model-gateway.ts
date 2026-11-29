@@ -55,8 +55,8 @@ async function validateLocalKey(
   if (
     !directory.isDirectory() ||
     directory.isSymbolicLink() ||
-    (process.platform !== "win32" &&
-      (directory.uid !== process.getuid?.() || directory.mode & 0o077))
+    directory.uid !== process.getuid?.() ||
+    directory.mode & 0o077
   )
     throw new Error("Unsafe local stack gateway directory.");
   const raw = await readPrivate(binding.keyFile);

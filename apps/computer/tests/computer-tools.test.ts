@@ -43,7 +43,7 @@ it("keeps Pi's public MCP extension bound to private Operation proxies", async (
         {type:"stdio",url:"http://127.0.0.1:1234",command:"untrusted"}
       ]){write(server);assert.throws(()=>loadManagedMcpConfig(file));}
       write({type:"http",url:"http://127.0.0.1:1234"});
-      if(process.platform!=="win32"){chmodSync(file,0o644);assert.throws(()=>loadManagedMcpConfig(file),/private/);}
+      chmodSync(file,0o644);assert.throws(()=>loadManagedMcpConfig(file),/private/);
       assert.equal(process.env.NODE_PATH,"inherited");
       assert.equal(process.env.LINGER_PI_INHERITED_NODE_PATH,undefined);
       console.log("private immutable MCP configuration passed");
@@ -66,15 +66,13 @@ it("keeps Pi's public MCP extension bound to private Operation proxies", async (
   }
 }, 30_000);
 
-it.skipIf(process.platform === "win32")(
-  "refuses a bash call the Daemon's shell-text-hook refuses",
-  async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "linger-pi-shell-text-"));
-    try {
-      const hook = path.join(root, "daemon");
-      await writeFile(
-        hook,
-        `#!${process.execPath}
+it("refuses a bash call the Daemon's shell-text-hook refuses", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "linger-pi-shell-text-"));
+  try {
+    const hook = path.join(root, "daemon");
+    await writeFile(
+      hook,
+      `#!${process.execPath}
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
@@ -84,14 +82,14 @@ process.stdin.on("end", () => {
   process.exit(2);
 });
 `,
-        { mode: 0o700 },
-      );
-      const result = await run(
-        process.execPath,
-        [
-          "--input-type=module",
-          "--eval",
-          `
+      { mode: 0o700 },
+    );
+    const result = await run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `
       import assert from "node:assert/strict";
       import { refuseRewrittenShellText } from ${JSON.stringify(new URL("../tools/pi-mcp.mjs", import.meta.url).href)};
       const hook = ${JSON.stringify(hook)};
@@ -103,21 +101,18 @@ process.stdin.on("end", () => {
       assert.equal(await refuseRewrittenShellText(bash('teamhub message send --content "Total $TOTAL"'), hook), undefined);
       assert.equal(await refuseRewrittenShellText(bash('teamhub message send --content "Done."'), hook), undefined);
       assert.equal(await refuseRewrittenShellText({ toolName: "read", input: { path: "$1" } }, hook), undefined);
-      assert.equal(await refuseRewrittenShellText({ toolName: "powershell", input: { command: 'teamhub message send --content "Quote: $180"' } }, hook), undefined);
       assert.equal(await refuseRewrittenShellText(bash('teamhub message send --content "$180"'), ${JSON.stringify(path.join(root, "missing"))}), undefined);
       assert.equal(await refuseRewrittenShellText(bash('teamhub message send --content "$180"'), undefined), undefined);
       console.log("shell text check passed");
     `,
-        ],
-        { timeout: 20_000 },
-      );
-      expect(result.stdout).toContain("shell text check passed");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  },
-  30_000,
-);
+      ],
+      { timeout: 20_000 },
+    );
+    expect(result.stdout).toContain("shell text check passed");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 it("asks the Daemon about Pi commands and MCP calls and blocks unless allowed", async () => {
   const entry = new URL("../tools/pi-mcp.mjs", import.meta.url).href;
@@ -139,13 +134,9 @@ it("asks the Daemon about Pi commands and MCP calls and blocks unless allowed", 
     },
   });
   const bash = { toolName: "bash", input: { command: "git push" } };
-  const powershell = {
-    toolName: "powershell",
-    input: { command: "Invoke-WebRequest https://example.com" },
-  };
+  const mcp = { toolName: "mcp__computer__click", input: {} };
 
   expect(reviewedTool("bash")).toBe(true);
-  expect(reviewedTool("powershell")).toBe(true);
   expect(reviewedTool("mcp__computer__click")).toBe(true);
   expect(reviewedTool("read")).toBe(false);
 
@@ -157,15 +148,15 @@ it("asks the Daemon about Pi commands and MCP calls and blocks unless allowed", 
     await reviewToolCall(bash, ui(JSON.stringify({ allow: true }))),
   ).toBeUndefined();
   expect(
-    await reviewToolCall(powershell, ui(JSON.stringify({ allow: true }))),
+    await reviewToolCall(mcp, ui(JSON.stringify({ allow: true }))),
   ).toBeUndefined();
   expect(asked).toEqual([
     { title: PERMISSION_REVIEW, call: bash },
-    { title: PERMISSION_REVIEW, call: powershell },
+    { title: PERMISSION_REVIEW, call: mcp },
   ]);
   expect(
     await reviewToolCall(
-      powershell,
+      bash,
       ui(JSON.stringify({ allow: false, message: "denied" })),
     ),
   ).toEqual({ block: true, reason: "denied" });
@@ -179,80 +170,6 @@ it("asks the Daemon about Pi commands and MCP calls and blocks unless allowed", 
     block: true,
     reason: "bash was not approved",
   });
-  expect(await reviewToolCall(powershell, ui(undefined))).toEqual({
-    block: true,
-    reason: "powershell was not approved",
-  });
-});
-
-it("registers the UTF-8 PowerShell override only on Windows", async () => {
-  const entry = new URL("../tools/pi-mcp.mjs", import.meta.url).href;
-  const { POWERSHELL_UTF8_PREFIX, registerWindowsPowerShellTool } =
-    (await import(entry)) as {
-      POWERSHELL_UTF8_PREFIX: string;
-      registerWindowsPowerShellTool: (
-        pi: { registerTool?: (tool: Record<string, unknown>) => void },
-        options?: {
-          platform?: string;
-          cwd?: string;
-          operations?: {
-            exec: (
-              command: string,
-              cwd: string,
-              options: { onData: (data: Buffer) => void },
-            ) => Promise<{ exitCode: number }>;
-          };
-        },
-      ) => boolean;
-    };
-
-  const registered: Array<Record<string, unknown>> = [];
-  const fakePi = {
-    registerTool: (tool: Record<string, unknown>) => {
-      registered.push(tool);
-    },
-  };
-
-  expect(registerWindowsPowerShellTool(fakePi, { platform: "darwin" })).toBe(
-    false,
-  );
-  expect(registerWindowsPowerShellTool(fakePi, { platform: "linux" })).toBe(
-    false,
-  );
-  expect(registerWindowsPowerShellTool({}, { platform: "win32" })).toBe(false);
-  expect(registered).toEqual([]);
-
-  const executed: Array<{ command: string; cwd: string }> = [];
-  const ok = registerWindowsPowerShellTool(fakePi, {
-    platform: "win32",
-    cwd: "C:\\workspace",
-    operations: {
-      exec: async (command, cwd, { onData }) => {
-        executed.push({ command, cwd });
-        onData(Buffer.from("ok\n", "utf8"));
-        return { exitCode: 0 };
-      },
-    },
-  });
-  expect(ok).toBe(true);
-  expect(registered).toHaveLength(1);
-  const tool = registered[0];
-  expect(tool).toBeDefined();
-  if (!tool) throw new Error("expected powershell tool");
-  expect(tool.name).toBe("powershell");
-
-  const execute = tool.execute as (
-    toolCallId: string,
-    params: { command: string },
-  ) => Promise<unknown>;
-  const sample = "@'\nHello \u4f60\u597d\n'@ | teamhub message send --file -";
-  await execute("call_1", { command: sample });
-  expect(executed).toEqual([
-    {
-      command: `${POWERSHELL_UTF8_PREFIX}\n${sample}`,
-      cwd: "C:\\workspace",
-    },
-  ]);
 });
 
 it("synchronizes managed MCP servers dynamically and reports structured verdicts", async () => {
@@ -508,8 +425,7 @@ it("stages a compact self-contained computer-tools bundle with bundled Pi MCP, j
         target: string,
       ) => Promise<string[]>;
     };
-    const stageTarget =
-      process.platform === "win32" ? "win32-x64" : "linux-x64";
+    const stageTarget = "linux-x64";
     const manifest = await bundler.stageComputerTools(root, {
       target: stageTarget,
     });
@@ -824,83 +740,79 @@ it("stages a compact self-contained computer-tools bundle with bundled Pi MCP, j
     );
     expect(quickjsResult.stdout.trim()).toBe("42");
 
-    if (process.platform !== "win32") {
-      // Desktop packaged layout: invoke staged bin/pi through an external
-      // symlink matching <home>/runtime/bundled-pi/bin/pi -> .../cli/computer-tools/bin/pi.
-      const runtimeBinDir = path.join(root, "runtime", "bin");
-      await mkdir(runtimeBinDir, { recursive: true });
-      await symlink(process.execPath, path.join(runtimeBinDir, "node"));
-      const externalLink = path.join(
-        root,
-        "external-home",
-        "runtime",
-        "bundled-pi",
-        "bin",
-        "pi",
-      );
-      await mkdir(path.dirname(externalLink), { recursive: true });
-      await symlink(path.join(toolsDir, "bin", "pi"), externalLink);
-      const desktopVersion = await run(externalLink, ["--version"], {
-        cwd: root,
-        env: cleanEnv,
-        timeout: 20_000,
-      });
-      expect(desktopVersion.stdout).toContain(
-        bundler.COMPUTER_TOOL_VERSIONS.pi,
-      );
+    // Desktop packaged layout: invoke staged bin/pi through an external
+    // symlink matching <home>/runtime/bundled-pi/bin/pi -> .../cli/computer-tools/bin/pi.
+    const runtimeBinDir = path.join(root, "runtime", "bin");
+    await mkdir(runtimeBinDir, { recursive: true });
+    await symlink(process.execPath, path.join(runtimeBinDir, "node"));
+    const externalLink = path.join(
+      root,
+      "external-home",
+      "runtime",
+      "bundled-pi",
+      "bin",
+      "pi",
+    );
+    await mkdir(path.dirname(externalLink), { recursive: true });
+    await symlink(path.join(toolsDir, "bin", "pi"), externalLink);
+    const desktopVersion = await run(externalLink, ["--version"], {
+      cwd: root,
+      env: cleanEnv,
+      timeout: 20_000,
+    });
+    expect(desktopVersion.stdout).toContain(bundler.COMPUTER_TOOL_VERSIONS.pi);
 
-      // Standalone Local Computer symlink layout:
-      // lib-1.0.0/cli/computer-tools -> ../../deps-sha/computer-tools
-      // lib-1.0.0/runtime -> ../deps-sha/runtime
-      const standaloneRoot = path.join(root, "standalone");
-      const depsDir = path.join(standaloneRoot, "deps-abc");
-      await mkdir(path.join(depsDir, "runtime", "bin"), { recursive: true });
-      await rename(toolsDir, path.join(depsDir, "computer-tools"));
-      await symlink(
-        process.execPath,
-        path.join(depsDir, "runtime", "bin", "node"),
-      );
-      const standaloneCliDir = path.join(standaloneRoot, "lib-1.0.0", "cli");
-      await mkdir(standaloneCliDir, { recursive: true });
-      await symlink(
-        path.join("..", "..", "deps-abc", "computer-tools"),
-        path.join(standaloneCliDir, "computer-tools"),
-      );
-      await symlink(
-        path.join("..", "deps-abc", "runtime"),
-        path.join(standaloneRoot, "lib-1.0.0", "runtime"),
-      );
-      const standaloneDirect = await run(
-        path.join(standaloneCliDir, "computer-tools", "bin", "pi"),
-        ["--version"],
-        { cwd: standaloneRoot, env: cleanEnv, timeout: 20_000 },
-      );
-      expect(standaloneDirect.stdout).toContain(
-        bundler.COMPUTER_TOOL_VERSIONS.pi,
-      );
+    // Standalone Local Computer symlink layout:
+    // lib-1.0.0/cli/computer-tools -> ../../deps-sha/computer-tools
+    // lib-1.0.0/runtime -> ../deps-sha/runtime
+    const standaloneRoot = path.join(root, "standalone");
+    const depsDir = path.join(standaloneRoot, "deps-abc");
+    await mkdir(path.join(depsDir, "runtime", "bin"), { recursive: true });
+    await rename(toolsDir, path.join(depsDir, "computer-tools"));
+    await symlink(
+      process.execPath,
+      path.join(depsDir, "runtime", "bin", "node"),
+    );
+    const standaloneCliDir = path.join(standaloneRoot, "lib-1.0.0", "cli");
+    await mkdir(standaloneCliDir, { recursive: true });
+    await symlink(
+      path.join("..", "..", "deps-abc", "computer-tools"),
+      path.join(standaloneCliDir, "computer-tools"),
+    );
+    await symlink(
+      path.join("..", "deps-abc", "runtime"),
+      path.join(standaloneRoot, "lib-1.0.0", "runtime"),
+    );
+    const standaloneDirect = await run(
+      path.join(standaloneCliDir, "computer-tools", "bin", "pi"),
+      ["--version"],
+      { cwd: standaloneRoot, env: cleanEnv, timeout: 20_000 },
+    );
+    expect(standaloneDirect.stdout).toContain(
+      bundler.COMPUTER_TOOL_VERSIONS.pi,
+    );
 
-      const standaloneLink = path.join(
-        standaloneRoot,
-        "home",
-        "runtime",
-        "bundled-pi",
-        "bin",
-        "pi",
-      );
-      await mkdir(path.dirname(standaloneLink), { recursive: true });
-      await symlink(
-        path.join(standaloneCliDir, "computer-tools", "bin", "pi"),
-        standaloneLink,
-      );
-      const standaloneViaLink = await run(standaloneLink, ["--version"], {
-        cwd: standaloneRoot,
-        env: cleanEnv,
-        timeout: 20_000,
-      });
-      expect(standaloneViaLink.stdout).toContain(
-        bundler.COMPUTER_TOOL_VERSIONS.pi,
-      );
-    }
+    const standaloneLink = path.join(
+      standaloneRoot,
+      "home",
+      "runtime",
+      "bundled-pi",
+      "bin",
+      "pi",
+    );
+    await mkdir(path.dirname(standaloneLink), { recursive: true });
+    await symlink(
+      path.join(standaloneCliDir, "computer-tools", "bin", "pi"),
+      standaloneLink,
+    );
+    const standaloneViaLink = await run(standaloneLink, ["--version"], {
+      cwd: standaloneRoot,
+      env: cleanEnv,
+      timeout: 20_000,
+    });
+    expect(standaloneViaLink.stdout).toContain(
+      bundler.COMPUTER_TOOL_VERSIONS.pi,
+    );
   } finally {
     if (server) {
       await new Promise<void>((resolve) => server!.close(() => resolve()));
@@ -939,13 +851,6 @@ it("enables pipefail for each managed Pi bash call only after review allows it",
   const read = { toolName: "read", input: { command: "false | head -1" } };
   mod.enablePipefail(read);
   expect(read.input.command).toBe("false | head -1");
-
-  const powershell = {
-    toolName: "powershell",
-    input: { command: "Get-Date | Out-String" },
-  };
-  mod.enablePipefail(powershell);
-  expect(powershell.input.command).toBe("Get-Date | Out-String");
 
   const malformed = { toolName: "bash", input: { command: 42 } };
   mod.enablePipefail(malformed);
@@ -991,19 +896,17 @@ it("enables pipefail for each managed Pi bash call only after review allows it",
   expect(denied.input.command).toBe("git push");
 });
 
-it.skipIf(process.platform === "win32")(
-  "runs the shell text check before enabling pipefail and leaves refused commands unchanged",
-  async () => {
-    const root = await mkdtemp(
-      path.join(tmpdir(), "linger-pi-pipefail-shell-text-"),
-    );
-    try {
-      const hook = path.join(root, "daemon.mjs");
-      const recorded = path.join(root, "command");
-      const original = 'teamhub message send --content "Quote: $180"';
-      await writeFile(
-        hook,
-        `#!${process.execPath}
+it("runs the shell text check before enabling pipefail and leaves refused commands unchanged", async () => {
+  const root = await mkdtemp(
+    path.join(tmpdir(), "linger-pi-pipefail-shell-text-"),
+  );
+  try {
+    const hook = path.join(root, "daemon.mjs");
+    const recorded = path.join(root, "command");
+    const original = 'teamhub message send --content "Quote: $180"';
+    await writeFile(
+      hook,
+      `#!${process.execPath}
 import { writeFileSync } from "node:fs";
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
@@ -1015,14 +918,14 @@ process.stdin.on("end", () => {
   process.exit(2);
 });
 `,
-        { mode: 0o700 },
-      );
-      const result = await run(
-        process.execPath,
-        [
-          "--input-type=module",
-          "--eval",
-          `
+      { mode: 0o700 },
+    );
+    const result = await run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `
       import assert from "node:assert/strict";
       import managedExtension from ${JSON.stringify(new URL("../tools/pi-mcp.mjs", import.meta.url).href)};
       let toolCall;
@@ -1046,304 +949,78 @@ process.stdin.on("end", () => {
       assert.equal(event.input.command, ${JSON.stringify(original)});
       console.log("refused shell text stayed unprefixed");
     `,
-        ],
-        {
-          timeout: 20_000,
-          env: {
-            ...process.env,
-            LINGER_PI_SHELL_TEXT_HOOK: hook,
-          },
+      ],
+      {
+        timeout: 20_000,
+        env: {
+          ...process.env,
+          LINGER_PI_SHELL_TEXT_HOOK: hook,
         },
-      );
-      expect(result.stdout).toContain("refused shell text stayed unprefixed");
-      expect(await readFile(recorded, "utf8")).toBe(original);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  },
-  30_000,
-);
+      },
+    );
+    expect(result.stdout).toContain("refused shell text stayed unprefixed");
+    expect(await readFile(recorded, "utf8")).toBe(original);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
-it.skipIf(process.platform === "win32")(
-  "enforces pipefail in bash while staying compatible with sh and opt-out",
-  async () => {
-    const entry = new URL("../tools/pi-mcp.mjs", import.meta.url).href;
-    const { PIPEFAIL_PREFIX } = (await import(entry)) as {
-      PIPEFAIL_PREFIX: string;
-    };
-    const shellOptions = {
-      timeout: 20_000,
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
-    };
-
-    let bashFailureCode: unknown;
-    try {
-      await run(
-        "/bin/bash",
-        ["--norc", "--noprofile", "-c", `${PIPEFAIL_PREFIX}false | head -1`],
-        shellOptions,
-      );
-    } catch (error) {
-      bashFailureCode = (error as { code?: unknown }).code;
-    }
-    expect(typeof bashFailureCode).toBe("number");
-    expect(bashFailureCode).not.toBe(0);
-
-    await expect(
-      run(
-        "/bin/bash",
-        [
-          "--norc",
-          "--noprofile",
-          "-c",
-          `${PIPEFAIL_PREFIX}set +o pipefail\nfalse | head -1`,
-        ],
-        shellOptions,
-      ),
-    ).resolves.toMatchObject({ stdout: "", stderr: "" });
-
-    await expect(
-      run(
-        "/bin/bash",
-        ["--norc", "--noprofile", "-c", `${PIPEFAIL_PREFIX}true`],
-        shellOptions,
-      ),
-    ).resolves.toMatchObject({ stdout: "", stderr: "" });
-
-    await expect(
-      run("/bin/sh", ["-c", `${PIPEFAIL_PREFIX}true`], shellOptions),
-    ).resolves.toMatchObject({ stdout: "", stderr: "" });
-
-    await expect(
-      run(
-        "/bin/sh",
-        ["-n", "-c", `${PIPEFAIL_PREFIX}false | head -1`],
-        shellOptions,
-      ),
-    ).resolves.toMatchObject({ stdout: "", stderr: "" });
-  },
-  30_000,
-);
-
-it("detects Windows PowerShell 5.1 only on win32 and fails open on errors", async () => {
+it("enforces pipefail in bash while staying compatible with sh and opt-out", async () => {
   const entry = new URL("../tools/pi-mcp.mjs", import.meta.url).href;
-  const { isWindowsPowerShell51 } = (await import(entry)) as {
-    isWindowsPowerShell51: (options?: {
-      platform?: string;
-      resolveShell?: () => { shell: string; args: string[] };
-    }) => boolean;
+  const { PIPEFAIL_PREFIX } = (await import(entry)) as {
+    PIPEFAIL_PREFIX: string;
+  };
+  const shellOptions = {
+    timeout: 20_000,
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
   };
 
-  expect(
-    isWindowsPowerShell51({
-      platform: "win32",
-      resolveShell: () => ({
-        shell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-        args: [],
-      }),
-    }),
-  ).toBe(true);
-  expect(
-    isWindowsPowerShell51({
-      platform: "win32",
-      resolveShell: () => ({
-        shell: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
-        args: [],
-      }),
-    }),
-  ).toBe(false);
-  expect(
-    isWindowsPowerShell51({
-      platform: "darwin",
-      resolveShell: () => ({ shell: "powershell.exe", args: [] }),
-    }),
-  ).toBe(false);
-  expect(
-    isWindowsPowerShell51({
-      platform: "linux",
-      resolveShell: () => ({ shell: "powershell.exe", args: [] }),
-    }),
-  ).toBe(false);
-  expect(
-    isWindowsPowerShell51({
-      platform: "win32",
-      resolveShell: () => {
-        throw new Error("no powershell");
-      },
-    }),
-  ).toBe(false);
-});
-
-it.skipIf(process.platform === "win32")(
-  "routes powershell shell-text checks to shell-text-hook with lazy PS 5.1 fast-paths",
-  async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "linger-pi-ps-hook-"));
-    try {
-      const hook = path.join(root, "daemon");
-      const logFile = path.join(root, "calls.jsonl");
-      await writeFile(
-        hook,
-        `#!${process.execPath}
-const fs = require("node:fs");
-let input = "";
-process.stdin.on("data", (chunk) => (input += chunk));
-process.stdin.on("end", () => {
-  const payload = JSON.parse(input);
-  fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ argv: process.argv.slice(2), payload }) + "\\n");
-  if (payload.tool_input.command.includes("<<")) {
-    process.stderr.write("Not run: PowerShell does not support POSIX heredocs\\n");
-    process.exit(2);
+  let bashFailureCode: unknown;
+  try {
+    await run(
+      "/bin/bash",
+      ["--norc", "--noprofile", "-c", `${PIPEFAIL_PREFIX}false | head -1`],
+      shellOptions,
+    );
+  } catch (error) {
+    bashFailureCode = (error as { code?: unknown }).code;
   }
-  if (payload.powershell_51 && payload.tool_input.command.includes("'[{")) {
-    process.stderr.write("Not run: Windows PowerShell 5.1 strips embedded double quotes\\n");
-    process.exit(2);
-  }
-  process.exit(0);
-});
-`,
-        { mode: 0o700 },
-      );
+  expect(typeof bashFailureCode).toBe("number");
+  expect(bashFailureCode).not.toBe(0);
 
-      const entry = new URL("../tools/pi-mcp.mjs", import.meta.url).href;
-      const { refuseRewrittenShellText } = (await import(entry)) as {
-        refuseRewrittenShellText: (
-          event: { toolName: string; input?: { command?: string } },
-          hook?: string,
-          options?: { isPowerShell51?: () => boolean },
-        ) => Promise<{ block: boolean; reason: string } | undefined>;
-      };
+  await expect(
+    run(
+      "/bin/bash",
+      [
+        "--norc",
+        "--noprofile",
+        "-c",
+        `${PIPEFAIL_PREFIX}set +o pipefail\nfalse | head -1`,
+      ],
+      shellOptions,
+    ),
+  ).resolves.toMatchObject({ stdout: "", stderr: "" });
 
-      const ps = (command: string) => ({
-        toolName: "powershell",
-        input: { command },
-      });
-      let ps51Calls = 0;
-      const isPs51True = () => {
-        ps51Calls += 1;
-        return true;
-      };
-      let ps7Calls = 0;
-      const isPs51False = () => {
-        ps7Calls += 1;
-        return false;
-      };
+  await expect(
+    run(
+      "/bin/bash",
+      ["--norc", "--noprofile", "-c", `${PIPEFAIL_PREFIX}true`],
+      shellOptions,
+    ),
+  ).resolves.toMatchObject({ stdout: "", stderr: "" });
 
-      // Fast-path skips both hook and isPowerShell51 when command has no
-      // teamhub or no double quotes / heredoc operator.
-      expect(
-        await refuseRewrittenShellText(
-          ps(`node -e 'console.log("hi")'`),
-          hook,
-          {
-            isPowerShell51: isPs51True,
-          },
-        ),
-      ).toBeUndefined();
-      expect(
-        await refuseRewrittenShellText(
-          ps("teamhub message ask-user --title Pick --questions-file q.json"),
-          hook,
-          { isPowerShell51: isPs51True },
-        ),
-      ).toBeUndefined();
-      expect(ps51Calls).toBe(0);
+  await expect(
+    run("/bin/sh", ["-c", `${PIPEFAIL_PREFIX}true`], shellOptions),
+  ).resolves.toMatchObject({ stdout: "", stderr: "" });
 
-      // PowerShell 7 with double quotes and no << skips spawning the hook.
-      expect(
-        await refuseRewrittenShellText(
-          ps(
-            `teamhub message ask-user --title "Pick" --questions '[{"question":"Where?"}]'`,
-          ),
-          hook,
-          { isPowerShell51: isPs51False },
-        ),
-      ).toBeUndefined();
-      expect(ps7Calls).toBe(1);
-
-      // PowerShell 5.1 with double quotes invokes shell-text-hook and blocks on exit 2.
-      const ps51Cmd = `teamhub message ask-user --title "Pick" --questions '[{"question":"Where?"}]'`;
-      expect(
-        await refuseRewrittenShellText(ps(ps51Cmd), hook, {
-          isPowerShell51: isPs51True,
-        }),
-      ).toEqual({
-        block: true,
-        reason: "Not run: Windows PowerShell 5.1 strips embedded double quotes",
-      });
-      expect(ps51Calls).toBe(1);
-
-      // PowerShell 5.1 command allowed by hook (exit 0) passes through.
-      expect(
-        await refuseRewrittenShellText(
-          ps('teamhub message send --content "Done."'),
-          hook,
-          { isPowerShell51: isPs51True },
-        ),
-      ).toBeUndefined();
-
-      // PowerShell 7 with POSIX heredoc invokes shell-text-hook with powershell_51: false.
-      const heredocCmd = "teamhub message send --file - <<'EOF'\nHello\nEOF";
-      expect(
-        await refuseRewrittenShellText(ps(heredocCmd), hook, {
-          isPowerShell51: isPs51False,
-        }),
-      ).toEqual({
-        block: true,
-        reason: "Not run: PowerShell does not support POSIX heredocs",
-      });
-
-      // Missing or unset hook fails open.
-      expect(
-        await refuseRewrittenShellText(
-          ps(ps51Cmd),
-          path.join(root, "missing"),
-          {
-            isPowerShell51: isPs51True,
-          },
-        ),
-      ).toBeUndefined();
-      expect(
-        await refuseRewrittenShellText(ps(ps51Cmd), "", {
-          isPowerShell51: isPs51True,
-        }),
-      ).toBeUndefined();
-
-      const recorded = (await readFile(logFile, "utf8"))
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line));
-      expect(recorded).toEqual([
-        {
-          argv: ["shell-text-hook"],
-          payload: {
-            tool_name: "powershell",
-            powershell_51: true,
-            tool_input: { command: ps51Cmd },
-          },
-        },
-        {
-          argv: ["shell-text-hook"],
-          payload: {
-            tool_name: "powershell",
-            powershell_51: true,
-            tool_input: { command: 'teamhub message send --content "Done."' },
-          },
-        },
-        {
-          argv: ["shell-text-hook"],
-          payload: {
-            tool_name: "powershell",
-            powershell_51: false,
-            tool_input: { command: heredocCmd },
-          },
-        },
-      ]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  },
-  30_000,
-);
+  await expect(
+    run(
+      "/bin/sh",
+      ["-n", "-c", `${PIPEFAIL_PREFIX}false | head -1`],
+      shellOptions,
+    ),
+  ).resolves.toMatchObject({ stdout: "", stderr: "" });
+}, 30_000);
 
 it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, exempts --help, and resets cleanly", async () => {
   const entry = new URL("../tools/pi-mcp.mjs", import.meta.url).href;
@@ -1369,41 +1046,11 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
     };
 
   expect(
-    shellFailureSignature(
-      "powershell",
-      `@'\n[{"a":"b"}]\n'@ | teamhub.exe message ask-user --title "Pick" --questions-file -`,
-    ),
-  ).toBe("teamhub message ask-user");
-  expect(
-    shellFailureSignature(
-      "powershell",
-      `$q = '[{"a":"b"}]'; & teamhub.cmd message ask-user --title "Pick" --questions $q`,
-    ),
-  ).toBe("teamhub message ask-user");
-  expect(
-    shellFailureSignature(
-      "powershell",
-      `& "C:\\bin\\teamhub.exe" message ask-user --title "Pick"`,
-    ),
-  ).toBe("teamhub message ask-user");
-  expect(
-    shellFailureSignature(
-      "powershell",
-      `&"C:\\bin\\teamhub.exe" message ask-user --title "Pick"`,
-    ),
-  ).toBe("teamhub message ask-user");
-  expect(
-    shellFailureSignature("powershell", "./teamhub message send --content hi"),
+    shellFailureSignature("bash", "./teamhub message send --content hi"),
   ).toBe("teamhub message send");
   expect(
-    shellFailureSignature("powershell", "teamhub message ask-user `\n  --help"),
+    shellFailureSignature("bash", "teamhub message ask-user \\\n  --help"),
   ).toBeUndefined();
-  expect(
-    shellFailureSignature("powershell", `$body = "teamhub" + ' says "hello"'`),
-  ).toBe(`powershell:$body = "teamhub" + ' says "hello"'`);
-  expect(shellFailureSignature("powershell", "& teamhub @args")).toBe(
-    "teamhub",
-  );
   expect(
     shellFailureSignature(
       "bash",
@@ -1441,7 +1088,7 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
     ),
   ).toBe("teamhub message ask-user");
   expect(
-    shellFailureSignature("powershell", "teamhub message ask-user --help"),
+    shellFailureSignature("bash", "teamhub message ask-user --help"),
   ).toBeUndefined();
   expect(
     shellFailureSignature("bash", "teamhub message ask-user -h"),
@@ -1460,8 +1107,8 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
   ).toBe("teamhub message send");
   expect(
     shellFailureSignature(
-      "powershell",
-      "teamhub message send --content 'it''s --help and -h here'",
+      "bash",
+      "teamhub message send --content 'see --help and -h here'",
     ),
   ).toBe("teamhub message send");
   expect(
@@ -1475,13 +1122,13 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
   ).toBe("teamhub message ask-user");
   expect(
     shellFailureSignature(
-      "powershell",
+      "bash",
       'teamhub apps list; teamhub message ask-user --title "Pick" --questions-file q.json',
     ),
   ).toBe("teamhub message ask-user");
   expect(
     shellFailureSignature(
-      "powershell",
+      "bash",
       "teamhub apps list; teamhub message ask-user --help",
     ),
   ).toBeUndefined();
@@ -1499,16 +1146,16 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
   const tracker = createFailureLoopTracker();
   const variants = [
     `teamhub message ask-user --title "Pick" --questions '[{"a":"b"}]'`,
-    `$q = '[{"a":"b"}]'; teamhub message ask-user --title "Pick" --questions $q`,
-    `teamhub.exe message ask-user --title "Pick" --questions-file missing.json`,
-    `@'\n[]\n'@ | teamhub message ask-user --title "Pick" --questions-file -`,
-    `& teamhub.cmd message ask-user --title "Pick" --questions-file broken.json`,
+    `q='[{"a":"b"}]'; teamhub message ask-user --title "Pick" --questions "$q"`,
+    `teamhub message ask-user --title "Pick" --questions-file missing.json`,
+    `cat <<'EOF' | teamhub message ask-user --title "Pick" --questions-file -\n[]\nEOF`,
+    `/usr/local/bin/teamhub message ask-user --title "Pick" --questions-file broken.json`,
   ];
 
   for (let i = 0; i < variants.length; i += 1) {
     const call = {
       toolCallId: `call_${i}`,
-      toolName: "powershell",
+      toolName: "bash",
       input: { command: variants[i] },
     };
     expect(tracker.beforeToolCall(call)).toBeUndefined();
@@ -1541,7 +1188,7 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
   expect(
     tracker.beforeToolCall({
       toolCallId: "call_blocked",
-      toolName: "powershell",
+      toolName: "bash",
       input: { command: "teamhub message ask-user --title 'Again'" },
     }),
   ).toEqual({
@@ -1554,7 +1201,7 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
   // --help is never blocked and succeeding resets the streak.
   const helpCall = {
     toolCallId: "call_help",
-    toolName: "powershell",
+    toolName: "bash",
     input: { command: "teamhub message ask-user --help" },
   };
   expect(tracker.beforeToolCall(helpCall)).toBeUndefined();
@@ -1568,7 +1215,7 @@ it("warns at 3 consecutive failures, blocks at 5, preserves structuredContent, e
   expect(
     tracker.beforeToolCall({
       toolCallId: "call_after_help",
-      toolName: "powershell",
+      toolName: "bash",
       input: { command: "teamhub message ask-user --title 'After help'" },
     }),
   ).toBeUndefined();

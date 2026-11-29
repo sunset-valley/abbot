@@ -32,7 +32,6 @@ import { loadComputerRelease } from "./runner-gateway/computer-release.js";
 import {
   createComputerInstallRoute,
   renderShellInstallers,
-  renderWindowsInstallers,
   resolveInstallOrigin,
 } from "./runner-gateway/install-route.js";
 
@@ -80,10 +79,7 @@ export async function startAgentService(
   const computerInstallation = computerRelease && {
     release: computerRelease,
     ...(installOrigin
-      ? {
-          shell: renderShellInstallers(computerRelease, installOrigin),
-          windows: renderWindowsInstallers(computerRelease, installOrigin),
-        }
+      ? { shell: renderShellInstallers(computerRelease, installOrigin) }
       : {}),
   };
   const roomBaseUrl = config.teamHubBaseUrl;

@@ -161,7 +161,7 @@ describe("RunnerGateway", () => {
       {
         ...hello(),
         daemon_version: MINIMUM_CURRENT_COMPUTER_VERSION,
-        platform: "win32",
+        platform: "darwin",
         workspace_grants: [
           {
             grant_id: "grant-repo",
@@ -181,14 +181,14 @@ describe("RunnerGateway", () => {
       {
         status: "online",
         daemonVersion: MINIMUM_CURRENT_COMPUTER_VERSION,
-        platform: "win32",
+        platform: "darwin",
         recommendedVersion: testComputerRelease.version,
       },
     ]);
 
     connection.disconnect();
     expect(computerRegistry.list(owner)).toMatchObject([
-      { status: "offline", platform: "win32" },
+      { status: "offline", platform: "darwin" },
     ]);
 
     await gateway.removeLocalComputer({

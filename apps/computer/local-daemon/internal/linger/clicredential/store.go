@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -350,11 +349,6 @@ func writeAtomic(directory, name string, content []byte) error {
 }
 
 func syncDirectory(directory string) error {
-	// Windows offers no ordinary-user directory fsync; the file contents were
-	// flushed before publication.
-	if runtime.GOOS == "windows" {
-		return nil
-	}
 	file, err := os.Open(directory)
 	if err != nil {
 		return err

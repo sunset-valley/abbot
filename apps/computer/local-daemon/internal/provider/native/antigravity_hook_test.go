@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -41,25 +40,19 @@ func TestAntigravityHookEndpointWritesHooksConfigAndRoutesBySession(t *testing.T
 	if len(entry["PreInvocation"]) != 1 || len(entry["Stop"]) != 1 {
 		t.Fatalf("unexpected hooks.json structure: %s", raw)
 	}
-	if runtime.GOOS == "windows" {
-		if len(entry["PreToolUse"]) != 0 {
-			t.Fatalf("expected resident PreToolUse omitted on Windows: %s", raw)
-		}
-	} else {
-		if len(entry["PreToolUse"]) != 1 {
-			t.Fatalf("unexpected PreToolUse structure: %s", raw)
-		}
-		if entry["PreToolUse"][0]["matcher"] != "run_command" {
-			t.Fatalf("unexpected PreToolUse matcher: %v", entry["PreToolUse"][0])
-		}
-		nestedPreToolUse, _ := entry["PreToolUse"][0]["hooks"].([]any)
-		if len(nestedPreToolUse) != 1 {
-			t.Fatalf("unexpected PreToolUse hooks: %v", entry["PreToolUse"][0])
-		}
-		preToolUseCmd, _ := nestedPreToolUse[0].(map[string]any)["command"].(string)
-		if !strings.Contains(preToolUseCmd, ep.URL()+"?event=PreToolUse") {
-			t.Fatalf("PreToolUse hook command=%q missing ?event=PreToolUse", preToolUseCmd)
-		}
+	if len(entry["PreToolUse"]) != 1 {
+		t.Fatalf("unexpected PreToolUse structure: %s", raw)
+	}
+	if entry["PreToolUse"][0]["matcher"] != "run_command" {
+		t.Fatalf("unexpected PreToolUse matcher: %v", entry["PreToolUse"][0])
+	}
+	nestedPreToolUse, _ := entry["PreToolUse"][0]["hooks"].([]any)
+	if len(nestedPreToolUse) != 1 {
+		t.Fatalf("unexpected PreToolUse hooks: %v", entry["PreToolUse"][0])
+	}
+	preToolUseCmd, _ := nestedPreToolUse[0].(map[string]any)["command"].(string)
+	if !strings.Contains(preToolUseCmd, ep.URL()+"?event=PreToolUse") {
+		t.Fatalf("PreToolUse hook command=%q missing ?event=PreToolUse", preToolUseCmd)
 	}
 	cmd, _ := entry["PreInvocation"][0]["command"].(string)
 	if !strings.Contains(cmd, "antigravity-hook") || !strings.Contains(cmd, ep.URL()) || strings.Contains(cmd, "?event=PreToolUse") {
@@ -252,33 +245,12 @@ func TestAntigravityHookEndpointCanonicalizesDir(t *testing.T) {
 	}
 }
 
-func TestAntigravityHookCommandForOS(t *testing.T) {
+func TestAntigravityHookCommandQuotesForPOSIXShells(t *testing.T) {
 	const endpointURL = "http://127.0.0.1:54321/antigravity-hook/0123456789abcdef"
-
-	winStandard := antigravityHookCommandForOS("windows", `C:\Program Files\Linger\linger-computer-daemon.exe`, endpointURL)
-	wantWinStandard := `"C:\Program Files\Linger\linger-computer-daemon.exe" antigravity-hook ` + endpointURL
-	if winStandard != wantWinStandard {
-		t.Fatalf("windows standard command=%q, want %q", winStandard, wantWinStandard)
-	}
-	if strings.HasPrefix(winStandard, `"`) && strings.HasSuffix(winStandard, `"`) && strings.Count(winStandard, `"`) > 2 {
-		t.Fatalf("windows standard command would have quotes stripped by cmd /c: %q", winStandard)
-	}
-
-	for _, specialExe := range []string{
-		`C:\Program Files (x86)\Linger\linger-computer-daemon.exe`,
-		`C:\Users\A&B\linger-computer-daemon.exe`,
-	} {
-		got := antigravityHookCommandForOS("windows", specialExe, endpointURL)
-		want := `""` + specialExe + `" antigravity-hook "` + endpointURL + `""`
-		if got != want {
-			t.Fatalf("windows special exe (%q) command=%q, want %q", specialExe, got, want)
-		}
-	}
-
-	posix := antigravityHookCommandForOS("darwin", "/opt/linger/daemon's-bin", endpointURL)
-	wantPosix := `'/opt/linger/daemon'\''s-bin' antigravity-hook '` + endpointURL + `'`
-	if posix != wantPosix {
-		t.Fatalf("posix command=%q, want %q", posix, wantPosix)
+	got := antigravityHookCommand("/opt/linger/daemon's-bin", endpointURL)
+	want := `'/opt/linger/daemon'\''s-bin' antigravity-hook '` + endpointURL + `'`
+	if got != want {
+		t.Fatalf("command=%q, want %q", got, want)
 	}
 }
 
@@ -351,32 +323,21 @@ func TestAntigravityHookEndpointCloseJoinsRemoveRootError(t *testing.T) {
 	}
 }
 
-func TestAntigravityHooksDocumentOmitsPreToolUseOnWindows(t *testing.T) {
-	exe := `C:\Program Files (x86)\Linger\linger-computer-daemon.exe`
-
-	winDoc := antigravityHooksDocument("windows", exe, "http://127.0.0.1:12345/hook")
-	winGroup := winDoc["linger-steer"].(map[string]any)
-	if _, ok := winGroup["PreInvocation"]; !ok {
-		t.Fatal("windows hooks document missing PreInvocation")
-	}
-	if _, ok := winGroup["Stop"]; !ok {
-		t.Fatal("windows hooks document missing Stop")
-	}
-	if _, ok := winGroup["PreToolUse"]; ok {
-		t.Fatalf("windows hooks document must omit PreToolUse: %v", winGroup)
-	}
-
-	for _, goos := range []string{"darwin", "linux"} {
-		posixDoc := antigravityHooksDocument(goos, "/opt/linger/daemon", "http://127.0.0.1:12345/hook")
-		group := posixDoc["linger-steer"].(map[string]any)
-		preToolUse, ok := group["PreToolUse"].([]any)
-		if !ok || len(preToolUse) != 1 {
-			t.Fatalf("%s hooks document missing PreToolUse: %v", goos, group)
+func TestAntigravityHooksDocumentIncludesPreToolUse(t *testing.T) {
+	doc := antigravityHooksDocument("/opt/linger/daemon", "http://127.0.0.1:12345/hook")
+	group := doc["linger-steer"].(map[string]any)
+	for _, event := range []string{"PreInvocation", "Stop"} {
+		if _, ok := group[event]; !ok {
+			t.Fatalf("hooks document missing %s", event)
 		}
-		nested := preToolUse[0].(map[string]any)["hooks"].([]any)
-		cmd, _ := nested[0].(map[string]any)["command"].(string)
-		if !strings.Contains(cmd, "http://127.0.0.1:12345/hook?event=PreToolUse") {
-			t.Fatalf("%s PreToolUse command = %q", goos, cmd)
-		}
+	}
+	preToolUse, ok := group["PreToolUse"].([]any)
+	if !ok || len(preToolUse) != 1 {
+		t.Fatalf("hooks document missing PreToolUse: %v", group)
+	}
+	nested := preToolUse[0].(map[string]any)["hooks"].([]any)
+	cmd, _ := nested[0].(map[string]any)["command"].(string)
+	if !strings.Contains(cmd, "http://127.0.0.1:12345/hook?event=PreToolUse") {
+		t.Fatalf("PreToolUse command = %q", cmd)
 	}
 }

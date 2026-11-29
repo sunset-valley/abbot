@@ -120,31 +120,6 @@ it("reports the real start failure and points at permissions only for access err
   );
 });
 
-// A folder the ACL program refused, as windowsPrivatePath throws it.
-const refused = () =>
-  Object.assign(
-    new Error(
-      "Windows private path validation failed: D:\\Apps\\Linger is inside a folder.",
-    ),
-    {
-      code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-      reason: "UNSAFE_PARENT_ACCESS",
-      path: "D:\\Apps\\Linger",
-    },
-  );
-
-it("tells the desktop client by code why a refused folder stopped the start", async () => {
-  const { startFailureLine } = await import("./main.js");
-  expect(startFailureLine(refused())).toBe(
-    '{"startFailure":{"code":"WINDOWS_PRIVATE_PATH_UNSAFE","reason":"UNSAFE_PARENT_ACCESS"}}\n',
-  );
-  expect(
-    startFailureLine(
-      Object.assign(new Error("busy"), { code: "INSTALLER_BUSY" }),
-    ),
-  ).toBeUndefined();
-});
-
 it("keeps every line of a start failure", async () => {
   const { startFailure } = await import("./main.js");
   expect(
@@ -285,10 +260,10 @@ it("does not migrate legacy installations during inspection", async () => {
   }
 });
 
-it("tells the desktop client by code why a refused folder kept the keys unsaved", async () => {
+it("reports why the keys stayed unsaved", async () => {
   vi.resetModules();
   vi.doMock("@linger/local-installation/user-environment", () => ({
-    updateUserKeys: () => Promise.reject(refused()),
+    updateUserKeys: () => Promise.reject(new Error("Unsafe user.env")),
   }));
   try {
     const { saveUserKeys } = await import("./main.js");
@@ -297,68 +272,14 @@ it("tells the desktop client by code why a refused folder kept the keys unsaved"
         { home: path.join(os.tmpdir(), "linger-refused"), instanceName: "d" },
         JSON.stringify({ XAI_API_KEY: "xai-1" }),
       ),
-    ).toEqual({
-      error: refused().message,
-      refusal: {
-        code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-        reason: "UNSAFE_PARENT_ACCESS",
-      },
-    });
+    ).toEqual({ error: "Unsafe user.env" });
   } finally {
     vi.doUnmock("@linger/local-installation/user-environment");
     vi.resetModules();
   }
 });
 
-it("surfaces a Windows private path refusal on stdout and stderr during --inspect", async () => {
-  const inspect = vi.fn().mockRejectedValue(refused());
-  vi.doMock("@linger/local-installation/setup-plan", () => ({
-    inspectSetup: inspect,
-  }));
-  const argv = process.argv;
-  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
-  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-  const exit = vi
-    .spyOn(process, "exit")
-    .mockImplementation((() => undefined) as never);
-  try {
-    process.argv = [
-      process.execPath,
-      fileURLToPath(new URL("./main.ts", import.meta.url)),
-      "--home",
-      "refused-home",
-      "--inspect",
-    ];
-    vi.resetModules();
-    await import("./main.js");
-    expect(stderr).toHaveBeenCalledWith(
-      `The check failed (WINDOWS_PRIVATE_PATH_UNSAFE): ${refused().message}\n`,
-    );
-    expect(stdout).toHaveBeenCalledWith(
-      `${JSON.stringify({
-        error: refused().message,
-        refusal: {
-          code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-          reason: "UNSAFE_PARENT_ACCESS",
-        },
-      })}\n`,
-      expect.any(Function),
-    );
-    const done = stdout.mock.calls.at(-1)?.[1] as unknown;
-    expect(typeof done).toBe("function");
-    if (typeof done === "function") done();
-    expect(exit).toHaveBeenCalledWith(1);
-  } finally {
-    process.argv = argv;
-    stdout.mockRestore();
-    stderr.mockRestore();
-    exit.mockRestore();
-    vi.doUnmock("@linger/local-installation/setup-plan");
-    vi.resetModules();
-  }
-});
-
-it("writes null on stdout when --inspect fails without a Windows private path refusal", async () => {
+it("writes null on stdout when --inspect fails", async () => {
   const inspect = vi.fn().mockRejectedValue(
     Object.assign(new Error("The localmodels setup report is unavailable."), {
       code: "LOCALMODELS_SETUP_UNAVAILABLE",

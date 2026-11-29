@@ -101,7 +101,7 @@ export interface PreviewViewApi {
 
 export interface LingerDesktopApi {
   readonly version: string;
-  readonly platform: "darwin" | "win32" | "linux";
+  readonly platform: "darwin" | "linux";
   readonly computer: {
     getStatus(): Promise<ComputerStatus>;
     onStatus(callback: (status: ComputerStatus) => void): () => void;

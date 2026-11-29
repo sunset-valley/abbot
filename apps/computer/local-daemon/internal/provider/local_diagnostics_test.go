@@ -4,11 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
 )
 
 func TestLocalDiagnosticsPreserveTurnIngressCorrelationFields(t *testing.T) {
@@ -108,13 +105,8 @@ func TestLocalDiagnosticsRedactSecretsAndBoundStorage(t *testing.T) {
 		}
 	}
 	info, _ := os.Stat(file)
-	if len(content) > 8192 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) || !strings.Contains(string(content), "operation-test") {
+	if len(content) > 8192 || (info.Mode().Perm() != 0o600) || !strings.Contains(string(content), "operation-test") {
 		t.Fatalf("diagnostic size=%d mode=%v correlation=%v", len(content), info.Mode(), strings.Contains(string(content), "operation-test"))
-	}
-	if runtime.GOOS == "windows" {
-		if err := privatefs.CheckPath(file, "file", true); err != nil {
-			t.Fatalf("diagnostic file ACL: %v", err)
-		}
 	}
 }
 
@@ -122,30 +114,15 @@ func TestLocalDiagnosticsDoNotWriteLinkedFiles(t *testing.T) {
 	for _, hard := range []bool{false, true} {
 		directory := t.TempDir()
 		target := filepath.Join(directory, "retained")
-		fixture := os.Getenv("LINGER_TEST_PROVIDER_LINK_ROOT")
-		if runtime.GOOS == "windows" && !hard && fixture != "" {
-			target = filepath.Join(fixture, "diagnostic", "retained")
-			prepared := filepath.Join(fixture, "diagnostic", "runner-diagnostics.log")
-			assertProviderFixtureLink(t, prepared, target)
-			if err := os.Rename(prepared, filepath.Join(directory, "runner-diagnostics.log")); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if err := os.Rename(filepath.Join(directory, "runner-diagnostics.log"), prepared); err != nil {
-					t.Errorf("restore link: %v", err)
-				}
-			})
-		} else {
-			if err := os.WriteFile(target, []byte("unchanged"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			link := os.Symlink
-			if hard {
-				link = os.Link
-			}
-			if err := link(target, filepath.Join(directory, "runner-diagnostics.log")); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.WriteFile(target, []byte("unchanged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := os.Symlink
+		if hard {
+			link = os.Link
+		}
+		if err := link(target, filepath.Join(directory, "runner-diagnostics.log")); err != nil {
+			t.Fatal(err)
 		}
 		localDiagnosticLogger(directory, OperationSpec{}, nil).Info("must not write")
 		content, err := os.ReadFile(target)

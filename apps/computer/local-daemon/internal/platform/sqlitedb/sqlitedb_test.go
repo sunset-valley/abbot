@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 )
@@ -39,9 +38,6 @@ func TestOpenAppliesSettingsToEveryConnection(t *testing.T) {
 				t.Fatalf("connection %d %s=%q err=%v, want %q", index, pragma, got, err, want)
 			}
 		}
-	}
-	if runtime.GOOS == "windows" {
-		return
 	}
 	for target, want := range map[string]os.FileMode{path: 0o600, filepath.Dir(path): 0o700} {
 		if info, err := os.Stat(target); err != nil || info.Mode().Perm() != want {

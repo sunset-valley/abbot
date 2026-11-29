@@ -1,8 +1,6 @@
-import { openWindowsTarget } from "@linger/local-installation/windows-open";
 import { spawn } from "node:child_process";
 import type { components } from "@linger/wire-contracts/linger-installer/types";
 export async function openLocalTarget(target: string) {
-  if (process.platform === "win32") return await openWindowsTarget(target);
   const executable = process.platform === "darwin" ? "open" : "xdg-open";
   await new Promise<void>((resolve, reject) => {
     const child = spawn(executable, [target], {

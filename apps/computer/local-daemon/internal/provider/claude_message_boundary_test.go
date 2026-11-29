@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -13,9 +12,6 @@ import (
 )
 
 func TestClaudeExecutorStreamMatchesFinalResultAfterProgress(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "claude")
 	script := `#!/bin/sh

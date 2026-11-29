@@ -3,7 +3,6 @@ package workspace
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
@@ -54,10 +53,8 @@ func TestPrepareOperationTempProtectsBaseAndDirectoryWithPrivateFS(t *testing.T)
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(base, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Chmod(base, 0o755); err != nil {
+		t.Fatal(err)
 	}
 
 	temp, err := PrepareOperationTemp(base)

@@ -1,7 +1,6 @@
 package computercli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,8 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -20,16 +17,11 @@ import (
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
 )
 
-// Windows discovery can use 30 seconds for readiness and another 30 for the
-// model catalog; the bound includes initialization and control calls.
-func daemonStartTimeout() time.Duration {
-	if runtime.GOOS == "windows" {
-		return 90 * time.Second
-	}
-	return 30 * time.Second
-}
-
-const controlPollInterval = 50 * time.Millisecond
+const (
+	// daemonStartTimeout bounds initialization and control calls.
+	daemonStartTimeout  = 30 * time.Second
+	controlPollInterval = 50 * time.Millisecond
+)
 
 // daemonExecutable is the Go Daemon of this installation. Source development
 // names its build with LINGER_GO_LOCAL_DAEMON_PATH.
@@ -44,11 +36,7 @@ func daemonExecutable(environment map[string]string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := "linger-computer-daemon"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	daemon := filepath.Join(filepath.Dir(filepath.Dir(executable)), "daemon", name)
+	daemon := filepath.Join(filepath.Dir(filepath.Dir(executable)), "daemon", "linger-computer-daemon")
 	if _, err := os.Stat(daemon); err != nil {
 		return "", errors.New("LINGER_GO_LOCAL_DAEMON_PATH is required for source development")
 	}
@@ -94,14 +82,7 @@ func startDetachedDaemon(ctx context.Context, configPath string, environment map
 	if err != nil {
 		return err
 	}
-	serviceCommand, err := installedWindowsServiceCommand(executable, absoluteConfig, environment["LINGER_COMPUTER_DATA_DIR"], environment["LINGER_COMPUTER_LAUNCHER"])
-	if err != nil {
-		return err
-	}
-	if serviceCommand == nil {
-		serviceCommand = []string{executable, "--config", absoluteConfig}
-	}
-	encodedServiceCommand, err := json.Marshal(serviceCommand)
+	encodedServiceCommand, err := json.Marshal([]string{executable, "--config", absoluteConfig})
 	if err != nil {
 		return err
 	}
@@ -115,7 +96,6 @@ func startDetachedDaemon(ctx context.Context, configPath string, environment map
 	if err != nil {
 		return err
 	}
-	identity := inspectChild(child.Process.Pid)
 	// done closes before exited receives the code, so once the readiness wait
 	// has seen the exit, termination never acts on the reaped child.
 	exited := make(chan string, 1)
@@ -137,10 +117,10 @@ func startDetachedDaemon(ctx context.Context, configPath string, environment map
 	}()
 	defer func() {
 		if resultErr != nil {
-			resultErr = errors.Join(resultErr, terminateSpawnedDaemon(child, identity, done))
+			resultErr = errors.Join(resultErr, terminateSpawnedDaemon(child, done))
 		}
 	}()
-	return waitUntilReachableOrExit(ctx, newDaemonClient(config.StateDirectory), launchNonce, exited, daemonStartTimeout(), commandName)
+	return waitUntilReachableOrExit(ctx, newDaemonClient(config.StateDirectory), launchNonce, exited, daemonStartTimeout, commandName)
 }
 
 // rotateDaemonLog keeps the previous run's log as daemon.log.1. A running
@@ -152,77 +132,6 @@ func rotateDaemonLog(stateDirectory string) {
 	}
 	logPath := filepath.Join(stateDirectory, "daemon.log")
 	_ = os.Rename(logPath, logPath+".1")
-}
-
-var installedBundle = regexp.MustCompile(`^lib-[0-9a-f]{16}-[0-9a-f-]+$`)
-
-// installedWindowsServiceCommand binds the stable environment launcher, whose
-// path survives bundle upgrades, when this CLI runs from that installation's
-// active bundle. Other launches keep their exact argv.
-func installedWindowsServiceCommand(executable, configPath, dataRoot, launcher string) ([]string, error) {
-	if runtime.GOOS != "windows" || dataRoot == "" || launcher == "" {
-		return nil, nil
-	}
-	command, err := boundLauncher(executable, configPath, dataRoot, launcher)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	return command, err
-}
-
-func boundLauncher(executable, configPath, dataRoot, launcher string) ([]string, error) {
-	pointer, err := os.ReadFile(filepath.Join(dataRoot, "active-bundle"))
-	if err != nil {
-		return nil, err
-	}
-	bundle := strings.TrimSpace(string(pointer))
-	if !installedBundle.MatchString(bundle) {
-		return nil, nil
-	}
-	bundleRoot, err := filepath.EvalSymlinks(filepath.Join(dataRoot, bundle))
-	if err != nil {
-		return nil, err
-	}
-	if relative, err := filepath.Rel(bundleRoot, executable); err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return nil, nil //nolint:nilerr // a CLI outside the active bundle is not the installed one
-	}
-	launcher, err = filepath.Abs(launcher)
-	if err != nil {
-		return nil, err
-	}
-	info, err := os.Lstat(launcher)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil
-	}
-	content, err := os.ReadFile(launcher)
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.Contains(content, []byte("linger-native-cli-launcher-v1")) {
-		return nil, nil
-	}
-	encoded, err := os.ReadFile(filepath.Join(filepath.Dir(launcher), strings.TrimSuffix(filepath.Base(launcher), filepath.Ext(launcher))+".launcher.json"))
-	if err != nil {
-		return nil, err
-	}
-	var binding struct {
-		SchemaVersion int    `json:"schemaVersion"`
-		DataRoot      string `json:"dataRoot"`
-	}
-	decoded := json.Unmarshal(encoded, &binding) == nil
-	if !decoded || binding.SchemaVersion != 1 || !sameAbsolutePath(binding.DataRoot, dataRoot) {
-		return nil, nil
-	}
-	return []string{launcher, "--config", configPath}, nil
-}
-
-func sameAbsolutePath(left, right string) bool {
-	leftPath, leftErr := filepath.Abs(left)
-	rightPath, rightErr := filepath.Abs(right)
-	return leftErr == nil && rightErr == nil && leftPath == rightPath
 }
 
 var errExistingDaemon = errors.New("Computer daemon is already running")
@@ -245,19 +154,10 @@ func waitUntilReachableOrExit(ctx context.Context, client controlClient, launchN
 		if !time.Now().Before(deadline) {
 			return wrapError(categoryDaemonLifecycle, "Computer daemon did not become ready; inspect "+commandName+" daemon logs", err)
 		}
-		if err := sleep(ctx, pollInterval()); err != nil {
+		if err := sleep(ctx, controlPollInterval); err != nil {
 			return err
 		}
 	}
-}
-
-// pollInterval is slower on Windows, where each control call costs a pipe
-// handshake that antivirus inspects.
-func pollInterval() time.Duration {
-	if runtime.GOOS == "windows" {
-		return 500 * time.Millisecond
-	}
-	return controlPollInterval
 }
 
 func sleep(ctx context.Context, duration time.Duration) error {
@@ -288,7 +188,7 @@ func waitUntilDaemonStops(ctx context.Context, client controlClient, pid int) er
 		if !time.Now().Before(deadline) {
 			return newError(categoryDaemonLifecycle, "Computer daemon did not stop")
 		}
-		if err := sleep(ctx, pollInterval()); err != nil {
+		if err := sleep(ctx, controlPollInterval); err != nil {
 			return err
 		}
 	}
@@ -311,10 +211,8 @@ func confirmDaemonStopped(ctx context.Context, configPath string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	if runtime.GOOS != "windows" {
-		if err := privatefs.CheckPath(stateDirectory, "directory", false); err != nil {
-			return false, errors.New("Computer state directory is unsafe")
-		}
+	if err := privatefs.CheckPath(stateDirectory, "directory", false); err != nil {
+		return false, errors.New("Computer state directory is unsafe")
 	}
 	return control.OwnerStopped(ctx, stateDirectory)
 }

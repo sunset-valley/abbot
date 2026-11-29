@@ -114,8 +114,8 @@ await buildInstallerBundle({
   sourceArchive,
 });
 
-// TeamHub compiled from the source package for targets that should not
-// compile it themselves (Windows); the desktop hands the binaries to Native.
+// TeamHub compiled from the source package, so Native needs no Go toolchain;
+// the desktop hands the binaries to Native.
 const teamhubTargets = daemonTargets.filter((target) =>
   TEAMHUB_TARGETS.includes(target),
 );
@@ -198,6 +198,6 @@ const buildDaemonAndTools = async () => {
 
 await Promise.all([
   buildNativeOutputs(),
-  buildTeamhubCli({ desktopDir, daemonTargets }),
+  buildTeamhubCli({ desktopDir }),
   buildDaemonAndTools(),
 ]);

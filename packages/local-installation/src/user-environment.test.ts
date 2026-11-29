@@ -33,8 +33,7 @@ describe("readUserEnvironment", () => {
       XAI_API_KEY: "",
       TZ: "",
     });
-    if (process.platform !== "win32")
-      expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
     await writeFile(file, "SONIOX_API_KEY=' soniox '\n");
     expect(await readUserEnvironment(directory)).toEqual({
       SONIOX_API_KEY: "soniox",
@@ -58,16 +57,13 @@ describe("readUserEnvironment", () => {
     expect(warnings.join("\n")).not.toContain("override");
   });
 
-  it.skipIf(process.platform === "win32")(
-    "refuses a file others can read and says how to fix it",
-    async () => {
-      const directory = await root();
-      const file = userEnvironmentFile(directory);
-      await writeFile(file, "XAI_API_KEY=xai\n");
-      await chmod(file, 0o644);
-      await expect(readUserEnvironment(directory)).rejects.toThrow(/chmod 600/);
-    },
-  );
+  it("refuses a file others can read and says how to fix it", async () => {
+    const directory = await root();
+    const file = userEnvironmentFile(directory);
+    await writeFile(file, "XAI_API_KEY=xai\n");
+    await chmod(file, 0o644);
+    await expect(readUserEnvironment(directory)).rejects.toThrow(/chmod 600/);
+  });
 });
 
 describe("userEnvironmentPending", () => {
@@ -264,10 +260,8 @@ describe("updateUserKeys", () => {
       await updateUserKeys(directory, { COMPOSIO_API_KEY: "composio-1" }),
     ).toEqual(["COMPOSIO_API_KEY"]);
     const file = userEnvironmentFile(directory);
-    if (process.platform !== "win32") {
-      expect((await stat(file)).mode & 0o777).toBe(0o600);
-      expect((await stat(directory)).mode & 0o777).toBe(0o700);
-    }
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect((await stat(directory)).mode & 0o777).toBe(0o700);
     // The template's comments and other names stay.
     expect(await readFile(file, "utf8")).toContain("# Recording, dictation");
     await writeFile(

@@ -121,7 +121,7 @@ func TestRemovedAndUnknownCommandsAreUsageErrors(t *testing.T) {
 func TestParsedCommandShapes(t *testing.T) {
 	root := t.TempDir()
 	work := filepath.Join(root, "work")
-	options := parseOptions{goos: "darwin", environment: map[string]string{}, homeDirectory: filepath.Join(root, "home"), hostName: "Host", workingDirectory: work, commandName: "linger-computer"}
+	options := parseOptions{environment: map[string]string{}, homeDirectory: filepath.Join(root, "home"), hostName: "Host", workingDirectory: work, commandName: "linger-computer"}
 	parsed, err := parseArguments([]string{"login", "--enabled-runtime", "pi", "--enabled-runtime", "codex", "--codex-auth", "auth.json", "--name", "Desk"}, options)
 	if err != nil {
 		t.Fatal(err)

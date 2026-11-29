@@ -11,8 +11,8 @@ Gateway and runs Agents. The daemon exits with the app.
 - `pnpm --filter @linger/desktop typecheck`: typecheck the app.
 - `pnpm --filter @linger/desktop build`: bundle `dist/` with esbuild and
   build the Go daemon for this machine into `dist/computer/<platform>-<arch>/`
-  (needs Go). `LINGER_DESKTOP_DAEMON_TARGETS=darwin-arm64,darwin-x64` (or
-  `win32-x64`) builds the targets a package needs;
+  (needs Go). `LINGER_DESKTOP_DAEMON_TARGETS=darwin-arm64,darwin-x64` builds
+  the targets a package needs;
   `node scripts/build-daemon.mjs --all` builds every shipped target.
 - `pnpm --filter @linger/desktop electron:install`: download the Electron
   binary; pnpm does not run its install script. Set `ELECTRON_MIRROR` when the
@@ -39,14 +39,6 @@ Gateway and runs Agents. The daemon exits with the app.
   archives Developer ID signed first: the Sign macOS native archives workflow
   runs `packaging/mac/sign_native_archives.py` with the release secrets (see
   [Bundled archives](../../docs/desktop-release.md#bundled-archives)).
-- `python3 packaging/win/package.py`: build
-  `out/Linger-<version>-x64-setup.exe` (per-user NSIS installer) and
-  `out/Linger-<version>-x64.zip` on Linux after `node build.mjs` with the
-  `win32-x64` daemon target. Needs the
-  `wintool` image from `packaging/win/Dockerfile`. Neither is
-  Authenticode-signed. The updater runs the setup program with
-  `/update /relaunch` (a progress page only; Retry/Cancel prompts stay
-  visible); the portable folder only links to the release page.
 - `python3 packaging/linux/package.py`: build
   `out/Linger-<version>-linux-x64.tar.gz` (one folder with the `linger`
   executable) after `node build.mjs` with the `linux-x64` daemon target.
@@ -90,13 +82,8 @@ Gateway and runs Agents. The daemon exits with the app.
   status summary, tray menu and tray icons, drawn from the logo PNGs in
   `resources/tray/` with a status badge.
 - `src/main/local-server.ts`: LocalServer, the setup page's Quick Install
-  path. On Windows, install preflight checks both the install home and the
-  Computer daemon directory (`<userData>/computer`) non-destructively via
-  `windowsPrivateLocation` before fetching Node or unpacking, so private-path
-  validation failures (such as symlink/junction ancestors or foreign target
-  ownership) fail immediately with the offending ancestor path or SID instead
-  of after enrollment. It reuses the pinned Node.js binary shipped with Computer
-  tools (`resources/runtime/bin/node(.exe)` via `bundledNodePath`, copied and
+  path. It reuses the pinned Node.js binary shipped with Computer
+  tools (`resources/runtime/bin/node` via `bundledNodePath`, copied and
   SHA-256 verified into `<home>/desktop/node/v<version>/`, falling back to
   legacy bundled manifests or downloading in the download region's order,
   `scripts/installs/README.md`) and unpacks the linger source package
@@ -107,11 +94,9 @@ Gateway and runs Agents. The daemon exits with the app.
   folder, rechecking, or refocusing Setup) so the welcome screen warns, and
   `checkLocation`
   enforces write access and free space on all platforms before unpacking.
-  Windows also validates private access when a folder is picked. Tar runs inside the target with relative paths, falling back to
-  the pure-Node extractor when `tar.exe` is missing with `ENOENT` on stripped
-  Windows images. The
-  finished folder is moved into place with `renameRetrying`, which waits out
-  Windows' short-lived locks on new files, and starts the bundled
+  Tar unpacks into the target, falling back to the pure-Node extractor when
+  `tar` is missing with `ENOENT` on minimal images. The finished folder is
+  moved into place with `renameUnlessCancelled`, and starts the bundled
   `dist/installer/installer.js` headless (`--no-open`), which runs every
   service natively. It drives the installer's local API itself (`InstallerApi`):
   the session from `installer/launch.html`, one job for instance `desktop`
@@ -123,7 +108,7 @@ Gateway and runs Agents. The daemon exits with the app.
   installer (`GET /api/runtime-login`) whether the runtime is signed in
   after all; only when it is not does a "Sign in to <Runtime>" step show,
   with a dialog. Authorize starts the runtime's own login through the
-  installer (`POST /api/runtime-login`). On macOS and Windows the runtime
+  installer (`POST /api/runtime-login`). On macOS the runtime
   opens the browser on its localhost callback page itself. On Linux Desktop
   asks for Codex's `method: "browser"` login, which keeps the CLI from
   opening a browser, and opens the link itself through `xdg-open`, waiting
@@ -151,7 +136,7 @@ Gateway and runs Agents. The daemon exits with the app.
   Desktop config. After sign-in, when reusing a completed job, or when the installer
   omits the runtime, it reads `GET /api/instances/desktop/runtime` for the current
   environment. The job's setup choice identifies the runtime for sign-in when available.
-  On Windows that lookup can take minutes (#385, #549): the
+  That lookup can take minutes: the
   desktop waits for it while the installer answers, asks again after a
   dropped connection (the installer joins the running lookup), and gives up
   only after `RUNTIME_LOOKUP_LIMIT_MS` (10 minutes) with the typed `failure`
@@ -372,8 +357,7 @@ Gateway and runs Agents. The daemon exits with the app.
   Node, `LocalServer` silently pre-stages a bundled local source archive (source
   skeleton, TeamHub binaries, and offline native runtime) into the default home
   (`#startPrestage`, skipped for remote URLs, developer checkouts, unsupported
-  macOS, or custom locations; on Windows it checks `windowsPrivateLocation`
-  first and never mutates setup UI progress or phase). After inspection succeeds
+  macOS, or custom locations; it never mutates setup UI progress or phase). After inspection succeeds
   on the default home (and fire-and-forget when the user clicks BYOK model
   listing or endpoint test), it runs
   `installer.js --prefetch-bifrost --abort-on-stdin-close`
@@ -388,7 +372,7 @@ Gateway and runs Agents. The daemon exits with the app.
   joins or reuses an in-flight or completed same-home pre-stage, and always
   stops `#bifrostPrefetch` and awaits its child tree exit
   (`#stopBifrostPrefetch`, via stdin EOF, `SIGTERM`, and
-  `SIGKILL`/`taskkill /T /F` escalation) before launching `installer_job` so
+  `SIGKILL` escalation) before launching `installer_job` so
   `hosts.file_lock` is free and `source apply`/`stack apply` can resume partial
   downloads with live progress instead of blocking on the lock. During
   installation, `InstallerApi.run` and `#awaitAgents` use fast initial polling
@@ -425,8 +409,7 @@ Gateway and runs Agents. The daemon exits with the app.
   and deployment engine logs (`runtime/localmodels/models/deployments/*/server.log`),
   capped in count and byte size and excluding `byok.json`,
   `byok-credentials.json`, `api-key`, `*.key`, and model weights. It
-  imports no Electron API, so it is tested with Windows paths on any
-  platform.
+  imports no Electron API.
 - `src/main/diagnostics-upload.ts`: "Send Diagnostics" on the setup page, the
   start failure page and the tray, shown only while a receiver is set up
   (`diagnosticsUploadUrl` in `config.json`, else `HOSTED_DIAGNOSTICS_UPLOAD_URL`, which `build.mjs` bakes
@@ -440,7 +423,7 @@ Gateway and runs Agents. The daemon exits with the app.
   start failure page use native dialogs (`diagnostics-dialogs.ts`).
 - `src/main/window-manager.ts`: one `BaseWindow` with two views, the title bar
   (`app://shell/titlebar`) and the SPA. macOS keeps native traffic lights,
-  Windows uses `titleBarOverlay`, Linux draws its own controls. Closing hides
+  Linux draws its own controls. Closing hides
   the window to the tray. Closing the setup window does not quit either: an
   installation keeps running, and opening Linger again (a second launch, the
   Dock, the tray) shows setup until the computer is enrolled
@@ -510,13 +493,10 @@ Gateway and runs Agents. The daemon exits with the app.
   in-page voice windows. `lingerDesktop.voiceWindow.floats` tells the SPA the
   app supports this; an app without `voiceWindow` keeps the in-page windows.
   Stacking (`voiceWindowLevel`, `voiceWindowOptions`): macOS floats it at
-  `floating` on every Space and over full-screen apps; Windows and Linux use
-  `pop-up-menu`, because Electron moves a Windows window at the levels up to
-  `status` behind the taskbar each time it is activated. It is left out of
-  the Windows taskbar. The main window showing, restoring or taking focus,
+  `floating` on every Space and over full-screen apps; Linux uses
+  `pop-up-menu`. The main window showing, restoring or taking focus,
   and a display being added, removed or changed, call `setAlwaysOnTop(true)`
-  again, which only restacks it; never toggle it off and on (on Windows that
-  drops other apps' always-on-top windows).
+  again, which only restacks it; never toggle it off and on.
 - `src/shell/*.html`: app-owned pages (title bar, offline/setup page). They
   have no network access and talk to the main process via `src/preload/shell.ts`.
   Their text lives in the `*.messages.ts` beside them; the main process
@@ -622,59 +602,8 @@ Gateway and runs Agents. The daemon exits with the app.
   unconverted, or the installer could not run there, LocalServer enters the
   failed state with that reason, and Retry runs the migration again. There is
   no downgrade path: an older build reads neither the converted instances nor
-  the moved data folder. The bundle ID and
-  Windows AppUserModelID are `com.simplexai.linger.desktop.preview`. On
-  Windows, `markStartMenuShortcut` (`src/main/start-menu-shortcut.ts`) updates
-  `Linger.lnk` only when `LINGER_DESKTOP_USER_DATA` is unset and the shortcut
-  already targets the current executable (after canonicalizing both absolute
-  paths); write failures log a warning without aborting startup. The
-  Windows setup installs into `%LOCALAPPDATA%\Programs\Linger`; on upgrade it
-  closes and removes `%LOCALAPPDATA%\Programs\Simplex` and moves the
-  "Open at login" Run value from `ai.simplex.desktop.preview` to the new id.
-  The uninstaller (per-user, like the setup) first runs `Linger.exe --quit`,
-  which a running Linger obeys without asking, then the bundled
-  `installer.js --instance desktop --stop` under `ELECTRON_RUN_AS_NODE`. That
-  stops the installation manager the desktop started (cancelling a running
-  job) and the `desktop` instance's services in the default home and in the
-  location `desktop/local-server.json` names; services already stopped are
-  left alone and it gives up after about two minutes. When the stop fails,
-  the uninstaller offers Retry; Cancel (the default when silent) ends it with
-  exit code 1 before anything is removed, so the uninstall can be run again.
-  The stop helper records its latest outcome in `<home>/installer/stop-latest.json`
-  and retains the first failure in `stop-first-failure.json`. These bounded
-  records contain only allowlisted failure stages, codes and service names,
-  never error text or paths; a successful retry keeps the first failure.
-  It keeps `%APPDATA%\Linger` and the Linger home with all their data; a
-  later install starts the services again (resume, or setup's Install).
-  Manual setup over an installed release stops it the same way with a full
-  `--stop` before replacing files (as does the uninstaller), using setup's own
-  `installer.js`, copied to the plugins folder, on the old `Linger.exe`: an
-  earlier release's script may not stop its services (0.1.2's left TeamHub, web
-  and node-services running on Windows). Self-updates (`/update`) skip that
-  initial full `--stop` after `Linger.exe --quit` so warm external-Node services
-  stay running for the new version's in-place resume; if `Linger.exe` remains
-  locked after waiting (for example upgrading from an earlier release whose
-  services ran on `Linger.exe`), `StopLinger` falls back once to `--stop` before
-  `CloseLinger` prompts. Each install writes `resources\stops-services`; a
-  release without it would start on `--quit`, so setup skips `--quit` and runs
-  `--stop` directly (CloseLinger asks the person to quit a running app). Retry
-  in that prompt always forces a full `--stop` again. Nothing running: the stop
-  finds nothing and setup goes on. The
-  stop also asks the pinned localmodels kit, when that kit is installed in the
-  home, to unload every model its model library loaded (`library status`,
-  then `library cancel` for each `loading` model, `library status` every
-  500 ms for up to 10 s until none is loading, and `library unload` for each
-  model the last read shows `loaded`; a model still loading then is a stop
-  failure), to end its foundations
-  controller under `runtime/model-services` (`foundations stop`), and to stop
-  the stack's processes and the gateway the tool started, the library's
-  Bifrost included (`stack down`); it downloads nothing, and Linger does not
-  end the tool's processes itself. Every stop command runs even when an
-  earlier command fails. A present tool kit that fails verification makes
-  the stop fail, so the uninstaller retains the application for repair and
-  retry.
-  On Windows the tool cannot prove and end a controller from a kit that has
-  no stop command.
+  the moved data folder. The bundle ID is
+  `com.simplexai.linger.desktop.preview`.
   A quit the person chose (the tray, the app menu, the Dock) stops what the
   localmodels tool runs that nothing uses after the quit: the BYOK gateway,
   and any models and stack a home upgraded from a release with local models
@@ -687,19 +616,14 @@ home> --stop-local-models` (the mode and the log events keep that name)
   runs only when `desktop/local-server.json` names an installation. The
   Computer exits with the app, so nothing uses the gateway until the next
   launch, whose resume mounts a saved BYOK gateway again. A quit for an
-  update or a relaunch, and the `--quit` of setup or the uninstaller, leave
-  it running: manual setup and the uninstaller stop the services and the
-  gateway themselves right after `--quit`, whereas `/update` leaves them warm
-  for in-place resume unless the wait-expiry fallback or Retry forces
-  `--stop`.
+  update or a relaunch leaves it running, warm for the in-place resume.
 - `src/main/legacy-migration.ts`: on start, stops a bridge an older version
   left running and moves its credential and the Desktop 0.16 daemon identity
   into the daemon layout, so the computer keeps its id.
   `src/main/legacy-bridge.ts` keeps only the old bridge paths and the socket
   handshake that this needs; the bridge itself was deleted.
 - `scripts/build-daemon.mjs`: cross-compiles the daemon, stamped with the
-  `apps/computer` release the Gateway checks, and the Windows Desktop TeamHub
-  CLI launcher (`cmd/linger-teamhub-launcher`) to `dist/teamhub-cli/teamhub.exe`.
+  `apps/computer` release the Gateway checks.
 - `scripts/stage-computer-tools.mjs`: stages the browser and computer-control
   tools (with `@earendil-works/pi-coding-agent`'s `createMcpExtension` bundled
   beside `jiti`, `@playwright/mcp`, `quickjs-wasi`, and Cua drivers) and their
@@ -707,13 +631,7 @@ home> --stop-local-models` (the mode and the log events keep that name)
   root `scripts/computer-tool-bundle.mjs`; `packaging/computer_tools.py` puts
   them in `resources/cli/` and `resources/runtime/` and checks every package
   for them (see [Computer Tools](../../docs/desktop-release.md#computer-tools)).
-  On Windows, `packaging/win/package.py` also stages a pinned portable PowerShell
-  7 LTS runtime (`PowerShell-7.6.10-win-x64.zip`, verified by SHA-256 and
-  reused from `~/.cache/linger-desktop` or `PWSH_MIRROR`) into
-  `resources/runtime/pwsh/`; the Daemon appends that directory to the end of
-  Windows Runtime `PATH` so Agents resolve `pwsh.exe` without overriding user
-  installs or system DLLs.
-  `scripts/build-native-runtime.mjs` pins that shared `resources/runtime/bin/node(.exe)`
+  `scripts/build-native-runtime.mjs` pins that shared `resources/runtime/bin/node`
   digest in `manifest.json` (`node.shared: true`) instead of duplicating Node.js
   inside `dist/installer/native/runtime-<target>/`, and `packaging/mac/package.py`
   refreshes the digest after signing.
@@ -752,22 +670,10 @@ home> --stop-local-models` (the mode and the log events keep that name)
    daemon finds them through the login shell PATH (`src/main/shell-env.ts`
    probes `-ilc` and `-lc` concurrently, returns as soon as `-ilc` succeeds with
    a valid `PATH` while cleaning up `-lc`'s `fnm_multishells` probe symlink in
-   the background, and falls back to `-lc` when `-ilc` fails). On Windows, the teamhub CLI
-   runs through the native `dist/teamhub-cli/teamhub.exe` launcher (preferring
-   `resources/runtime/bin/node.exe`, then `Linger.exe` with
-   `ELECTRON_RUN_AS_NODE=1`, then `LINGER_NODE` or `node` on PATH from source)
-   so arguments pass directly without `cmd.exe`. On macOS, Linux, Git Bash, and
-   WSL, the POSIX `teamhub` launcher (`scripts/teamhub.sh`) runs it on the
+   the background, and falls back to `-lc` when `-ilc` fails). The POSIX
+   `teamhub` launcher (`scripts/teamhub.sh`) runs the teamhub CLI on the
    app's own Node (`ELECTRON_RUN_AS_NODE`) in packaged builds and on
-   `LINGER_NODE` or `node` in PATH from source, using `wslpath` and `WSLENV`
-   when WSL starts the Windows executable so the script path,
-   `ELECTRON_RUN_AS_NODE`, `WSL_DISTRO_NAME`, and any non-empty `TEAMHUB_CONFIG`
-   (translated from a Linux path with `wslpath -w`) and `TEAMHUB_PROFILE` reach
-   that process correctly.
-   The CLI translates absolute Linux paths for local attachments, input files
-   and Document file outputs using the invoking WSL distribution. Message text
-   and remote paths stay unchanged. The same local file checks apply to the
-   translated path.
+   `LINGER_NODE` or `node` in PATH from source.
 
 ## Source Package and Release
 
@@ -791,8 +697,8 @@ building a package.
   runtime paths for the daemon config. Other `LINGER_*` and `ELECTRON_*`
   variables do not reach the daemon. The config's
   `runtimeEnvironment` (the local server's runtime: these paths plus
-  `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`) replaces them,
-  names compared case-insensitively for Windows. Its four
+  `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`) replaces them
+  by exact name. Its four
   `LINGER_LOCALMODELS_*` paths become the daemon config's `local_models`
   section, which the daemon's model library runs. Every `--resume` reports
   the runtime again; a change updates `runtimeEnvironment` and restarts the

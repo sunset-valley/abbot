@@ -31,8 +31,6 @@ export const testComputerRelease: ComputerRelease = {
   targets: testReleaseTargets,
   installerTemplate: "",
   uninstallerTemplate: "",
-  windowsInstallerTemplate: "",
-  windowsUninstallerTemplate: "",
 };
 
 const testRegistries = new WeakMap<RunnerGateway, TestLocalComputerRegistry>();

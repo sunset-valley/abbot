@@ -21,18 +21,10 @@ async function readRepositoryFile(path: string): Promise<string> {
   return readFile(new URL(path, repositoryRoot), "utf8");
 }
 
-// Windows installs pnpm as a .cmd shim, which execFile cannot start; cmd.exe
-// runs it with the same arguments. macOS and Linux keep the direct call.
 async function runPnpm(
   args: string[],
   options: { cwd?: string | URL; env: NodeJS.ProcessEnv },
 ) {
-  if (process.platform === "win32")
-    return execFileAsync(
-      process.env.ComSpec ?? "cmd.exe",
-      ["/d", "/s", "/c", `pnpm ${args.join(" ")}`],
-      options,
-    );
   return execFileAsync("pnpm", args, options);
 }
 
@@ -351,12 +343,10 @@ describe("active product development commands", () => {
       "@types/node": "26.0.1",
       "@types/proper-lockfile": "^4.1.4",
       "@types/ws": "8.18.2",
-      "@types/yauzl": "3.4.0",
       "@types/yazl": "3.3.1",
       tsx: "4.22.4",
       typescript: "6.0.3",
       vitest: "4.1.9",
-      yauzl: "3.4.0",
       yazl: "3.3.1",
     });
     expect(rootPackage.dependencies).toBeUndefined();
@@ -562,45 +552,40 @@ describe("active product development commands", () => {
     expect(scripts["dev:stack:down"]).toBeUndefined();
   });
 
-  // The script bodies in package.json are POSIX shell, so this case needs a
-  // POSIX shell to run them; dev-windows.test.ts covers the Windows path.
-  it.skipIf(process.platform === "win32")(
-    "checks only live service URLs and launches Web after TeamHub readiness",
-    async () => {
-      const { scripts } = JSON.parse(
-        await readRepositoryFile("package.json"),
-      ) as { scripts: Record<string, string> };
-      for (const name of ["dev:web", "dev:check"]) {
-        const { stdout } = await execFileAsync(
-          "/bin/sh",
-          [
-            "-c",
-            `
+  it("checks only live service URLs and launches Web after TeamHub readiness", async () => {
+    const { scripts } = JSON.parse(
+      await readRepositoryFile("package.json"),
+    ) as { scripts: Record<string, string> };
+    for (const name of ["dev:web", "dev:check"]) {
+      const { stdout } = await execFileAsync(
+        "/bin/sh",
+        [
+          "-c",
+          `
 node() { printf 'node %s\\n' "$*"; }
 pnpm() { printf 'pnpm %s\\n' "$*"; }
 curl() { for arg do case "$arg" in http://*|https://*) printf 'curl %s\\n' "$arg"; return 0;; esac; done; return 64; }
 ${scripts[name].replace(/^node scripts\/with-local-env\.mjs -- sh -c '(.*)'$/s, "$1")}`,
-          ],
-          {
-            env: {
-              PATH: process.env.PATH,
-              LOCAL_ENV_FILE: "/dev/null",
-              TEAMHUB_BASE_URL: "http://teamhub.test:8080/",
-            },
+        ],
+        {
+          env: {
+            PATH: process.env.PATH,
+            LOCAL_ENV_FILE: "/dev/null",
+            TEAMHUB_BASE_URL: "http://teamhub.test:8080/",
           },
+        },
+      );
+      if (name.startsWith("dev:web")) {
+        expect(stdout.trim().split("\n")[0]).toBe(
+          "node --import tsx scripts/wait-for-http-services.ts http://teamhub.test:8080/healthz",
         );
-        if (name.startsWith("dev:web")) {
-          expect(stdout.trim().split("\n")[0]).toBe(
-            "node --import tsx scripts/wait-for-http-services.ts http://teamhub.test:8080/healthz",
-          );
-          expect(stdout).toContain("pnpm --filter @abbot/web");
-        } else {
-          expect(stdout).toContain("curl http://localhost:8080/healthz");
-          expect(stdout).not.toContain(":4324/");
-        }
+        expect(stdout).toContain("pnpm --filter @abbot/web");
+      } else {
+        expect(stdout).toContain("curl http://localhost:8080/healthz");
+        expect(stdout).not.toContain(":4324/");
       }
-    },
-  );
+    }
+  });
 
   it("fails before infrastructure startup when the configured environment file is missing", async () => {
     let failure: unknown;
@@ -624,22 +609,19 @@ ${scripts[name].replace(/^node scripts\/with-local-env\.mjs -- sh -c '(.*)'$/s, 
     );
   });
 
-  it.skipIf(process.platform === "win32")(
-    "keeps an inherited Codex home when loading the local environment template",
-    async () => {
-      const result = await execFileAsync(
+  it("keeps an inherited Codex home when loading the local environment template", async () => {
+    const result = await execFileAsync(
+      "bash",
+      [
+        "-c",
+        'source "$1"; printf "%s" "$CODEX_HOME"',
         "bash",
-        [
-          "-c",
-          'source "$1"; printf "%s" "$CODEX_HOME"',
-          "bash",
-          path.join(repositoryRoot.pathname, "scripts/local-defaults.env"),
-        ],
-        { env: { ...process.env, CODEX_HOME: "/fixture/preset-codex" } },
-      );
-      expect(result.stdout).toBe("/fixture/preset-codex");
-    },
-  );
+        path.join(repositoryRoot.pathname, "scripts/local-defaults.env"),
+      ],
+      { env: { ...process.env, CODEX_HOME: "/fixture/preset-codex" } },
+    );
+    expect(result.stdout).toBe("/fixture/preset-codex");
+  });
 
   it("ships a safe and internally consistent local environment template", async () => {
     const template = parseEnv(await readRepositoryFile(".env.example"));

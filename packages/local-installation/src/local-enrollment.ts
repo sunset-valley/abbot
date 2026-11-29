@@ -1,4 +1,3 @@
-import { windowsPrivatePath } from "./windows-private.js";
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -17,14 +16,13 @@ async function privateText(file: string): Promise<string> {
   if (
     !info.isFile() ||
     info.isSymbolicLink() ||
-    (process.platform !== "win32" &&
-      (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)) ||
+    info.uid !== process.getuid?.() ||
+    (info.mode & 0o077) !== 0 ||
     info.size > 16_384
   )
     throw new Error(
       "Local connection credentials must be saved in a private file owned by the current user.",
     );
-  if (process.platform === "win32") await windowsPrivatePath(file, "file");
   return readFile(file, "utf8");
 }
 function parseJson(text: string): Record<string, unknown> {

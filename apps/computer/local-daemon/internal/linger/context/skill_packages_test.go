@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -94,7 +93,7 @@ func TestEnsureProjectsVerifiedSkillPackagesAndCachesThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" && script.Mode()&0o100 == 0 {
+	if script.Mode()&0o100 == 0 {
 		t.Fatalf("executable Skill file mode=%v", script.Mode())
 	}
 	if names := authorizedClaudeSkillNames(record.View.Mappings); len(names) != 1 || names[0] != "demo" {

@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -551,9 +550,6 @@ func TestNewHLSMaterializerWithToolsBinResolvesLazily(t *testing.T) {
 	if err := os.MkdirAll(toolsBin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS == "windows" {
-		t.Skip("shell fixture executables require POSIX")
-	}
 	ffmpegPath := filepath.Join(toolsBin, "ffmpeg")
 	ffprobePath := filepath.Join(toolsBin, "ffprobe")
 	if err := os.WriteFile(ffmpegPath, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
@@ -582,9 +578,6 @@ func TestNewHLSMaterializerWithToolsBinResolvesLazily(t *testing.T) {
 }
 
 func TestNewHLSMaterializerWithToolsBinPrefersToolsBinOverSystemPATH(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell fixture executables require POSIX")
-	}
 	systemBin := filepath.Join(t.TempDir(), "system-bin")
 	if err := os.MkdirAll(systemBin, 0o700); err != nil {
 		t.Fatal(err)

@@ -9,7 +9,7 @@ import (
 // ensureSymlink only replaces the destination entry. An absent source removes
 // stale credentials or cache links, rather than keeping a previous snapshot.
 func ensureSymlink(source, destination string) error {
-	info, err := os.Stat(source)
+	_, err := os.Stat(source)
 	if errors.Is(err, os.ErrNotExist) {
 		err = os.Remove(destination)
 		if errors.Is(err, os.ErrNotExist) {
@@ -30,8 +30,5 @@ func ensureSymlink(source, destination string) error {
 	if err := os.Remove(destination); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if linkErr := os.Symlink(absolute, destination); linkErr != nil {
-		return recoverProjectionLink(absolute, destination, info.IsDir(), linkErr)
-	}
-	return nil
+	return os.Symlink(absolute, destination)
 }

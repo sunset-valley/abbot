@@ -1,5 +1,3 @@
-//go:build !windows
-
 package process
 
 import (
@@ -19,8 +17,7 @@ func preparePlatform(cmd *exec.Cmd) {
 	}
 	cmd.SysProcAttr.Setpgid = true
 }
-func (*platformResource) create(*exec.Cmd, runOptions) error { return nil }
-func (r *platformResource) attach(cmd *exec.Cmd) error       { r.group = cmd.Process.Pid; return nil }
+func (r *platformResource) attach(cmd *exec.Cmd) error { r.group = cmd.Process.Pid; return nil }
 func (r *platformResource) signal(sig syscall.Signal) error {
 	if r.group <= 0 {
 		return os.ErrProcessDone
@@ -46,8 +43,6 @@ func (r *platformResource) empty() (bool, error) {
 	}
 	return false, err
 }
-func (*platformResource) close() {}
-func HideWindow(*exec.Cmd)       {}
 func ExitSignal(state *os.ProcessState) string {
 	if state == nil {
 		return ""

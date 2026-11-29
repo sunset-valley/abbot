@@ -1,7 +1,6 @@
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { inspectSetup, type SetupOptions } from "./setup-plan.js";
-import { WINDOWS_PRIVATE_PATH_UNSAFE } from "./windows-private.js";
 
 const noDaemon = async () => null;
 const inspectWithoutDaemon = (options: SetupOptions) =>
@@ -134,26 +133,6 @@ it("checks the installation target while keeping tool state in the existing home
     ]),
     expect.anything(),
   );
-});
-
-it("preserves WINDOWS_PRIVATE_PATH_UNSAFE refusals instead of wrapping them as LOCALMODELS_SETUP_UNAVAILABLE", async () => {
-  const refusalError = Object.assign(
-    new Error(
-      "Windows private path validation failed: C:\\Shared\\Linger is inside a folder other accounts on this computer can rename or replace. Use a current-user owned local directory without links or shared access.",
-    ),
-    {
-      code: WINDOWS_PRIVATE_PATH_UNSAFE,
-      reason: "UNSAFE_PARENT_ACCESS",
-      path: "C:\\Shared\\Linger",
-    },
-  );
-  await expect(
-    inspectWithoutDaemon({
-      localmodels: vi.fn(async () => {
-        throw refusalError;
-      }),
-    }),
-  ).rejects.toBe(refusalError);
 });
 
 it("uses local-daemon as single source of truth even when localmodels omits harness runtime data", async () => {

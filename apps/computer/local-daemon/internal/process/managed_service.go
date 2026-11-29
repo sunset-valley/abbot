@@ -135,8 +135,7 @@ func (r *ManagedServiceRegistry) Start(ctx context.Context, input ManagedService
 	}
 	logPath := filepath.Join(r.logsDirectory, input.Name+".log")
 	// No process of this service is live, so keep its previous run's log.
-	// Best effort: a log another process still holds open, such as a Windows
-	// antivirus scan, is appended to instead.
+	// Best effort: a failed rename appends to the existing log instead.
 	_ = os.Rename(logPath, logPath+".1")
 	identity, err := startManagedProcess(ctx, input, r.environment, logPath)
 	if err != nil {

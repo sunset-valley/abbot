@@ -2,9 +2,9 @@
 set -euo pipefail
 
 # Builds the desktop release files for one target and publishes a release.
-# The packaging scripts make the macOS DMG and the Windows installer on Linux
-# (Docker images for the disk image and NSIS, rcodesign for signatures), so
-# every target builds on a Linux x64 host. .github/workflows/desktop-release.yml
+# The packaging scripts make the macOS DMG on Linux (a Docker image for the
+# disk image, rcodesign for signatures), so every target builds on a Linux x64
+# host. .github/workflows/desktop-release.yml
 # calls this to publish releases in simplexai-labs/linger;
 # docs/desktop-release.md describes it.
 #
@@ -63,9 +63,6 @@ set -euo pipefail
 #   MACOS_NOTARY_KEY             App Store Connect API key JSON; notarizes and staples
 #   DESKTOP_UPDATE_KEY           Ed25519 PEM file that signs the update manifest; without
 #                                it the release has no manifest and offers no update
-#   WINDOWS_SIGNING_P12, WINDOWS_SIGNING_PASSWORD_FILE
-#                                Authenticode .p12 and a file with its password for
-#                                the setup program (osslsigncode); unsigned without
 #   CI_API_V4_URL, CI_PROJECT_ID, CI_JOB_TOKEN
 #                                GitLab CI's own variables for gitlab-upload
 #   DESKTOP_PACKAGE_NAME         generic package of the dry-run files (linger-desktop-dry-run)
@@ -77,7 +74,7 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 desktop="$repo_root/apps/desktop"
 version_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
-targets='darwin-arm64 linux-x64 win32-x64'
+targets='darwin-arm64 linux-x64'
 package_name="${DESKTOP_PACKAGE_NAME:-linger-desktop-dry-run}"
 default_release_repo=simplexai-labs/linger
 
@@ -94,8 +91,8 @@ usage() {
 }
 
 sha256_of() {
-  # Hash stdin: sha256sum escapes a name holding a backslash (a Windows path)
-  # by prefixing the line with one.
+  # Hash stdin: sha256sum escapes a name holding a backslash by prefixing the
+  # line with one.
   if command -v sha256sum >/dev/null; then
     sha256sum <"$1" | cut -d' ' -f1
   else
@@ -339,25 +336,6 @@ package_linux() {
   mv "$pkg/Linger-$version-linux-x64.tar.gz" "$assets/"
 }
 
-package_windows() {
-  local version="$1" pkg="$2" assets="$3" setup
-  ensure_docker_image wintool "$desktop/packaging/win"
-  (cd "$desktop" && python3 packaging/win/package.py --out "$pkg")
-  setup="$pkg/Linger-$version-x64-setup.exe"
-  if [[ -n "${WINDOWS_SIGNING_P12:-}" ]]; then
-    command -v osslsigncode >/dev/null || die "WINDOWS_SIGNING_P12 is set but osslsigncode is not installed"
-    osslsigncode sign -pkcs12 "$WINDOWS_SIGNING_P12" \
-      -readpass "${WINDOWS_SIGNING_PASSWORD_FILE:?WINDOWS_SIGNING_PASSWORD_FILE is required with WINDOWS_SIGNING_P12}" \
-      -n Linger -h sha256 -ts http://timestamp.digicert.com \
-      -in "$setup" -out "$setup.signed"
-    mv "$setup.signed" "$setup"
-  else
-    echo "desktop-release: no Authenticode certificate; the setup program is unsigned" >&2
-  fi
-  mv "$setup" "$assets/Linger-$version-windows-x64-setup.exe"
-  mv "$pkg/Linger-$version-x64.zip" "$assets/Linger-$version-windows-x64-portable.zip"
-}
-
 cmd_package() {
   local target="${1:-}" version out pkg assets
   check_target "$target"
@@ -372,7 +350,6 @@ cmd_package() {
   case "$target" in
     darwin-arm64) package_darwin "$version" "$pkg" "$assets" ;;
     linux-x64) package_linux "$version" "$pkg" "$assets" ;;
-    win32-x64) package_windows "$version" "$pkg" "$assets" ;;
   esac
   rm -rf "$pkg"
   ls -l "$assets"
@@ -388,10 +365,10 @@ cmd_build() {
 }
 
 # The package each platform's installed app updates from, keyed like
-# packageFor in apps/desktop/src/main/update-manifest.ts. Linux and the
-# portable Windows folder only link to the release.
-update_packages='darwin-arm64:macos-arm64.app.tar.gz linux-x64:linux-x64.tar.gz win32-x64:windows-x64-setup.exe'
-required_installers='macos-arm64.dmg linux-x64.tar.gz windows-x64-setup.exe'
+# packageFor in apps/desktop/src/main/update-manifest.ts. Linux only links to
+# the release.
+update_packages='darwin-arm64:macos-arm64.app.tar.gz linux-x64:linux-x64.tar.gz'
+required_installers='macos-arm64.dmg linux-x64.tar.gz'
 
 # manifest.json lists every platform's package with its size and sha256, and
 # manifest.json.sig is its Ed25519 signature, made with DESKTOP_UPDATE_KEY.
@@ -462,8 +439,8 @@ NODE
     die "could not write the update manifest"
 }
 
-# Every release ships the three installers; SHA256SUMS.txt covers each file
-# of the version, extra ones such as the portable zip and the app archive,
+# Every release ships the two installers; SHA256SUMS.txt covers each file
+# of the version, extra ones such as the app archive,
 # and the update manifest and its signature when there are.
 cmd_checksums() {
   local dir="${1:-}" version="${2:-}" required file files=()

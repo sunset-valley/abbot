@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -79,11 +78,8 @@ func TestTranscriptReadsAssistantTurnsAndToolCallsButNotUserText(t *testing.T) {
 	}
 }
 
-// claudeAbsolute spells a path as Claude rules name absolute paths: //tmp/x, or //c/Users/x on Windows.
+// claudeAbsolute spells a path as Claude rules name absolute paths: //tmp/x.
 func claudeAbsolute(path string) string {
-	if volume := filepath.VolumeName(path); len(volume) == 2 && volume[1] == ':' {
-		return "//" + strings.ToLower(volume[:1]) + filepath.ToSlash(path[2:])
-	}
 	return "/" + filepath.ToSlash(path)
 }
 

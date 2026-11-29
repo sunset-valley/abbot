@@ -26,7 +26,7 @@ func ExplainExecError(err error) error {
 	if errors.As(err, &explained) {
 		return err
 	}
-	if errors.Is(err, syscall.ENOEXEC) || badExeFormat(err) {
+	if errors.Is(err, syscall.ENOEXEC) {
 		return &execFormatError{cause: err}
 	}
 	return err

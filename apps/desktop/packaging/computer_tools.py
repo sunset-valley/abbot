@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import zipfile
 
 DESKTOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGED = os.path.join(DESKTOP, "dist", "computer-tools")
@@ -23,14 +22,12 @@ TOOLS = os.path.join("cli", "computer-tools")
 # The frozen manifest's rules live in one place, shared with the Local
 # Computer dependency package.
 BUNDLE_SCRIPT = os.path.join(DESKTOP, "..", "..", "scripts", "computer-tool-bundle.mjs")
+# The pinned Node.js the tools run on, relative to resources/.
+NODE_PATH = os.path.join("runtime", "bin", "node")
 
 
 class Invalid(Exception):
     pass
-
-
-def node_path(target):
-    return os.path.join("runtime", "bin", "node.exe" if target.startswith("win32-") else "node")
 
 
 def _bundle_script(*args):
@@ -77,10 +74,6 @@ def refresh_signed(resources, kept=()):
 
 def _archive_members(archive):
     """{name: size} of the archive's files and a reader of one of them."""
-    if archive.endswith(".zip"):
-        source = zipfile.ZipFile(archive)
-        sizes = {info.filename: info.file_size for info in source.infolist() if not info.is_dir()}
-        return source, sizes, source.read
     source = tarfile.open(archive, "r:gz")
     sizes = {info.name: info.size for info in source.getmembers() if info.isfile()}
     return source, sizes, lambda name: source.extractfile(name).read()
@@ -101,7 +94,7 @@ def verify_archive(archive, resources, target):
             member = f"{resources}cli/computer-tools/{asset['path']}"
             if sizes.get(member) != asset["size_bytes"]:
                 raise Invalid(f"{os.path.basename(archive)} lacks {member} as listed")
-        node = resources + node_path(target).replace(os.sep, "/")
+        node = resources + NODE_PATH.replace(os.sep, "/")
         if not sizes.get(node):
             raise Invalid(f"{os.path.basename(archive)} has no {node}")
         return len(manifest["assets"])

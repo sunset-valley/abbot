@@ -29,7 +29,7 @@ const ENTRIES = [
 ];
 
 // A checkout with the runtime build-native-runtime.mjs writes for `target`.
-async function checkout(target = "win32-x64") {
+async function checkout(target = "linux-x64") {
   const repo = await mkdtemp(path.join(tmpdir(), "native-runtime-"));
   roots.push(repo);
   const directory = path.join(repo, NATIVE_RUNTIME_DIRECTORY);
@@ -62,7 +62,7 @@ async function checkout(target = "win32-x64") {
 
 test("verifies a runtime built for this computer", async () => {
   const f = await checkout();
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "linux-x64" })).toBe(
     "verified",
   );
   expect(existsSync(f.directory)).toBe(true);
@@ -83,7 +83,7 @@ test("knows a runtime as complete only with a record for its files.json", async 
 test("reports a checkout without a runtime as absent", async () => {
   const repo = await mkdtemp(path.join(tmpdir(), "native-runtime-"));
   roots.push(repo);
-  expect(await checkNativeRuntime(repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(repo, { target: "linux-x64" })).toBe(
     "absent",
   );
 });
@@ -94,7 +94,7 @@ test("removes a runtime with a changed file", async () => {
     path.join(f.directory, "node-services/dist/main.js"),
     "contents of node-services/dist/mainXjs",
   );
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "linux-x64" })).toBe(
     "removed",
   );
   expect(existsSync(f.directory)).toBe(false);
@@ -105,14 +105,14 @@ test("removes a runtime with a missing file", async () => {
   await rm(
     path.join(f.directory, "node-services/node_modules/sharp/package.json"),
   );
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "linux-x64" })).toBe(
     "removed",
   );
 });
 
 test("removes a runtime built for another computer", async () => {
   const f = await checkout("linux-x64");
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "darwin-arm64" })).toBe(
     "removed",
   );
   expect(existsSync(f.directory)).toBe(false);
@@ -124,7 +124,7 @@ test("rejects manifests with unsafe paths or without the entries", async () => {
   for (const file of [
     "../outside.js",
     "/etc/passwd",
-    "C:/Windows/x.dll",
+    "C:/x.dll",
     "apps\\web\\x.js",
     "apps//web",
     NATIVE_RUNTIME_FILES,
@@ -151,7 +151,7 @@ test("records a hashed runtime and later checks it by size", async () => {
   const checked: string[] = [];
   const check = () =>
     checkNativeRuntime(f.repo, {
-      target: "win32-x64",
+      target: "linux-x64",
       checked: (how) => checked.push(how),
     });
   expect(await check()).toBe("verified");
@@ -171,7 +171,7 @@ test("a recorded runtime with a truncated file is removed", async () => {
   const f = await checkout();
   await markNativeRuntimeVerified(f.directory);
   await writeFile(path.join(f.directory, "web/dist/index.html"), "");
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "linux-x64" })).toBe(
     "removed",
   );
 });
@@ -187,7 +187,7 @@ test("a record for another manifest does not count", async () => {
     path.join(f.directory, NATIVE_RUNTIME_FILES),
     JSON.stringify({ ...f.manifest, sourceCommit: "c".repeat(40) }),
   );
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "linux-x64" })).toBe(
     "removed",
   );
 });
@@ -211,7 +211,7 @@ test("verifies many files at once", async () => {
     path.join(f.directory, NATIVE_RUNTIME_FILES),
     JSON.stringify({ ...f.manifest, files }),
   );
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "linux-x64" })).toBe(
     "verified",
   );
   await rm(path.join(f.directory, NATIVE_RUNTIME_VERIFIED));
@@ -219,7 +219,7 @@ test("verifies many files at once", async () => {
     path.join(f.directory, "node-services/node_modules/pkg/57.js"),
     "module 99",
   );
-  expect(await checkNativeRuntime(f.repo, { target: "win32-x64" })).toBe(
+  expect(await checkNativeRuntime(f.repo, { target: "linux-x64" })).toBe(
     "removed",
   );
 });

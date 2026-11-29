@@ -167,10 +167,7 @@ export async function runCli(
         return 0;
       }
     }
-    const localPath = createLocalPathResolver(
-      dependencies.cwd,
-      dependencies.env,
-    );
+    const localPath = createLocalPathResolver(dependencies.cwd);
     // The whole input is checked before configuration is read, so a caller
     // without a configured Context still learns every field to fix.
     const parse = () =>

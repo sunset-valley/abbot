@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -42,7 +41,7 @@ func TestCodexProbeEnvironmentPreservesSelectedProviderAndPrivateLifetime(t *tes
 	}
 	home := prepared["CODEX_HOME"]
 	info, err := os.Stat(home)
-	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o700) {
+	if err != nil || (info.Mode().Perm() != 0o700) {
 		t.Fatalf("probe home is not private: %v, %v", info, err)
 	}
 	data, err := os.ReadFile(filepath.Join(home, "config.toml"))
@@ -68,7 +67,7 @@ func TestCodexProbeEnvironmentPreservesSelectedProviderAndPrivateLifetime(t *tes
 		t.Fatal(err)
 	}
 	projected, err := os.Stat(filepath.Join(home, "auth.json"))
-	if err != nil || (runtime.GOOS != "windows" && !os.SameFile(original, projected)) {
+	if err != nil || !os.SameFile(original, projected) {
 		t.Fatal("probe did not retain the existing authentication reference")
 	}
 	release()
@@ -133,11 +132,6 @@ func TestCodexProbeEnvironmentUsesStateBaseAndProtectsProjectedHome(t *testing.T
 	}
 	if err := privatefs.CheckPath(home, "directory", true); err != nil {
 		t.Fatalf("probe home not private: %v", err)
-	}
-	if runtime.GOOS == "windows" {
-		if err := privatefs.CheckPath(filepath.Join(home, "auth.json"), "file", true); err != nil {
-			t.Fatalf("copied auth.json not private on Windows: %v", err)
-		}
 	}
 	release()
 	if _, err := os.Stat(probeRoot); !os.IsNotExist(err) {

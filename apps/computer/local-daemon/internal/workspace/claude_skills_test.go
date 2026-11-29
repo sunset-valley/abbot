@@ -158,7 +158,7 @@ func TestSyncClaudeSkillsRemovesEntriesThatNoLongerExist(t *testing.T) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := createTestDirectoryLink(filepath.Join(configHome, "skills", "removed"), filepath.Join(root, "removed")); err != nil {
+	if err := os.Symlink(filepath.Join(configHome, "skills", "removed"), filepath.Join(root, "removed")); err != nil {
 		t.Fatal(err)
 	}
 	// Anything in this daemon-owned directory that is not a link is stale state.

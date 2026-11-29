@@ -93,7 +93,6 @@ const setup = (
     env?: Promise<Record<string, string>>;
     permissions?: ComputerDaemonOptions["permissions"];
     relaunch?: () => void;
-    protect?: ComputerDaemonOptions["protect"];
     devLocalmodels?: ComputerDaemonOptions["devLocalmodels"];
   } = {},
 ) => {
@@ -147,7 +146,6 @@ const setup = (
     env: options.env ?? { HOME: "/Users/me", LINGER_CODEX_PATH: "/opt/codex" },
     ...(options.permissions ? { permissions: options.permissions } : {}),
     ...(options.relaunch ? { relaunch: options.relaunch } : {}),
-    ...(options.protect ? { protect: options.protect } : {}),
     ...(options.devLocalmodels
       ? { devLocalmodels: options.devLocalmodels }
       : {}),
@@ -242,8 +240,7 @@ describe("ComputerDaemonModule", () => {
       LINGER_CODEX_PATH: "/opt/codex",
       [TOKEN_ENV]: TOKEN,
     });
-    if (process.platform !== "win32")
-      expect(statSync(child!.configFile).mode & 0o777).toBe(0o600);
+    expect(statSync(child!.configFile).mode & 0o777).toBe(0o600);
     const written = readFileSync(child!.configFile, "utf8");
     // The credential stays out of the config file.
     expect(written).not.toContain(TOKEN);
@@ -412,26 +409,23 @@ describe("ComputerDaemonModule", () => {
     });
   });
 
-  it("takes Windows runtime paths and replaces inherited names in any case", () => {
+  it("takes absolute runtime paths and replaces inherited names", () => {
     const env = daemonEnvironment(
       {
-        Path: "C:\\Windows",
-        Codex_Home: "C:\\Users\\me\\.codex",
-        LINGER_CODEX_PATH: "C:\\old\\codex.exe",
+        PATH: "/usr/bin",
+        CODEX_HOME: "/Users/me/.codex",
+        LINGER_CODEX_PATH: "/old/codex",
       },
       {
-        LINGER_CODEX_PATH: "C:\\Users\\me\\.linger\\runtime\\codex\\codex.exe",
-        CODEX_HOME: "C:\\Users\\me\\.linger\\codex-home",
-        LINGER_PI_PATH: "\\\\server\\share\\pi.exe",
-        CLAUDE_CONFIG_DIR: "relative\\claude",
+        LINGER_CODEX_PATH: "/Users/me/.linger/runtime/codex/codex",
+        CODEX_HOME: "/Users/me/.linger/codex-home",
+        CLAUDE_CONFIG_DIR: "relative/claude",
       },
-      path.win32,
     );
     expect(env).toEqual({
-      Path: "C:\\Windows",
-      LINGER_CODEX_PATH: "C:\\Users\\me\\.linger\\runtime\\codex\\codex.exe",
-      CODEX_HOME: "C:\\Users\\me\\.linger\\codex-home",
-      LINGER_PI_PATH: "\\\\server\\share\\pi.exe",
+      PATH: "/usr/bin",
+      LINGER_CODEX_PATH: "/Users/me/.linger/runtime/codex/codex",
+      CODEX_HOME: "/Users/me/.linger/codex-home",
     });
     const config = daemonConfig(
       new ConfigStore(
@@ -439,17 +433,15 @@ describe("ComputerDaemonModule", () => {
       ).get(),
       { computerId: "c", gatewayUrl: "wss://x", token: TOKEN },
       {
-        directory: "C:\\Users\\me\\AppData\\Linger\\computer",
-        env: { ...env, LINGER_CLAUDE_PATH: "claude.exe" },
-        platformPath: path.win32,
+        directory: "/Users/me/Library/Linger/computer",
+        env: { ...env, LINGER_CLAUDE_PATH: "claude" },
       },
     );
     expect(config.runtime_paths).toEqual({
-      codex: "C:\\Users\\me\\.linger\\runtime\\codex\\codex.exe",
-      pi: "\\\\server\\share\\pi.exe",
+      codex: "/Users/me/.linger/runtime/codex/codex",
     });
     expect(config.state_directory).toBe(
-      "C:\\Users\\me\\AppData\\Linger\\computer\\state",
+      "/Users/me/Library/Linger/computer/state",
     );
   });
 
@@ -529,41 +521,6 @@ describe("ComputerDaemonModule", () => {
     expect(children).toHaveLength(0);
     expect(daemon.connection()).toBe("auth_failed");
     expect(daemon.state()).toBe("stopped");
-  });
-
-  it("protects its directory before the first launch writes the config", async () => {
-    let finish: () => void = () => {};
-    const protect = vi.fn(
-      () => new Promise<void>((resolve) => (finish = resolve)),
-    );
-    const { daemon, ctx, children, directory } = setup({ protect });
-    await daemon.start(ctx);
-    const computer = path.join(directory, "computer");
-    expect(protect).toHaveBeenCalledWith([
-      computer,
-      path.join(computer, "state"),
-    ]);
-    expect(children).toHaveLength(0);
-    expect(() => statSync(path.join(computer, "config.json"))).toThrow();
-    finish();
-    await vi.waitFor(() => expect(children).toHaveLength(1));
-    expect(ctx.log.info).toHaveBeenCalledWith(
-      "computer_daemon.protected",
-      expect.anything(),
-    );
-  });
-
-  it("still launches when protecting fails, so the daemon names the path", async () => {
-    const protect = vi.fn(() => Promise.reject(new Error("access denied")));
-    const { daemon, ctx, children } = setup({ protect });
-    await daemon.start(ctx);
-    await vi.waitFor(() => expect(children).toHaveLength(1));
-    expect(ctx.log.warn).toHaveBeenCalledWith(
-      "computer_daemon.protect_failed",
-      {
-        error: "Error: access denied",
-      },
-    );
   });
 
   it("reports why a daemon that cannot start keeps exiting", async () => {
@@ -991,7 +948,7 @@ it("keeps handling daemon status after the log disk fills up", async () => {
   }
 });
 
-describe.skipIf(process.platform === "win32")("spawnDaemon", () => {
+describe("spawnDaemon", () => {
   it("reports the last stderr line as the exit reason", async () => {
     const directory = mkdtempSync(path.join(os.tmpdir(), "spawn-daemon-"));
     const executable = path.join(directory, "daemon");

@@ -21,23 +21,14 @@ const (
 	piMaxSafeJSInt = 9007199254740991
 )
 
-// piEnvValue reads name from a KEY=VALUE slice, preferring an exact key match
-// and falling back to a case-insensitive match for Windows environments.
+// piEnvValue reads name from a KEY=VALUE slice.
 func piEnvValue(env []string, name string) string {
-	var fallback string
 	for _, entry := range env {
-		key, value, ok := strings.Cut(entry, "=")
-		if !ok {
-			continue
-		}
-		if key == name {
+		if key, value, ok := strings.Cut(entry, "="); ok && key == name {
 			return value
 		}
-		if strings.EqualFold(key, name) {
-			fallback = value
-		}
 	}
-	return fallback
+	return ""
 }
 
 // piAgentDirFromEnv resolves Pi's global configuration directory from the
@@ -45,9 +36,6 @@ func piEnvValue(env []string, name string) string {
 // lookup rules.
 func piAgentDirFromEnv(env []string) string {
 	home := piEnvValue(env, "HOME")
-	if home == "" {
-		home = piEnvValue(env, "USERPROFILE")
-	}
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -186,7 +185,7 @@ func TestAgentRunnerRemoveDeletesCLICredentialAndFailureFailsCommand(t *testing.
 		t.Fatalf("last event = %s, want removed", last.Type)
 	}
 
-	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+	if os.Getuid() == 0 {
 		t.Skip("permission-based removal failure needs a non-root POSIX user")
 	}
 	if _, err := fixture.store.Put("tenant-one", "agent-one", clicredential.Profile{URL: "https://teamhub.example", TenantID: "tenant-one", AgentID: "agent-one"}, credentialTestToken, 2); err != nil {

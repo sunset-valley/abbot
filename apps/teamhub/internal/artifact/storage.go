@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 var (
@@ -290,7 +292,9 @@ func (s *LocalStore) Open(ctx context.Context, key string) (io.ReadCloser, error
 	if err != nil {
 		return nil, err
 	}
-	return openObject(path)
+	// DeleteDetached may unlink this object while a download still reads it;
+	// an unlink leaves an open file readable, so the reader needs nothing more.
+	return os.Open(path)
 }
 
 // OpenRange reads a bounded byte interval from a local immutable object.
@@ -376,4 +380,12 @@ func (r *contextReader) Read(buffer []byte) (int, error) {
 	default:
 		return r.reader.Read(buffer)
 	}
+}
+
+func availableBytes(root string) (uint64, error) {
+	var state unix.Statfs_t
+	if err := unix.Statfs(root, &state); err != nil {
+		return 0, err
+	}
+	return state.Bavail * uint64(state.Bsize), nil
 }

@@ -5,7 +5,6 @@ import {
   mkdir,
   readFile,
   realpath,
-  rename,
   writeFile,
   rm,
   symlink,
@@ -105,7 +104,7 @@ describe("independent CLI local files", () => {
         "private-token-never-upload",
       );
       const alias = path.join(f.cwd, "innocent");
-      await symlink(path.dirname(secret), alias, "junction");
+      await symlink(path.dirname(secret), alias);
       for (const file_path of [
         secret,
         path.join(alias, "private"),
@@ -141,24 +140,9 @@ describe("independent CLI local files", () => {
       const source = path.join(f.cwd, "nested", name);
       await mkdir(path.dirname(source), { recursive: true });
       await writeFile(source, "FAKE_PRIVATE_SENTINEL=fixture-only");
-      let target =
+      const target =
         access === "direct" ? source : path.join(f.cwd, "public.txt");
-      if (access !== "direct") {
-        if (process.platform === "win32") {
-          const fixtureRoot = process.env.LINGER_TEST_WINDOWS_FILE_LINKS;
-          if (!fixtureRoot)
-            throw new Error("LINGER_TEST_WINDOWS_FILE_LINKS is required");
-          const directory = (
-            {
-              ".env": "env",
-              ".env.production": "env-production",
-              ".env.example": "env-example",
-              "node_modules/private.txt": "node-modules",
-            } as Record<string, string>
-          )[name]!;
-          target = path.join(fixtureRoot, directory, "public.txt");
-        } else await symlink(source, target);
-      }
+      if (access !== "direct") await symlink(source, target);
       await expect(
         executeFileCommand(replaceCommand(target), f.client, async () => {}),
       ).rejects.toMatchObject({ code: "forbidden" });
@@ -356,42 +340,16 @@ describe("independent CLI local files", () => {
       );
       if (!readOnly) {
         expect(saved).not.toHaveProperty("save_command");
-        expect(saved).not.toHaveProperty("save_command_shell");
-        expect(saved).not.toHaveProperty("save_command_bash");
         return;
       }
       const command = String(saved.save_command);
-      if (process.platform === "win32") {
-        expect(saved.save_command_shell).toBe("powershell");
-        expect(saved.save_command_bash).toEqual(expect.any(String));
-      }
-      const args =
-        process.platform === "win32"
-          ? JSON.parse(
-              execFileSync(
-                path.join(
-                  process.env.SystemRoot!,
-                  "System32",
-                  "WindowsPowerShell",
-                  "v1.0",
-                  "powershell.exe",
-                ),
-                [
-                  "-NoProfile",
-                  "-NonInteractive",
-                  "-Command",
-                  `[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); function teamhub { $args | ConvertTo-Json -Compress }; ${command}`,
-                ],
-                { encoding: "utf8" },
-              ),
-            )
-          : execFileSync(
-              "/bin/sh",
-              ["-c", `teamhub() { printf '%s\\n' "$@"; }; ${command}`],
-              { encoding: "utf8" },
-            )
-              .trimEnd()
-              .split("\n");
+      const args = execFileSync(
+        "/bin/sh",
+        ["-c", `teamhub() { printf '%s\\n' "$@"; }; ${command}`],
+        { encoding: "utf8" },
+      )
+        .trimEnd()
+        .split("\n");
       expect(args).toEqual([
         "docs",
         "replace",
@@ -408,15 +366,7 @@ describe("independent CLI local files", () => {
     const actual = path.join(f.cwd, "actual.md");
     await writeFile(actual, "original");
     const alias = f.source;
-    if (process.platform === "win32") {
-      const fixtureRoot = process.env.LINGER_TEST_WINDOWS_FILE_LINKS;
-      if (!fixtureRoot)
-        throw new Error("LINGER_TEST_WINDOWS_FILE_LINKS is required");
-      await rename(
-        path.join(fixtureRoot, "tracked-original", "prepared-link"),
-        alias,
-      );
-    } else await symlink(actual, alias);
+    await symlink(actual, alias);
     await expect(
       executeFileCommand(replaceCommand(alias), f.client, async () => {}),
     ).rejects.toMatchObject({ code: "invalid_path" });

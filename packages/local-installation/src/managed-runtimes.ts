@@ -1,6 +1,5 @@
 import { mkdtemp, readFile, rm, realpath } from "node:fs/promises";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { readSetupChoice } from "./setup-selection.js";
 import { privateDirectory } from "./instance.js";
 import { runLocalmodels } from "./localmodels-tool.js";
@@ -73,8 +72,8 @@ export function runtimeVersionFailure(
 }
 /**
  * The failures this module reports with their own code: a harness plan
- * refused before anything changed (an unusable SIMPLEX_PI_PATH, a Windows
- * runtime root too long for Pi without long paths), an apply that left the
+ * refused before anything changed (such as an unusable SIMPLEX_PI_PATH), an
+ * apply that left the
  * runtime unusable, a Pi that cannot load extensions, and any other
  * localmodels failure.
  */
@@ -178,13 +177,8 @@ function parseRuntimeDescriptors(
 function inspectionFromDescriptor(
   runtime: NativeRuntime,
   row: RuntimeDescriptor,
-  platform?: NodeJS.Platform,
 ): RuntimeInspection {
-  const targetPlatform = platform ?? process.platform;
-  const quote = (value: string) =>
-    targetPlatform === "win32"
-      ? `'${value.replaceAll("'", "''")}'`
-      : `'${value.replaceAll("'", "'\\''")}'`;
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const login = row.loginCommand;
   return {
     runtime,
@@ -192,7 +186,7 @@ function inspectionFromDescriptor(
     installed: row.installed,
     ready: row.authenticated,
     loginCommand: login
-      ? `${targetPlatform === "win32" ? "& " : ""}${[login.executable, ...login.args].map(quote).join(" ")}`
+      ? [login.executable, ...login.args].map(quote).join(" ")
       : "",
     ...(login
       ? {}
@@ -343,7 +337,6 @@ async function reconcileDescriptorsWithDaemon(
   options: {
     signal?: AbortSignal;
     env?: NodeJS.ProcessEnv;
-    platform?: NodeJS.Platform;
   },
   dependencies: RuntimeDependencies,
 ): Promise<RuntimeDescriptor[]> {
@@ -371,7 +364,6 @@ async function reconcileDescriptorsWithDaemon(
       includeBundled: true,
       env: options.env ?? process.env,
       daemonExecutable: dependencies.daemonExecutable,
-      platform: options.platform,
       signal: options.signal,
     });
     if (!observations) return rows;
@@ -393,7 +385,6 @@ async function reconcileDescriptorsWithDaemon(
         includeBundled: true,
         env: { ...(options.env ?? process.env), ...row.environment },
         daemonExecutable: dependencies.daemonExecutable,
-        platform: options.platform,
         signal: options.signal,
       });
       const obs = observations?.find((item) => item.type === row.runtime);
@@ -414,7 +405,6 @@ export async function inspectRuntimeDescriptors(
     signal?: AbortSignal;
     env?: NodeJS.ProcessEnv;
     runtime?: NativeRuntime;
-    platform?: NodeJS.Platform;
   } = {},
   dependencies: Pick<RuntimeDependencies, "localmodels"> = {},
 ): Promise<RuntimeDescriptor[]> {
@@ -505,10 +495,7 @@ async function tryFastBindBundledPi(
   options: RuntimePreparationOptions,
   dependencies: RuntimeDependencies,
 ): Promise<InstallOutcome | undefined> {
-  const platform = options.platform ?? process.platform;
-  const bundledPi = await (dependencies.resolveBundledPi ?? resolveBundledPi)({
-    platform,
-  });
+  const bundledPi = await (dependencies.resolveBundledPi ?? resolveBundledPi)();
   if (!bundledPi) return undefined;
   const effectiveEnv = options.env
     ? { ...process.env, ...options.env }
@@ -516,13 +503,10 @@ async function tryFastBindBundledPi(
   const higher = await findHigherPrecedencePi(effectiveEnv, {
     home: options.home,
     bundledPi,
-    platform,
   });
   if (higher) return undefined;
   options.signal.throwIfAborted();
-  const stable = await ensureStableBundledPi(options.home, bundledPi, {
-    platform,
-  });
+  const stable = await ensureStableBundledPi(options.home, bundledPi);
   options.signal.throwIfAborted();
   try {
     const result = await (dependencies.run ?? runProcess)(
@@ -656,29 +640,7 @@ export async function installNativeRuntime(
         });
       return applied;
     };
-    let applied: LocalmodelsResult;
-    try {
-      applied = await apply();
-    } catch (error) {
-      // On Windows the kit's version probe right after unpacking can fail
-      // to spawn the fresh executable (antivirus still holds it), which it
-      // reports as an execution failure. One later attempt usually succeeds;
-      // it downloads again because the kit discards its stage on failure.
-      if (
-        (options.platform ?? process.platform) !== "win32" ||
-        options.signal.aborted ||
-        (error as { code?: string })?.code !==
-          "RUNTIME_VERSION_EXECUTION_FAILED"
-      )
-        throw error;
-      options.onEvent?.({
-        kind: "log",
-        stage: "runtime",
-        message: `The ${runtime} version check failed right after install; retrying once.\n`,
-      });
-      await delay(3_000, undefined, { signal: options.signal });
-      applied = await apply();
-    }
+    const applied = await apply();
     // `localmodels harness apply --jsonl` prints the post-install
     // localmodels.harness-status/v1 document as its final stdout line.
     // Reusing it avoids a redundant status invocation right after apply.
@@ -696,11 +658,7 @@ export async function installNativeRuntime(
         )[0]
       : undefined;
     const state = reconciledAppliedRow
-      ? inspectionFromDescriptor(
-          runtime,
-          reconciledAppliedRow,
-          options.platform,
-        )
+      ? inspectionFromDescriptor(runtime, reconciledAppliedRow)
       : await inspectRuntime(runtime, options, dependencies);
     if (!state.installed) throw unavailable();
     return {
@@ -743,7 +701,6 @@ export async function inspectRuntime(
         signal: options.signal,
         env: options.env,
         runtime,
-        platform: options.platform,
       },
       dependencies,
     );
@@ -755,11 +712,7 @@ export async function inspectRuntime(
       options,
       dependencies,
     );
-    return inspectionFromDescriptor(
-      runtime,
-      reconciled[0] ?? row,
-      options.platform,
-    );
+    return inspectionFromDescriptor(runtime, reconciled[0] ?? row);
   } catch (error) {
     options.signal?.throwIfAborted();
     if ((error as { code?: string })?.code === "COMMAND_TIMEOUT") throw error;
@@ -772,7 +725,6 @@ export async function inspectRuntime(
       includeBundled: true,
       env: { ...process.env, ...options.env },
       daemonExecutable: dependencies.daemonExecutable,
-      platform: options.platform,
       signal: options.signal,
     });
     if (observations) {
@@ -789,7 +741,7 @@ export async function inspectRuntime(
             status: "not_installed",
             loginCommand: null,
           };
-      return inspectionFromDescriptor(runtime, descriptor, options.platform);
+      return inspectionFromDescriptor(runtime, descriptor);
     }
     throw error;
   }
@@ -837,11 +789,7 @@ export async function prepareRuntime(
     state =
       isRuntimeDescriptor(details?.descriptor) &&
       details.descriptor.runtime === runtime
-        ? inspectionFromDescriptor(
-            runtime,
-            details.descriptor,
-            options.platform,
-          )
+        ? inspectionFromDescriptor(runtime, details.descriptor)
         : await inspectRuntime(runtime, options, dependencies);
   }
   options.onDescriptor?.(state.descriptor);

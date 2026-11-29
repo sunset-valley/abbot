@@ -9,7 +9,6 @@ import (
 // macOS reports missing permissions through Cua, but not the lock screen:
 // while it shows, every window reads as an empty, degraded tree and every
 // input is refused, so the Agent would keep trying other routes.
-func interactiveSession() error { return nil }
 
 // screenLocked reads the console session's lock flag, as loginwindow sets it.
 var screenLocked = func() bool {

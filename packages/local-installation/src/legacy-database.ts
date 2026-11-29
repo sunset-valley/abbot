@@ -1,7 +1,7 @@
 import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
 import { unprovisionLocalAccount } from "./account.js";
-import { renameRetrying } from "./fs-retry.js";
+import { renameUnlessCancelled } from "./fs-retry.js";
 import { privateDirectory } from "./private-files.js";
 
 // Every Linger release applies TeamHub's schema from this baseline
@@ -125,7 +125,7 @@ export async function setAsideLegacyData(
     if (!(await exists(source))) return;
     // An empty place an earlier run made again stays for the fresh data.
     if ((await exists(target)) && (await emptyDirectory(source))) return;
-    await renameRetrying(source, target, { signal });
+    await renameUnlessCancelled(source, target, { signal });
   };
   // The fresh database has no owner; the saved credentials create it again.
   await unprovisionLocalAccount(root);

@@ -19,15 +19,11 @@ export const DAEMON_TARGETS = {
   "darwin-x64": { goos: "darwin", goarch: "amd64" },
   "linux-x64": { goos: "linux", goarch: "amd64" },
   "linux-arm64": { goos: "linux", goarch: "arm64" },
-  "win32-x64": { goos: "windows", goarch: "amd64" },
 };
 // The targets CI compiles; packaging builds the one it ships.
-const ALL_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "win32-x64"];
+const ALL_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64"];
 
-export const daemonFileName = (target) =>
-  target.startsWith("win32-")
-    ? "linger-computer-daemon.exe"
-    : "linger-computer-daemon";
+export const DAEMON_FILE_NAME = "linger-computer-daemon";
 
 export function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -57,7 +53,7 @@ export const buildDaemon = async (targets) => {
         desktop,
         "dist/computer",
         target,
-        daemonFileName(target),
+        DAEMON_FILE_NAME,
       );
       await run(
         "go",
@@ -86,37 +82,6 @@ export const buildDaemon = async (targets) => {
     }),
   );
 };
-
-export async function buildTeamhubLauncher(target, outputPath) {
-  const go = DAEMON_TARGETS[target];
-  if (!go) throw new Error(`Unknown daemon target ${target}`);
-  const resolvedOutput = path.resolve(outputPath);
-  await run(
-    "go",
-    [
-      "build",
-      "-trimpath",
-      "-buildvcs=false",
-      "-ldflags",
-      "-s -w",
-      "-o",
-      resolvedOutput,
-      "./cmd/linger-teamhub-launcher",
-    ],
-    {
-      cwd: localDaemon,
-      env: {
-        ...process.env,
-        CGO_ENABLED: "0",
-        GOOS: go.goos,
-        GOARCH: go.goarch,
-      },
-    },
-  ).catch((error) => {
-    if (error?.code === "ENOENT") throw error;
-    throw new Error(`Go build of the teamhub launcher for ${target} failed`);
-  });
-}
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);

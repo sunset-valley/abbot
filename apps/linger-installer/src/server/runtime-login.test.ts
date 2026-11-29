@@ -6,8 +6,6 @@ import { RuntimeLoginManager } from "./runtime-login.js";
 vi.mock("@linger/local-installation/managed-codex", () => ({
   managedRuntimeEnvironment: async () => ({}),
 }));
-// Fixture logins run their script through Node: Windows cannot execute a
-// shebang script.
 const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of clean.splice(0).reverse()) await fn();
@@ -216,58 +214,6 @@ it("uses native browser OAuth on Mac instead of requiring device-code settings",
       },
     }),
     "darwin",
-  );
-  clean.push(async () => manager.close());
-  const input = {
-    instance: "default",
-    home,
-    root: home,
-    runtime: "codex" as const,
-  };
-  await manager.start(input);
-  await expect
-    .poll(async () => (await manager.status(input)).url, { timeout: 5000 })
-    .toBe(url);
-  expect((await manager.status(input)).deviceCode).toBeUndefined();
-}, 10000);
-
-it("uses browser OAuth on native Windows", async () => {
-  const home = await mkdtemp(path.join(tmpdir(), "runtime-windows-oauth-"));
-  clean.push(() => rm(home, { recursive: true, force: true }));
-  const exe = path.join(home, "codex");
-  const url =
-    "https://auth.openai.com/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=fixture";
-  await writeFile(
-    exe,
-    `if(JSON.stringify(process.argv.slice(2))!==JSON.stringify(['login']))process.exit(2);console.log(${JSON.stringify(url)});setTimeout(()=>{},5000);`,
-  );
-  const manager = new RuntimeLoginManager(
-    async () => ({
-      runtime: "codex",
-      executable: exe,
-      installed: true,
-      ready: false,
-      loginCommand: "unused",
-      descriptor: {
-        runtime: "codex",
-        executable: exe,
-        argvPrefix: [],
-        installed: true,
-        authenticated: false,
-        authMode: null,
-        loginCommand: {
-          executable: process.execPath,
-          args: [exe, "login"],
-          env: {},
-        },
-        deviceLoginCommand: {
-          executable: process.execPath,
-          args: [exe, "login", "--device-auth"],
-          env: {},
-        },
-      },
-    }),
-    "win32",
   );
   clean.push(async () => manager.close());
   const input = {

@@ -2,25 +2,16 @@ package computerconfig
 
 import (
 	"os"
-	"runtime"
 	"strings"
 )
 
-// ProcessEnvironment returns the current environment. Windows keys are upper
-// case because Windows variable names are case-insensitive.
+// ProcessEnvironment returns the current environment.
 func ProcessEnvironment() map[string]string {
 	result := make(map[string]string)
 	for _, entry := range os.Environ() {
 		if index := strings.IndexByte(entry, '='); index > 0 {
-			key := entry[:index]
-			if runtime.GOOS == "windows" {
-				key = strings.ToUpper(key)
-			}
-			result[key] = entry[index+1:]
+			result[entry[:index]] = entry[index+1:]
 		}
-	}
-	if runtime.GOOS == "windows" && result["HOME"] == "" {
-		result["HOME"], _ = os.UserHomeDir()
 	}
 	return result
 }

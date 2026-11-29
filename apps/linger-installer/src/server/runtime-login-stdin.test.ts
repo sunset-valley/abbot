@@ -9,9 +9,7 @@ import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 
-// A Node child on Windows keeps its inherited stdin pipe open after closing fd 0
-// or destroying process.stdin, so the fixture cannot make the write fail there.
-it.skipIf(process.platform === "win32")(
+it(
   "a closed native login stdin reports failure without crashing the manager and permits retry",
   { timeout: 15000 },
   async () => {
@@ -86,7 +84,7 @@ try {
           pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href,
           program,
         ],
-        { timeout: 12000, windowsHide: true },
+        { timeout: 12000 },
       );
       expect(result.stdout.trim()).toBe("manager survived and retried");
       expect(result.stderr).toBe("");

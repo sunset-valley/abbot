@@ -3,7 +3,6 @@
 // this computer and the system permissions it needs.
 
 import type { SetupChoice } from "@linger/local-installation/setup-plan";
-import type { WindowsPrivateRefusal } from "@linger/local-installation/windows-private";
 
 export interface SetupFolder {
   readonly grantId: string;
@@ -33,8 +32,8 @@ export interface SetupLocalServer {
   // cover only the file downloading now, so nothing says what remains.
   readonly transfer?: SetupTransfer & { readonly label: string };
   // While installing: what a step that has run a while still waits on;
-  // runtime: the installer is checking the AI runtime it set up, which on
-  // Windows can take minutes with the bar standing still.
+  // runtime: the installer is checking the AI runtime it set up, which can
+  // take minutes with the bar standing still.
   readonly waiting?: "runtime";
   // Which installation this is; timers and the bar start over with each.
   readonly attempt: number;
@@ -67,9 +66,6 @@ export interface SetupLocalServer {
   // Where the installation moved the earlier Simplex app's data it could
   // not upgrade (~ for the home folder).
   readonly legacyBackup?: string;
-  // While failed because the installer refused a folder as not private
-  // (Windows): its code and reason, for the page to say what to do.
-  readonly refusal?: WindowsPrivateRefusal;
   // While failed for a reason the page words itself: checking the AI
   // runtime did not finish in time, or the installer stopped answering
   // while it ran.
@@ -225,7 +221,7 @@ export type SetupDiagnosticsSend =
     };
 
 export interface SetupState {
-  readonly platform: "darwin" | "win32" | "linux";
+  readonly platform: "darwin" | "linux";
   readonly version: string;
   readonly serverUrl: string;
   readonly signedIn: boolean;

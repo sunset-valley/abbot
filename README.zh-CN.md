@@ -70,11 +70,6 @@ Compose 容器只运行服务端，Agent 通过云端运行时运行在你连接
 ./scripts/install/install.sh
 ```
 
-```powershell
-# Windows（x64，普通权限的 PowerShell）
-powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
-```
-
 它会找到或启动你的服务端，然后安装并连接 Computer 及其运行时。加 `--help` 查看日常命令，
 订阅和 BYOK 模型配置见 [docs/model-source.md](docs/model-source.md)。
 

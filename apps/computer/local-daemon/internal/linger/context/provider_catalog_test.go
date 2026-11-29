@@ -4,14 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
 func TestProviderCatalogRejectsChangedEntryUntilDiscoveryReplacesInstallation(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX executable fixture")
-	}
 	root := t.TempDir()
 	entry, previous, next := filepath.Join(root, "claude"), filepath.Join(root, "v1"), filepath.Join(root, "v2")
 	for _, path := range []string{previous, next} {

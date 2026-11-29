@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -82,12 +81,10 @@ func TestClaudeMarkerWrites(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("root entries = %v", entries)
 	}
-	if runtime.GOOS != "windows" {
-		rootInfo, _ := os.Stat(root)
-		fileInfo, _ := os.Stat(claudeMarkerPath(root, claudeTestSession))
-		if rootInfo.Mode().Perm() != 0o700 || fileInfo.Mode().Perm() != 0o600 {
-			t.Fatalf("modes = %v %v", rootInfo.Mode(), fileInfo.Mode())
-		}
+	rootInfo, _ := os.Stat(root)
+	fileInfo, _ := os.Stat(claudeMarkerPath(root, claudeTestSession))
+	if rootInfo.Mode().Perm() != 0o700 || fileInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("modes = %v %v", rootInfo.Mode(), fileInfo.Mode())
 	}
 	legacy := claudePrivateRoot(t)
 	path := claudeMarkerPath(legacy, claudeTestSession)
@@ -140,9 +137,6 @@ func TestClaudeInvalidMarkersStayUntouched(t *testing.T) {
 }
 
 func TestClaudeUnsafeMarkerPaths(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("mode and symlink cases are POSIX")
-	}
 	valid := []byte(`{"session_id":"` + claudeTestSession + `"}`)
 	cases := map[string]func(t *testing.T) string{
 		"file symlink": func(t *testing.T) string {

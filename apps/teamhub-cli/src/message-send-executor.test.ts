@@ -208,7 +208,7 @@ describe("atomic message resource execution", () => {
     const shared = await root();
     await mkdir(path.join(shared, "room"));
     await writeFile(path.join(shared, "room", "report.md"), "projected report");
-    await symlink(shared, path.join(cwd, "playground"), "junction");
+    await symlink(shared, path.join(cwd, "playground"));
     const payloads: string[] = [];
     const transport = client(async (body) => {
       payloads.push(await (body.get("file") as File).text());
@@ -241,7 +241,6 @@ describe("atomic message resource execution", () => {
     await symlink(
       path.join(shared, ".teamhub"),
       path.join(cwd, "public-alias"),
-      "junction",
     );
     await expect(
       executeMessageSend(
@@ -296,22 +295,14 @@ describe("atomic message resource execution", () => {
     expect(await readdir(cwd)).toEqual(["report.pdf"]);
   });
   it("rejects every bad resource before any network side effect", async () => {
-    const fixtureRoot = process.env.LINGER_TEST_WINDOWS_FILE_LINKS;
-    if (process.platform === "win32" && !fixtureRoot)
-      throw new Error("LINGER_TEST_WINDOWS_FILE_LINKS is required");
-    const cwd =
-      process.platform === "win32"
-        ? path.join(fixtureRoot!, "message")
-        : await root();
-    if (process.platform !== "win32") {
-      await writeFile(path.join(cwd, "valid.pdf"), "valid");
-      await mkdir(path.join(cwd, ".teamhub"));
-      await writeFile(path.join(cwd, ".teamhub", "private.pdf"), "secret");
-      await symlink(
-        path.join(cwd, ".teamhub", "private.pdf"),
-        path.join(cwd, "alias.pdf"),
-      );
-    }
+    const cwd = await root();
+    await writeFile(path.join(cwd, "valid.pdf"), "valid");
+    await mkdir(path.join(cwd, ".teamhub"));
+    await writeFile(path.join(cwd, ".teamhub", "private.pdf"), "secret");
+    await symlink(
+      path.join(cwd, ".teamhub", "private.pdf"),
+      path.join(cwd, "alias.pdf"),
+    );
     let calls = 0;
     const transport = client(async (body) => {
       calls++;
@@ -414,7 +405,8 @@ describe("atomic message resource execution", () => {
     "Progress 50%.md",
     "#12.md",
     "Rate 5%2B.md",
-    ...(process.platform === "win32" ? [] : ["What?.md", "Q1:Summary.md"]),
+    "What?.md",
+    "Q1:Summary.md",
   ];
 
   it.each(specialMarkdownFilenames)(
@@ -487,40 +479,6 @@ describe("atomic message resource execution", () => {
 
       expect(payloads).toHaveLength(1);
       expect(payloads[0]).toContain(gifUri);
-    },
-  );
-
-  it.skipIf(process.platform !== "win32")(
-    "rejects colon image paths on Windows before any network call",
-    async () => {
-      const cwd = await root();
-      await writeFile(
-        path.join(cwd, "report.md"),
-        "![a](photo.png%3Astream)\n",
-      );
-      let calls = 0;
-      const transport = client(async (body) => {
-        calls++;
-        return result(body);
-      });
-      await expect(
-        executeMessageSend(
-          {
-            inbox_id: "room_example",
-            message_segments: [
-              { type: "document", "content-path": "report.md" },
-            ],
-          },
-          {
-            client: transport,
-            cwd,
-            stateRoot: cwd,
-            operationId: "windows-colon-image",
-            target: { type: "room", id: "room_example" },
-          },
-        ),
-      ).rejects.toMatchObject({ code: "invalid_input" });
-      expect(calls).toBe(0);
     },
   );
 });

@@ -231,7 +231,7 @@ func TestEnsureRecoversMultipleReadyRowsAfterViewsRootDeletedAndReopened(t *test
 		t.Fatal(err)
 	}
 
-	// Simulate Windows reinstall / state migration: SQLite survives, context-views dir is gone.
+	// Simulate a reinstall or state migration: SQLite survives, context-views dir is gone.
 	if err := removeGeneration(viewsRoot); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestEnsureSecurityViolationsNeverSilentlyRebuild(t *testing.T) {
 				if err := os.Chmod(inbox, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := createTestDirectoryLink(t.TempDir(), filepath.Join(inbox, "escape")); err != nil {
+				if err := os.Symlink(t.TempDir(), filepath.Join(inbox, "escape")); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -292,7 +292,7 @@ func TestEnsureSecurityViolationsNeverSilentlyRebuild(t *testing.T) {
 				if err := os.Chmod(inbox, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := createTestDirectoryLink(filepath.Join(t.TempDir(), "nonexistent"), filepath.Join(inbox, "dangling")); err != nil {
+				if err := os.Symlink(filepath.Join(t.TempDir(), "nonexistent"), filepath.Join(inbox, "dangling")); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -303,7 +303,7 @@ func TestEnsureSecurityViolationsNeverSilentlyRebuild(t *testing.T) {
 				if err := removeGeneration(record.WorkspacePath); err != nil {
 					t.Fatal(err)
 				}
-				if err := createTestDirectoryLink(t.TempDir(), record.WorkspacePath); err != nil {
+				if err := os.Symlink(t.TempDir(), record.WorkspacePath); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -314,7 +314,7 @@ func TestEnsureSecurityViolationsNeverSilentlyRebuild(t *testing.T) {
 				if err := removeGeneration(record.WorkspacePath); err != nil {
 					t.Fatal(err)
 				}
-				if err := createTestDirectoryLink(filepath.Join(t.TempDir(), "missing-target"), record.WorkspacePath); err != nil {
+				if err := os.Symlink(filepath.Join(t.TempDir(), "missing-target"), record.WorkspacePath); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -341,7 +341,7 @@ func TestEnsureSecurityViolationsNeverSilentlyRebuild(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(outside, "workspace", "inbox"), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := createTestDirectoryLink(outside, viewDir); err != nil {
+				if err := os.Symlink(outside, viewDir); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -353,7 +353,7 @@ func TestEnsureSecurityViolationsNeverSilentlyRebuild(t *testing.T) {
 				if err := removeGeneration(viewDir); err != nil {
 					t.Fatal(err)
 				}
-				if err := createTestDirectoryLink(filepath.Join(t.TempDir(), "missing-view"), viewDir); err != nil {
+				if err := os.Symlink(filepath.Join(t.TempDir(), "missing-view"), viewDir); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -369,7 +369,7 @@ func TestEnsureSecurityViolationsNeverSilentlyRebuild(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(outside, "skills"), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := createTestDirectoryLink(outside, agentsDir); err != nil {
+				if err := os.Symlink(outside, agentsDir); err != nil {
 					t.Fatal(err)
 				}
 			},

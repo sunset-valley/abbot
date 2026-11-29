@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -620,7 +619,7 @@ func (t *antigravityTurn) onHook(hookCtx context.Context, req AntigravityHookReq
 		if t.compaction {
 			return AntigravityHookResponse{Decision: "deny", Reason: "Tools are disabled during compaction."}
 		}
-		if t.spec.ShellTextHook != "" && runtime.GOOS != "windows" && req.ToolCall != nil {
+		if t.spec.ShellTextHook != "" && req.ToolCall != nil {
 			toolName := strings.ToLower(strings.TrimSpace(req.ToolCall.Name))
 			if toolName == "" || toolName == "run_command" {
 				cmd, _ := req.ToolCall.Args["CommandLine"].(string)
@@ -1646,11 +1645,7 @@ func toolReview(runtime, tool string, isCommand bool, input map[string]any, work
 	command := ""
 	if isCommand {
 		command, _ = input["command"].(string)
-		if tool == "powershell" {
-			tool = "PowerShell"
-		} else {
-			tool = "Bash"
-		}
+		tool = "Bash"
 	}
 	request := permission.Request{Action: permission.Action{
 		Runtime: runtime, Surface: permission.Surface(tool, command), Tool: tool,

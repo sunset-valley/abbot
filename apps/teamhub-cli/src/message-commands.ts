@@ -916,7 +916,7 @@ export const messageCommandDefinitions: readonly CommandDefinition[] = [
       "Every question must be answered and each multiple-choice question needs at least one pick, so don't add optional questions.",
       'The answer arrives later as a new message where the card was posted, "Human interaction <id> answered:" followed by one "- <question> → <answer>" line per question; several picks are joined with ", ".',
       "Meanwhile keep doing work that doesn't depend on the answer; if everything depends on it, end your turn. Never invent the answer, and never post the same question twice.",
-      "Use --questions-file <path|-> when passing JSON through shells that strip or rewrite quotes (such as Windows PowerShell 5.1).",
+      "Use --questions-file <path|-> when passing JSON through a shell that strips or rewrites quotes.",
     ],
     normalize: async (args, reader) => {
       assertPositionals(args, 0, 0);

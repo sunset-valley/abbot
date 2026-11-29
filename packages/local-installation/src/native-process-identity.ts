@@ -1,7 +1,5 @@
-import { execFile, spawn, type ExecFileException } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { readdir, readFile, stat } from "node:fs/promises";
-import path from "node:path";
-import { createInterface } from "node:readline";
 import { excerptLine, redact } from "@linger/local-installation/redaction";
 
 // The source supervisor imports this module directly, before any build, so
@@ -15,28 +13,9 @@ interface ProcessResult {
   stderr: string;
 }
 
-function decodeClixml(text: string): string {
-  const errorStreams = [...text.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)]
-    .map((match) => match[1] ?? "")
-    .join(" ");
-  const source = errorStreams || text.replace(/^#<\s*CLIXML\s*/i, "");
-  return source
-    .replace(/<[^>]+>/g, " ")
-    .replace(/_x000[da]_/gi, " ")
-    .replace(/_x0009_/gi, " ")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'")
-    .replaceAll("&amp;", "&");
-}
-
 /** Condenses and redacts inspector stderr so failure messages stay safe and readable. */
 export function sanitizeInspectionStderr(stderr: string): string {
-  const raw = stderr.trimStart().startsWith("#< CLIXML")
-    ? decodeClixml(stderr)
-    : stderr;
-  return excerptLine(redact(raw).replace(/\s+/g, " ").trim());
+  return excerptLine(redact(stderr).replace(/\s+/g, " ").trim());
 }
 
 function formatInspectionFailure(
@@ -71,12 +50,10 @@ function runProcess(
     execFile(
       executable,
       args,
-      // Inspectors run in the background, including during Windows startup.
       {
         env,
         timeout: options.timeoutMs,
         maxBuffer: MAX_INSPECTION_BUFFER,
-        windowsHide: true,
       },
       (error, stdout, stderr) => {
         if (error && error.code !== 1) {
@@ -93,189 +70,6 @@ function runProcess(
       },
     );
   });
-}
-// Windows has no process groups and no readable foreign environment. The
-// supervisor carries the lease in its command line (the job file name), and
-// what it starts is found through parent links; a creation time older than
-// the parent's means a reused PID, never a child. Protected, system, and
-// exiting processes can return a null CreationDate, so guard before calling
-// ToFileTimeUtc and project only the fields needed.
-export const WINDOWS_PROCESSES = String.raw`
-$ErrorActionPreference = 'Stop'
-$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
-$p = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,CommandLine | ForEach-Object {
-  $c = if ($_.CreationDate -is [datetime]) { $_.CreationDate.ToFileTimeUtc() } else { 0 }
-  [pscustomobject]@{ p = $_.ProcessId; q = $_.ParentProcessId; c = $c; l = [string]$_.CommandLine }
-})
-[pscustomobject]@{ p = $p } | ConvertTo-Json -Compress -Depth 3
-`;
-export interface WindowsProcess {
-  pid: number;
-  parent: number;
-  created: number;
-  command: string;
-}
-export interface WindowsSnapshot {
-  processes: WindowsProcess[];
-  /**
-   * Listening TCP port to the owning PID, for the addresses the services
-   * bind and check: 127.0.0.1, or every IPv4 address. Another program on
-   * ::1 neither blocks them nor answers their health checks.
-   */
-  listeners: Map<number, number>;
-}
-type Rows<T> = T | T[] | null | undefined;
-const rows = <T>(value: Rows<T>): T[] =>
-  value == null ? [] : Array.isArray(value) ? value : [value];
-
-/** Parses the compact JSON process listing returned by `WINDOWS_PROCESSES`. */
-export function parseWindowsProcesses(stdout: string): WindowsProcess[] {
-  const parsed = JSON.parse(stdout) as {
-    p: Rows<{ p: number; q: number; c: number | null; l: string | null }>;
-  };
-  if (!parsed || parsed.p == null)
-    throw new Error("Native processes could not be enumerated.");
-  return rows(parsed.p).map((row) => ({
-    pid: row.p,
-    parent: row.q,
-    created: typeof row.c === "number" && Number.isFinite(row.c) ? row.c : 0,
-    command: row.l ?? "",
-  }));
-}
-
-/** Resolves the system Windows PowerShell path so restricted PATH environments still work. */
-export function windowsPowerShellExecutable(
-  systemRoot = process.env.SystemRoot ?? "C:\\Windows",
-): string {
-  return path.win32.join(
-    systemRoot || "C:\\Windows",
-    "System32",
-    "WindowsPowerShell",
-    "v1.0",
-    "powershell.exe",
-  );
-}
-
-function addWindowsListener(listeners: Map<number, number>, line: string) {
-  // A listening TCP row has no remote peer. The state text is localized.
-  const match =
-    /^\s*TCP\s+(127\.0\.0\.1|0\.0\.0\.0):(\d+)\s+0\.0\.0\.0:0\s+.+?\s+(\d+)\s*$/.exec(
-      line,
-    );
-  if (!match) return;
-  const [, ip, portText, pidText] = match;
-  const port = Number(portText);
-  const pid = Number(pidText);
-  if (port < 1 || port > 65535 || pid < 1 || pid > 0xffffffff) return;
-  // A specific loopback bind takes precedence over an IPv4 wildcard.
-  if (ip === "127.0.0.1" || !listeners.has(port)) listeners.set(port, pid);
-}
-
-/** The IPv4 listeners a service's loopback health check can reach. */
-export async function parseWindowsListeners(
-  lines: AsyncIterable<string> | Iterable<string>,
-): Promise<Map<number, number>> {
-  const listeners = new Map<number, number>();
-  for await (const line of lines) addWindowsListener(listeners, line);
-  return listeners;
-}
-
-export async function windowsProcesses(
-  systemRoot?: string,
-): Promise<WindowsProcess[]> {
-  const result = await runProcess(
-    windowsPowerShellExecutable(systemRoot),
-    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_PROCESSES],
-    { timeoutMs: 15_000 },
-  );
-  if (result.code !== 0) {
-    const detail = sanitizeInspectionStderr(result.stderr);
-    throw new Error(
-      detail
-        ? `Native processes could not be enumerated (exit ${result.code}: ${detail}).`
-        : `Native processes could not be enumerated (exit ${result.code}).`,
-    );
-  }
-  return parseWindowsProcesses(result.stdout);
-}
-
-async function windowsListeners(
-  systemRoot: string,
-): Promise<Map<number, number>> {
-  const env = { ...process.env };
-  delete env[leaseKey];
-  const child = spawn(
-    path.win32.join(systemRoot, "System32", "netstat.exe"),
-    ["-ano", "-p", "TCP"],
-    { env, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
-  );
-  // Established and TIME_WAIT rows can exceed execFile's buffer. Consume
-  // lines as they arrive and retain only the small index of listeners.
-  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  let sawOutput = false;
-  lines.on("line", () => (sawOutput = true));
-  const status = new Promise<number | null>((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", resolve);
-  });
-  const timer = setTimeout(() => child.kill(), 15_000);
-  try {
-    const [listeners, code] = await Promise.all([
-      parseWindowsListeners(lines),
-      status,
-    ]);
-    if (code !== 0 || !sawOutput)
-      throw new Error("Native TCP listeners could not be enumerated.");
-    return listeners;
-  } finally {
-    clearTimeout(timer);
-    lines.close();
-  }
-}
-
-export async function windowsSnapshot(
-  systemRoot: string,
-): Promise<WindowsSnapshot> {
-  const [processes, listeners] = await Promise.all([
-    windowsProcesses(systemRoot),
-    windowsListeners(systemRoot),
-  ]);
-  return { processes, listeners };
-}
-/**
- * The PowerShell a supervisor starts to take this snapshot is its own child.
- * Counted as a service process, it kept every Windows supervisor alive after
- * its service died, so the record still claimed a running service. Releases
- * before this one ran the same query, so it is recognized by its script.
- */
-function processInspection(candidate: WindowsProcess): boolean {
-  return (
-    /\bpowershell(?:\.exe)?\b/i.test(candidate.command) &&
-    candidate.command.includes("Get-CimInstance Win32_Process")
-  );
-}
-/** The supervisor holding the lease and everything it started, alive now. */
-export function windowsLeaseTree(
-  processes: WindowsProcess[],
-  lease: string,
-): WindowsProcess[] {
-  const owner = processes.find((candidate) =>
-    candidate.command.includes(`.${lease}.job`),
-  );
-  if (!owner) return [];
-  const tree = [owner];
-  for (let index = 0; index < tree.length; index++) {
-    const parent = tree[index]!;
-    for (const candidate of processes)
-      if (
-        candidate.parent === parent.pid &&
-        candidate.created >= parent.created &&
-        !processInspection(candidate) &&
-        !tree.includes(candidate)
-      )
-        tree.push(candidate);
-  }
-  return tree;
 }
 /** Linux reads /proc directly: minimal hosts and containers often lack procps. */
 export async function linuxProcessStates(
@@ -347,12 +141,6 @@ export async function nativeProcessIdentity(
   locale: "c" | "inherited" = "c",
 ): Promise<string | undefined> {
   try {
-    if (process.platform === "win32") {
-      const tree = windowsLeaseTree(await windowsProcesses(), lease);
-      const found = tree.find((candidate) => candidate.pid === pid);
-      if (!found || (requireLeader && found !== tree[0])) return;
-      return `win32:${found.pid}:${found.created}`;
-    }
     if (process.platform === "linux") {
       const [stat, status, environment] = await Promise.all([
         readFile(`/proc/${pid}/stat`, "utf8"),
@@ -404,20 +192,6 @@ export async function nativeProcessIdentity(
 export async function nativeLeaseProcesses(
   lease: string,
 ): Promise<Array<{ pid: number; birth: string }>> {
-  if (process.platform === "win32")
-    // Descendants that outlive their parent keep a dead parent PID and drop
-    // out of the tree; Windows does not reparent them.
-    return windowsLeaseTree(await windowsProcesses(), lease).flatMap(
-      (candidate) =>
-        candidate.pid === process.pid
-          ? []
-          : [
-              {
-                pid: candidate.pid,
-                birth: `win32:${candidate.pid}:${candidate.created}`,
-              },
-            ],
-    );
   let candidates: number[];
   if (process.platform === "linux")
     // nativeProcessIdentity still checks the real owner and lease per candidate.

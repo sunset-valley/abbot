@@ -57,7 +57,7 @@ func TestLockSurvivesContentAccessAndReleasesOnProcessExit(t *testing.T) {
 		ReleaseLock(file)
 		t.Fatalf("competing acquire=%v %v", ok, err)
 	}
-	// Content I/O uses a separate file; mandatory Windows locks cannot obstruct it.
+	// Content I/O uses a separate file, so the lock cannot obstruct it.
 	if err := os.WriteFile(filepath.Join(root, "transcript"), []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -40,13 +40,7 @@ Daemon through `internal/linger/control`, and diagnoses Runtimes with the same
 `LINGER_GO_LOCAL_DAEMON_PATH` during source development.
 
 When `login` switches the Computer to another account, it deletes the previous
-enrollment's state except `state/workspaces`. On Windows, a program can keep a
-file open inside a state directory, for example an editor that an Agent opened
-in a Context workspace. Windows then refuses to delete or rename that
-directory. `login` leaves that directory in place, warns with its path, and
-completes enrollment. The state files the Daemon opens at startup must still
-be removed. `doctor --prune` is an explicit request to delete everything, so it
-stops and names the open file.
+enrollment's state except `state/workspaces`.
 
 ## Current entrypoint
 
@@ -367,34 +361,23 @@ heredoc (`internal/permission/shell_text.go`). Named variables such as `"$id"`,
 - Claude checks it in its tool policy, on both the PreToolUse hook and
   `can_use_tool`.
 - Codex runs `linger-computer-daemon shell-text-hook` as a
-  PreToolUse hook for every shell command. Codex on Windows runs PowerShell,
-  so it gets no hook.
-- Pi loads the managed extension (`extensions/pi-mcp.mjs`) for every Run. On
-  POSIX, before a `bash` call runs, it runs the shell text check (for calls
+  PreToolUse hook for every shell command.
+- Pi loads the managed extension (`extensions/pi-mcp.mjs`) for every Run.
+  Before a `bash` call runs, it runs the shell text check (for calls
   naming `teamhub` with `$` or a backquote) and permission review on the
   original command, then prepends `pipefail` for bash and zsh (skipping
   unsupported POSIX `sh` fallbacks) only after the call is allowed. Under
   `pipefail`, a producer killed by `SIGPIPE` when a downstream reader closes
   early (such as `| head`, exit `141`) or a non-zero upstream stage (such as
   `grep` with no matches piped to `wc -l`) fails the pipeline; a command that
-  wants to ignore upstream failures can run `set +o pipefail`. On Windows, Pi
-  uses the built-in `powershell` tool instead of `bash`, so it skips `pipefail`
-  and the managed extension overrides `powershell` to set UTF-8
-  `$OutputEncoding` and console encodings. Windows Pi also passes
-  `LINGER_PI_SHELL_TEXT_HOOK` so the extension invokes
-  `linger-computer-daemon shell-text-hook` with `tool_name: "powershell"` and
-  `powershell_51` for `teamhub` commands containing `"` or `<<`, refusing POSIX
-  heredocs (`<<'EOF'`) on all PowerShell versions and embedded double quotes in
-  native `teamhub` arguments (outside PowerShell here-strings) on Windows
-  PowerShell 5.1 (`powershell.exe`). Across both `bash` and `powershell`,
+  wants to ignore upstream failures can run `set +o pipefail`.
   `pi-mcp.mjs` also runs a per-Run consecutive-failure loop guard (reset on
   `before_agent_start`, exempting `--help`/`-h`/`--schema`, warning on the 3rd
   consecutive failure and blocking further retries after 5 consecutive
   failures) so repeated failing retries of the same `teamhub` subcommand or
   shell command stop early.
 - Antigravity runs the same `permission.ShellTextRewritten` check inside its
-  managed `PreToolUse` hook for `run_command` (except on Windows, where shells
-  are PowerShell), returning `{"decision":"deny","reason":...}` so the model
+  managed `PreToolUse` hook for `run_command`, returning `{"decision":"deny","reason":...}` so the model
   reads the refusal directly and `{"decision":"allow"}` otherwise so ACP
   `session/request_permission` review still runs.
 
@@ -408,14 +391,13 @@ A hook that cannot run lets the command through.
   install folders come first. The common install folders are always
   searched too: Homebrew, `~/.local/bin`, `~/.claude/local`,
   `~/.npm-global/bin`, Volta, Bun, every nvm Node's `bin` (newest first),
-  fnm's default Node, pnpm's global bin, and `%APPDATA%\npm` on Windows.
+  fnm's default Node, and pnpm's global bin.
 - When a CLI is not on `PATH` or in those install folders, discovery also
   checks platform desktop app bundles: on macOS, `Codex.app` and
   `ChatGPT.app` (`Contents/Resources/codex-cli/bin/codex`), `Claude.app`
   (`Contents/Resources/claude`), and Claude Desktop's versioned
   `~/Library/Application Support/Claude/claude-code/<version>/…` (newest
-  semver first, preferring `.verified` bundles); on Windows, Claude Desktop's
-  `%APPDATA%\Claude\claude-code\<version>\claude.exe`.
+  semver first, preferring `.verified` bundles).
 - Every 15 seconds the monitor rechecks sign-in. Every fourth tick it runs a
   full discovery, but not while an Operation runs.
 - On every tick it also searches again for each Runtime that was not
@@ -499,10 +481,7 @@ for a browser sign-in when signed out.
   back only when the turn ends cleanly with no open tool calls and a valid
   release fence, and otherwise retires the process before returning.
 - Managed Antigravity hooks (`--add-dir`) canonicalize their temp directory path
-  via symlink resolution and keep the loopback callback URL unquoted on Windows
-  (wrapping the full command in outer quotes only when the Daemon executable
-  path contains `cmd /c` special characters `&<>()@^|`) so `cmd /c` preserves
-  quotes around the executable path.
+  via symlink resolution and quote every hook argument for POSIX shells.
 - Legacy `agy` installations that lack `session/list` or `session/resume`
   report `not_eligible` on `provider.prepare` and fall back to a one-shot
   process per Operation using `session/load` (dropping replayed history). An id
@@ -547,10 +526,9 @@ for a browser sign-in when signed out.
   `failure.detail` when the Agent Service announces `runtime_failure_detail`.
 - Managed Antigravity hooks (`PreInvocation`, `PreToolUse`, and `Stop`) bridge
   back to the Daemon over a loopback endpoint (`AntigravityHookTimeout` = 15s).
-  Resident `hooks.json` scopes `PreToolUse` to `"matcher": "run_command"` on
-  POSIX (enforcing `ShellTextHook` during normal turns and denying `run_command`
-  during compaction) and omits resident `PreToolUse` on Windows where
-  `ShellTextHook` is inactive. On an idle `Stop` (`fullyIdle` true/omitted, no
+  Resident `hooks.json` scopes `PreToolUse` to `"matcher": "run_command"`
+  (enforcing `ShellTextHook` during normal turns and denying `run_command`
+  during compaction). On an idle `Stop` (`fullyIdle` true/omitted, no
   error, and normal `NO_TOOL_CALL` termination), the turn invokes `StopHook`
   and answers `{"decision":"continue","reason":...}` on block, guarding against
   repeat blocking via `continuationActive || executionNum > 0 || stopHookBlocked`.
@@ -586,46 +564,6 @@ for a browser sign-in when signed out.
 The daemon implementation is intentionally maintained as a frozen in-repository
 snapshot. It does not implement automatic upstream updates; changes are reviewed
 and versioned as part of the Linger Computer daemon.
-
-## Windows host boundary
-
-On Windows a named pipe private to the current user carries the same HTTP control
-interface. The pipe name comes from the state directory's absolute path, with
-forward slashes, as a lowercase SHA-256 digest. Private files are checked against
-the current SID and ACL, not POSIX permission bits. Writing a separate credential
-does not change the permissions of an existing parent directory.
-
-Private targets themselves remain strictly owner-only (protected DACL granting
-access only to the current user and `SYSTEM` on creation; validation accepts
-the current user, `SYSTEM`, and `BUILTIN\Administrators`), reject reparse
-points and multi-link files, and require the owner to be the current user or,
-when that user is an administrator (via active or UAC-linked token),
-`BUILTIN\Administrators`, which owns what an elevated process (Run as
-administrator, the built-in Administrator) creates. Ancestor directories are
-pinned open without `FILE_SHARE_DELETE` while opening the target to prevent
-concurrent rename races and are checked only for links/reparse points and
-directory type (plus rejecting UNC paths and NTFS alternate data streams),
-without checking ancestor ownership or ACLs, so nested folders on Windows data
-drives such as `D:\program\Linger` are accepted.
-
-Process recovery uses the creation time and a held process handle, so a reused
-process ID is never mistaken for the original. Ordinary tasks are held by a Job
-Object; managed services are held by a separate supervisor process. An upgrade
-must keep the old program directory that still hosts a supervisor.
-
-`linger-computer-daemon.exe platform` reads one JSON request from standard input.
-`action` selects a file-permission, process-recovery, service-cleanup or Runtime
-diagnosis operation. Standard output returns only JSON; errors go to standard
-error with a non-zero exit code. This entry does not start the Daemon, and
-credentials never appear in command arguments.
-
-Run native acceptance from the repository root with
-`scripts/check-local-computer-windows.ps1`. Its fixtures cover ACLs, named pipes,
-process trees, managed services and the three Runtime protocols. A cross build
-only shows that the source compiles; it does not replace native Windows
-acceptance. Multi-line arguments that the generic batch launcher cannot express
-fail explicitly. The official npm launcher calls Node directly; prompts still go
-through the standard-input protocol.
 
 ## Controlled desktop and browser tools
 
@@ -721,8 +659,8 @@ such as a slow navigation or `browser_wait_for`, delays the waiting input and
 with it every Agent's next browser call. These inputs are keys and text, foreground and modifier clicks,
 double-clicks, which may fall back to the front app, drags, cursor moves,
 scripts, batches, app launches, bringing a window to the front, window moves,
-the clipboard tools, all native Linux input, every Windows input, and text
-recognition on Windows or when it pages on macOS. A
+the clipboard tools, all native Linux input, and text
+recognition when it pages on macOS. A
 macOS background click, right-click or scroll to a known app runs beside
 browser calls, unless the app is a Chromium browser other than the Computer's
 own Chrome. A queued call that is cancelled returns
@@ -823,9 +761,7 @@ A read without `max_elements` walks at most 500 nodes; Cua's default of 250 cuts
 off deep files once Finder expands subfolders. The tool descriptions ask for
 `max_depth:3` on save and open panels, where every control sits, because a deeper
 read walks the panel's file list. Every Cua call writes one `cua.call.timing` log
-with the raise, the Cua request and the total time. On Windows, after a successful
-input with `pid` and `window_id`, the Daemon still reads that window's text diff
-and appends it to the result. When the Agent calls `get_window_state` itself,
+with the raise, the Cua request and the total time. When the Agent calls `get_window_state` itself,
 macOS reads text only, with no screenshot by default.
 
 A read without `timeout_ms` gets a 4000 ms walk budget for the accessibility tree: Cua's own 1000 ms cuts a browser page of a thousand nodes, and a cut tree counts as unreadable.
@@ -867,14 +803,13 @@ application's focused window when that step gave no `window_id`; pass `read` to
 read another window or add a `query`. When a step is refused or its result is
 unknown, the result lists the completed, unsent and possibly applied steps.
 An `element_token` from an older read is refused, never rebound to another element with the same role and label. A step can name its target by role and name instead; the Daemon finds it when the step runs, and white space in a label, such as a no-break space, matches any white space.
-On Windows, after a successful input the Daemon waits 100 ms before reading the
-window diff, because Cua already waits for its own read-back after input. The MCP
+The MCP
 initialize result carries no usage instructions, because Codex prepends them to
 every tool description and the model's tool listing would be truncated.
 
 When the default browser is not Chrome, the local browser uses a separate Agent
 profile directory, stored under `computer-tools/browser-profiles/` in the state
-directory. That profile runs in Google Chrome, or on macOS and Windows in
+directory. That profile runs in Google Chrome, or on macOS in
 Microsoft Edge when Chrome is not installed. With neither, a browser call fails
 with `BROWSER_UNAVAILABLE` before anything runs, which Live reports as
 `browser_unavailable`. Cua can observe the native Chrome window that Playwright connects to.
@@ -994,39 +929,6 @@ longer exists, the action can no longer run, so the Daemon settles the record. T
 call returns `COMPUTER_DRIVER_RESTARTED`, and the next call starts a new service
 and session. A normal exit closes the Chrome the Computer started itself.
 
-Windows uses the bundled `cua/cua-driver.exe` (Cua 0.35.4); the release manifest's
-`cua_entry` points to it, and the installer refuses a bundle without it. Each
-Operation starts its own `cua-driver.exe mcp --direct`. Only that driver enters
-the Operation's Job Object; applications started by `launch_app` belong to the
-user and stay after the task. The Daemon must run in the signed-in user's desktop
-session: session 0 returns `COMPUTER_SESSION_NONINTERACTIVE`, the lock screen and
-secure desktop return `COMPUTER_DESKTOP_LOCKED` without sending input, and an
-unavailable UI Automation returns `COMPUTER_PERMISSION_REQUIRED` without
-elevating. Whole-screen read-only tools use a separate desktop session, which
-does not affect the window tools. Browser and file tools do not depend on Cua.
-
-Windows input stays in the background, because Cua's foreground and desktop
-routes send real input through the system queue, where it reaches whichever
-window is in front or under the pointer when it arrives. The Daemon hides
-`delivery_mode` and `scope` from the Windows input tools and refuses them with
-`COMPUTER_INPUT_NOT_SENT` before anything is sent. It also leaves out
-`bring_to_front`, which keeps another app in front of the user, and
-`move_cursor`, which moves the user's pointer. `double_click` and
-`right_click` are refused in a Chromium window (class `Chrome_WidgetWin_*` or
-`CefBrowser*`: Chrome, Edge and Electron apps), where Cua sends them as real
-mouse events. Cua's background refusals, which recommend a foreground retry or
-`bring_to_front`, reach the Agent as `COMPUTER_INPUT_NOT_SENT` with the
-background route instead. Cua 0.35.4 refuses a background scroll in a
-Chromium window, so the Agent reads such a page with a `get_window_state`
-query instead; elsewhere a list or pane scrolls by its own `element_token`
-through UI Automation. Before a `get_window_state` or an input names a
-minimized window by `window_id`, the Daemon restores that window without
-activating it and orders it right below the window in front, so the user's
-foreground window and keyboard focus stay unchanged and background input then
-reaches it. An input to a window the Daemon just restored is not sent: the
-element positions of the earlier read belonged to the minimized window, so the
-Agent reads the window again first. Windows Operations get `WindowsToolGuide`.
-
 Linux controls the signed-in user's X11 desktop. The driver `local_linux.py` is
 embedded in the Go binary; it reads windows through AT-SPI and sends input with
 `xdotool`. The host needs `python3-pyatspi`, `xdotool`, ImageMagick and `xclip`;
@@ -1107,12 +1009,12 @@ browser toolbar and the top of the page, and the result says that part of the
 window was left out. GNOME's `toolkit-accessibility` setting is off by default,
 and then Firefox and Chrome expose no controls; a window without controls then
 tells the Agent to ask the user to turn it on. Screenshots are sent as JPEG
-unless the PNG is smaller, as on macOS and Windows.
+unless the PNG is smaller, as on macOS.
 
 The user attaches their everyday Chrome from Settings, Computers, or from the
 card an Agent posts in a Room chat when it needs that browser. The connection uses the official Playwright Extension's token, stored
 readable only by the current user under `computer-tools/browser-connections/`.
-macOS and Windows support this mode; Linux returns `unsupported`. When the default
+macOS supports this mode; Linux returns `unsupported`. When the default
 browser is Chrome and it is not connected, the status is `not_connected` and
 browser calls wait for the user to connect rather than use a separate browser. A
 Computer that can connect the everyday browser declares the host capability
@@ -1161,7 +1063,7 @@ CLI and Desktop ship the same engine in `cli/computer-tools/node_modules/quickjs
 The release manifest covers its JavaScript files and WebAssembly binary.
 Pi's MCP extension uses the
 official 1.2.0 API. Cua is pinned to the official 0.35.4 release assets: the
-signed macOS application and `cua-driver.exe` for Windows x64 and ARM64. The
+signed macOS application. The
 bundle includes every dependency resource and a per-file SHA-256 manifest; the
 installer refuses files outside the manifest, damaged resources and symlinks. The
 runtime never runs `npx latest` or downloads tool dependencies. Pi still uses its
@@ -1174,10 +1076,9 @@ startup, so the extension then restores the value Pi inherited, and the
 commands Pi starts never resolve a package from the bundle.
 
 The same extension carries Pi's bash `pipefail` wrapper, permission review,
-dynamic MCP attachment, and the Windows PowerShell UTF-8 override, so every Pi
+and dynamic MCP attachment, so every Pi
 Run loads it with `NODE_PATH` pointing at the tools' `node_modules` (and
-`mcp__*` in `--tools` when MCP is wired or syncable; Windows Pi passes
-`powershell` in `--tools` instead of `bash`). On Room-presence
+`mcp__*` in `--tools` when MCP is wired or syncable). On Room-presence
 `provider.prepare`, Pi starts with a 40-second timeout, verifies `get_state`
 and applies any clamped thinking level, then parks without submitting a prompt.
 When a Run adopts a parked Pi process whose MCP server set changed, the Daemon
@@ -1186,10 +1087,9 @@ exposes `linger-sync-mcp`, runs `/linger-sync-mcp` and reads the structured
 verdict from its `linger.mcp_sync` RPC dialog before submitting the prompt; an
 attachment failure recycles the process and falls back to a cold spawn. Its
 `tool_call` hook opens an RPC `input` dialog titled `linger.permission_review`
-for each `bash`, `powershell`, and `mcp__*` call, with the call as JSON. The
+for each `bash` and `mcp__*` call, with the call as JSON. The
 Daemon answers it with a JSON verdict from the Run's permission review: `bash`
-is evaluated by the POSIX shell allowlist (`Shell`), while `powershell` is
-evaluated separately as `PowerShell` by `ShellPowerShell`. A Run without review
+is evaluated by the POSIX shell allowlist (`Shell`). A Run without review
 gets an allow verdict, because a resident Pi process may serve both kinds of
 Run. A missing or unreadable verdict blocks the call. The Daemon cancels any
 other extension dialog.
@@ -1222,23 +1122,21 @@ verified asset.
 
 Real desktop probes run on demand and are skipped by default:
 
-| Test                         | Switch                                                | Covers                                                                                                                   |
-| ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `TestMacDesktopLive`         | `LINGER_MAC_DESKTOP_PROBE=1`                          | Non-Latin background input in TextEdit, whole-screen screenshot, separate browser                                        |
-| `TestWindowsDesktopLive`     | `LINGER_WINDOWS_EXPECT=ready\|locked\|noninteractive` | Three lines of non-Latin text in Notepad, keys, whole-screen tools, lock screen, session 0, separate browser             |
-| `TestUserChromeLive`         | `LINGER_USER_CHROME_PROBE=1`                          | Wrong token, connect, reconnect after restart, private storage, disconnect                                               |
-| `TestNativeLinuxDesktopLive` | `LINGER_NATIVE_LINUX_LIVE=1`                          | Mousepad Unicode save, AT-SPI windows, screenshot, out-of-bounds, unknown-key and oversized-text refusal, cancelled drag |
-| `TestNativeLinuxOpenURLLive` | `LINGER_NATIVE_LINUX_BROWSER_LIVE=1`                  | `open_url` in the default browser, a second URL in the running browser, a page that answers late                         |
-| `TestNativeLinuxGNOMELive`   | `LINGER_NATIVE_LINUX_GNOME_LIVE=1`                    | GTK4 Text Editor read as text, `WINDOW_CHANGED` after the user activates another window, GTK4 Calculator clicks          |
+| Test                         | Switch                               | Covers                                                                                                                   |
+| ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `TestMacDesktopLive`         | `LINGER_MAC_DESKTOP_PROBE=1`         | Non-Latin background input in TextEdit, whole-screen screenshot, separate browser                                        |
+| `TestUserChromeLive`         | `LINGER_USER_CHROME_PROBE=1`         | Wrong token, connect, reconnect after restart, private storage, disconnect                                               |
+| `TestNativeLinuxDesktopLive` | `LINGER_NATIVE_LINUX_LIVE=1`         | Mousepad Unicode save, AT-SPI windows, screenshot, out-of-bounds, unknown-key and oversized-text refusal, cancelled drag |
+| `TestNativeLinuxOpenURLLive` | `LINGER_NATIVE_LINUX_BROWSER_LIVE=1` | `open_url` in the default browser, a second URL in the running browser, a page that answers late                         |
+| `TestNativeLinuxGNOMELive`   | `LINGER_NATIVE_LINUX_GNOME_LIVE=1`   | GTK4 Text Editor read as text, `WINDOW_CHANGED` after the user activates another window, GTK4 Calculator clicks          |
 
-The first three read `LINGER_COMPUTER_TOOLS` (the unpacked tool directory) and
+The first two read `LINGER_COMPUTER_TOOLS` (the unpacked tool directory) and
 `LINGER_NODE`; the Linux tests need only an isolated X11 session,
 `TestNativeLinuxGNOMELive` a GNOME one, and
 `TestNativeLinuxOpenURLLive` also a default browser.
 `LINGER_PROBE_EVIDENCE` sets the evidence JSON path. `TestUserChromeLive` reads
 the whole line the extension copied from `LINGER_USER_CHROME_TOKEN_FILE` or the
-clipboard. Windows probes must run on the interactive desktop, for example started
-with `schtasks /IT`.
+clipboard.
 
 During development, `LINGER_COMPUTER_CUA_PATH` makes the Daemon use an already
 authorized Cua executable.

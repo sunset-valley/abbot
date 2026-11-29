@@ -1,5 +1,3 @@
-//go:build !windows
-
 package computercli
 
 import (
@@ -16,15 +14,13 @@ func startDetached(build func() *exec.Cmd) (*exec.Cmd, error) {
 	return child, child.Start()
 }
 
-func inspectChild(int) any { return nil }
-
 func processExists(pid int) bool {
 	return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
 // terminateSpawnedDaemon stops a Daemon this command started but that never
 // became ready, with its whole session's process group.
-func terminateSpawnedDaemon(child *exec.Cmd, _ any, done <-chan struct{}) error {
+func terminateSpawnedDaemon(child *exec.Cmd, done <-chan struct{}) error {
 	select {
 	case <-done:
 		return nil

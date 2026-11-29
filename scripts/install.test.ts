@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   chmod,
   copyFile,
@@ -13,11 +13,9 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-const execFileAsync = promisify(execFile);
 const repositoryRoot = path.resolve(
   fileURLToPath(new URL("../", import.meta.url)),
 );
@@ -688,130 +686,5 @@ exit 0
     );
     expect((await readFile(teamhubLog, "utf8")).trim()).toBe("test1234");
     expect(resetExplicit.stdout).toContain("Done.");
-  });
-});
-
-describe("scripts/install/install.ps1", () => {
-  it("keeps scripts/install/install.ps1 free of CJK and aligned with CLI flags and helpers", async () => {
-    const ps1 = await readFile(
-      path.join(repositoryRoot, "scripts", "install", "install.ps1"),
-      "utf8",
-    );
-    expect(ps1.startsWith("#requires -Version 5.1")).toBe(true);
-    expect(/[\u3400-\u9fff\uf900-\ufaff]/.test(ps1)).toBe(false);
-
-    for (const flag of [
-      "--web-url",
-      "--connect",
-      "--status",
-      "-y",
-      "--yes",
-      "-h",
-      "--help",
-    ]) {
-      expect(ps1).toContain(flag);
-    }
-    for (const retired of ["--up", "--remove", "--purge", "--update"]) {
-      expect(ps1).not.toContain(`'${retired}'`);
-    }
-
-    expect(ps1).toContain("SetAccessRuleProtection($true, $false)");
-    expect(ps1).toContain("[IO.Path]::PathSeparator");
-    expect(ps1).toContain(
-      "Set-DotEnvKey $EnvPath 'COMPOSE_FILE' \"docker-compose.yml$sep$overrideRel\"",
-    );
-    expect(ps1).toContain("--rtc.tcp_port");
-    expect(ps1).toContain("Docker Compose 2.24.4 or later");
-    expect(ps1).toContain(
-      "Reminder: change the default password in Settings -> Security.",
-    );
-    expect(ps1).toContain("Test-IsElevated");
-    expect(ps1).toContain("SystemRoot");
-    expect(ps1).toContain("PATHEXT");
-    expect(ps1).toContain("pi.cmd");
-    expect(ps1).toContain("@('auth', 'status', '--json')");
-    expect(ps1).toContain("[1/2] Checking Linger server");
-    expect(ps1).toContain("[2/2] Connecting this computer to Linger");
-    for (const retired of [
-      "PI_CODING_AGENT_DIR",
-      "gateway-home",
-      "localmodels",
-      "Invoke-Stack",
-      "LINGER_STACK_SCRIPT",
-    ]) {
-      expect(ps1).not.toContain(retired);
-    }
-  });
-
-  // Linux CI has no PowerShell runtime; scripts/install/install.tests.ps1 runs
-  // natively on Windows (PS 5.1 & PS 7) and via this Windows-gated case.
-  it.runIf(process.platform === "win32")(
-    "runs the PowerShell behavioral branch suite for scripts/install/install.ps1",
-    async () => {
-      const ps1 = path.join(
-        repositoryRoot,
-        "scripts",
-        "install",
-        "install.ps1",
-      );
-      const suite = path.join(
-        repositoryRoot,
-        "scripts",
-        "install",
-        "install.tests.ps1",
-      );
-      const { stdout } = await execFileAsync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          suite,
-          "-InstallScriptPath",
-          ps1,
-        ],
-        { cwd: repositoryRoot, encoding: "utf8", timeout: 120_000 },
-      );
-      expect(stdout).toContain("ASSERTIONS PASSED");
-    },
-    // Longer than the suite's own 120 s limit, so vitest does not end it first.
-    180_000,
-  );
-
-  it("documents the Windows guided installer command in README.md", async () => {
-    const readme = await readFile(
-      path.join(repositoryRoot, "README.md"),
-      "utf8",
-    );
-    expect(readme).toContain(
-      "powershell -ExecutionPolicy Bypass -File .\\scripts\\install\\install.ps1",
-    );
-  });
-});
-
-// The localmodels release generates stack.sh and stack.ps1 as a pair; the
-// desktop distributions read their kit pins from stack.sh.
-describe("scripts/installs", () => {
-  it("keeps stack.ps1 release pins aligned with stack.sh", async () => {
-    const [stackSh, stackPs1] = await Promise.all([
-      readFile(
-        path.join(repositoryRoot, "scripts", "installs", "stack.sh"),
-        "utf8",
-      ),
-      readFile(
-        path.join(repositoryRoot, "scripts", "installs", "stack.ps1"),
-        "utf8",
-      ),
-    ]);
-    const shVersion = stackSh.match(/^STACK_VERSION='([^']+)'/m)?.[1];
-    const shCommit = stackSh.match(/^STACK_SOURCE_COMMIT='([^']+)'/m)?.[1];
-    const shNpm = stackSh.match(/^STACK_NPM_VERSION='([^']+)'/m)?.[1];
-    expect(shVersion).toBeTruthy();
-    expect(shCommit).toBeTruthy();
-    expect(shNpm).toBeTruthy();
-    expect(stackPs1).toContain(`$StackVersion = '${shVersion}'`);
-    expect(stackPs1).toContain(`$StackSourceCommit = '${shCommit}'`);
-    expect(stackPs1).toContain(`$StackNpmVersion = '${shNpm}'`);
   });
 });

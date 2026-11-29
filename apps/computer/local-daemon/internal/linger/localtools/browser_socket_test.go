@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,9 +16,6 @@ import (
 )
 
 func TestBrowserSocketDirectoryFitsUnixLimitAndFollowsOperation(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix socket path limit")
-	}
 	longTemp := filepath.Join(t.TempDir(), strings.Repeat("private-operation-", 8))
 	if err := os.MkdirAll(longTemp, 0700); err != nil {
 		t.Fatal(err)

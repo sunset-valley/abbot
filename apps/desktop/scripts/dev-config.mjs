@@ -165,11 +165,7 @@ export function parseDevArgs(argv) {
 export function resolveLocalmodelsPython(
   moduleDir,
   explicitPython,
-  {
-    exists = existsSync,
-    platform = process.platform,
-    findOnPath = defaultFindOnPath,
-  } = {},
+  { exists = existsSync, findOnPath = defaultFindOnPath } = {},
 ) {
   if (explicitPython) {
     const resolved = path.resolve(explicitPython);
@@ -177,22 +173,14 @@ export function resolveLocalmodelsPython(
       throw new Error(`--localmodels-python does not exist: ${resolved}`);
     return resolved;
   }
-  const candidates =
-    platform === "win32"
-      ? [
-          path.join(moduleDir, ".venv", "Scripts", "python.exe"),
-          path.join(moduleDir, ".venv", "bin", "python"),
-        ]
-      : [
-          path.join(moduleDir, ".venv", "bin", "python"),
-          path.join(moduleDir, ".venv", "bin", "python3"),
-        ];
+  const candidates = [
+    path.join(moduleDir, ".venv", "bin", "python"),
+    path.join(moduleDir, ".venv", "bin", "python3"),
+  ];
   for (const candidate of candidates) {
     if (exists(candidate)) return candidate;
   }
-  const fallback =
-    findOnPath(platform === "win32" ? "python.exe" : "python3") ??
-    (platform === "win32" ? findOnPath("python") : undefined);
+  const fallback = findOnPath("python3");
   if (fallback) return fallback;
   throw new Error(
     `No Python executable found under ${path.join(moduleDir, ".venv")} or on PATH; pass --localmodels-python.`,
@@ -254,7 +242,7 @@ export function resolveDevSession(
     const python = resolveLocalmodelsPython(
       moduleDir,
       options.localmodelsPython,
-      { exists, platform, findOnPath },
+      { exists, findOnPath },
     );
     localmodels = { python, moduleDir };
   } else if (

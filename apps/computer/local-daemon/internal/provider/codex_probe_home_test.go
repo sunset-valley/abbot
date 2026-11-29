@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -47,9 +46,6 @@ func TestRefreshCodexAuthenticationUsesWritableProbeHomeFromReadOnlySource(t *te
 
 func codexReadOnlyProbeFixture(t *testing.T) (DiscoveryOptions, string, string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses a POSIX process and read-only permissions")
-	}
 	root := t.TempDir()
 	source := filepath.Join(root, "source")
 	if err := os.Mkdir(source, 0o700); err != nil {

@@ -58,10 +58,7 @@ async function runtimePath(instance: Instance): Promise<string> {
     "runtime",
     "bin",
   );
-  const node = path.join(
-    bundled,
-    process.platform === "win32" ? "node.exe" : "node",
-  );
+  const node = path.join(bundled, "node");
   try {
     const info = await lstat(node);
     if (info.isFile() && !info.isSymbolicLink()) {

@@ -6,7 +6,6 @@ import type { HttpRoute } from "../../http-host.js";
 import {
   COMPUTER_RELEASE_TARGETS,
   type ComputerRelease,
-  isWindowsTarget,
 } from "./computer-release.js";
 
 /**
@@ -44,8 +43,7 @@ const replaceTemplateLines = (
   template: string,
   replacements: ReadonlyMap<string, string>,
 ): string => {
-  // loadComputerRelease reads the templates as LF, and the markers are
-  // matched whole, so the split sees one ending only.
+  // The shell templates are LF-only, and the markers are matched whole.
   const lines = template.split("\n");
   for (const [marker, replacement] of replacements) {
     const indexes = lines.flatMap((line, index) =>
@@ -77,9 +75,7 @@ export const renderShellInstallers = (
   ];
   const replacements = new Map<string, string>([
     originLine,
-    ...COMPUTER_RELEASE_TARGETS.filter(
-      (target) => !isWindowsTarget(target),
-    ).map((target): [string, string] => {
+    ...COMPUTER_RELEASE_TARGETS.map((target): [string, string] => {
       const entry = release.targets[target];
       return [
         templateLine.release(target),
@@ -100,53 +96,6 @@ export const renderShellInstallers = (
   };
 };
 
-const WINDOWS_RELEASE_METADATA_MARKER = "__LINGER_RELEASE_METADATA_BASE64__";
-
-export interface WindowsInstallers {
-  readonly install: string;
-  readonly uninstall: string;
-}
-
-/**
- * Binds the origin and the Windows archive digests into the PowerShell
- * installers, or returns undefined when the image ships no Windows target.
- * The installer names the environment's install root and command after the
- * origin, so one Windows account can hold Computers of several deployments.
- */
-export const renderWindowsInstallers = (
-  release: Pick<
-    ComputerRelease,
-    "targets" | "windowsInstallerTemplate" | "windowsUninstallerTemplate"
-  >,
-  origin: string,
-): WindowsInstallers | undefined => {
-  const targets = Object.fromEntries(
-    Object.entries(release.targets).filter(([target]) =>
-      isWindowsTarget(target),
-    ),
-  );
-  if (Object.keys(targets).length === 0) return undefined;
-  const metadata = Buffer.from(
-    JSON.stringify({
-      downloadBaseUrl: `${origin}/install`,
-      webOrigin: origin,
-      targets,
-    }),
-  ).toString("base64");
-  const render = (template: string) => {
-    if (template.split(WINDOWS_RELEASE_METADATA_MARKER).length !== 2) {
-      throw new Error(
-        `Installer template marker is missing: ${WINDOWS_RELEASE_METADATA_MARKER}`,
-      );
-    }
-    return template.replace(WINDOWS_RELEASE_METADATA_MARKER, metadata);
-  };
-  return {
-    install: render(release.windowsInstallerTemplate),
-    uninstall: render(release.windowsUninstallerTemplate),
-  };
-};
-
 const text = (status: number, body: string, method: string): Response =>
   new Response(method === "HEAD" ? null : `${body}\n`, {
     status,
@@ -156,37 +105,34 @@ const text = (status: number, body: string, method: string): Response =>
     },
   });
 
-const script = (
-  body: string,
-  method: string,
-  contentType = "text/x-shellscript",
-): Response =>
+const script = (body: string, method: string): Response =>
   new Response(method === "HEAD" ? null : body, {
     headers: {
       "cache-control": "no-store",
       "content-length": String(Buffer.byteLength(body)),
-      "content-type": `${contentType}; charset=utf-8`,
+      "content-type": "text/x-shellscript; charset=utf-8",
     },
   });
+
+/** Paths an older Web page or saved command may still request. */
+const UNSUPPORTED_WINDOWS_SCRIPTS = new Set([
+  "/install/linger-computer.ps1",
+  "/install/uninstall-linger-computer.ps1",
+]);
 
 /**
  * Serves the Computer release this image ships, unauthenticated and read-only,
  * with the installers rendered once at startup. Without a release
  * every path answers 503; without WEB_PUBLIC_ORIGIN only the installers do.
- * The PowerShell scripts exist only when the image ships a Windows target.
  */
 export function createComputerInstallRoute(
   installation:
     | {
         readonly release: ComputerRelease;
         readonly shell?: ShellInstallers;
-        readonly windows?: WindowsInstallers;
       }
     | undefined,
 ): HttpRoute {
-  const hasWindows = Object.keys(installation?.release.targets ?? {}).some(
-    isWindowsTarget,
-  );
   const files = new Map(
     Object.values(installation?.release.targets ?? {}).flatMap(
       ({ app, deps }) => [
@@ -214,36 +160,25 @@ export function createComputerInstallRoute(
       }
       // The raw path: encoded separators never match a name below.
       const pathname = new URL(request.url).pathname;
-      // irm decodes text/plain as UTF-8 and iex runs it.
-      const scripts = new Map<string, readonly [string | undefined, string?]>([
-        ["/install/linger-computer.sh", [installation.shell?.install]],
+      if (UNSUPPORTED_WINDOWS_SCRIPTS.has(pathname)) {
+        return text(404, "Linger Computer does not support Windows.", method);
+      }
+      const scripts = new Map<string, string | undefined>([
+        ["/install/linger-computer.sh", installation.shell?.install],
         [
           "/install/uninstall-linger-computer.sh",
-          [installation.shell?.uninstall],
+          installation.shell?.uninstall,
         ],
-        ...(hasWindows
-          ? ([
-              [
-                "/install/linger-computer.ps1",
-                [installation.windows?.install, "text/plain"],
-              ],
-              [
-                "/install/uninstall-linger-computer.ps1",
-                [installation.windows?.uninstall, "text/plain"],
-              ],
-            ] as const)
-          : []),
       ]);
-      const served = scripts.get(pathname);
-      if (served) {
-        const [body, contentType] = served;
+      if (scripts.has(pathname)) {
+        const body = scripts.get(pathname);
         return body === undefined
           ? text(
               503,
               "WEB_PUBLIC_ORIGIN is not configured for this Agent Service.",
               method,
             )
-          : script(body, method, contentType);
+          : script(body, method);
       }
       const name = pathname.startsWith("/install/files/")
         ? pathname.slice("/install/files/".length)

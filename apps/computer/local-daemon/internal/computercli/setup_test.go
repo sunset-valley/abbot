@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -194,23 +193,11 @@ func TestBrowserEnrollmentPersistsOwnerOnlyStateAndStartsTheDaemon(t *testing.T)
 		t.Fatalf("config layout=%s", encoded)
 	}
 	for _, path := range []string{f.options.configPath, gateway["token_file"].(string), filepath.Join(filepath.Dir(gateway["token_file"].(string)), "computer-id")} {
-		if runtime.GOOS == "windows" {
-			if err := privatefs.CheckPath(path, "file", true); err != nil {
-				t.Fatalf("%s private ACL: %v", path, err)
-			}
-			continue
-		}
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("%s mode=%v err=%v", path, info, err)
 		}
 	}
 	for _, path := range []string{filepath.Dir(f.options.configPath), filepath.Join(f.options.stateDirectory, "workspaces")} {
-		if runtime.GOOS == "windows" {
-			if err := privatefs.CheckPath(path, "directory", true); err != nil {
-				t.Fatalf("%s private ACL: %v", path, err)
-			}
-			continue
-		}
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o700 {
 			t.Fatalf("%s mode=%v err=%v", path, info, err)
 		}
@@ -355,9 +342,6 @@ func TestSetupRejectsUnsafeDestinationsAndOrigins(t *testing.T) {
 	server := newExchangeServer(t, "runner-unsafe")
 	f := newSetupFixture(t, server)
 	t.Run("symlink destination", func(t *testing.T) {
-		if runtime.GOOS == "windows" {
-			t.Skip("Windows ordinary-user coverage uses TestWindowsSetupRejectsPrecreatedFileSymlink")
-		}
 		linked := newSetupFixture(t, server)
 		if err := os.MkdirAll(filepath.Dir(linked.options.configPath), 0o700); err != nil {
 			t.Fatal(err)

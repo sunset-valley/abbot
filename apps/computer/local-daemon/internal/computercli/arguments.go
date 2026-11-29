@@ -50,7 +50,6 @@ type command struct {
 }
 
 type parseOptions struct {
-	goos             string
 	environment      map[string]string
 	homeDirectory    string
 	hostName         string
@@ -428,13 +427,6 @@ func resolveConfigPath(explicit string, options parseOptions) string {
 }
 
 func defaultDataRoot(options parseOptions) string {
-	if options.goos == "windows" {
-		local := options.environment["LOCALAPPDATA"]
-		if local == "" {
-			local = filepath.Join(options.homeDirectory, "AppData", "Local")
-		}
-		return filepath.Join(local, "Linger", "Computer")
-	}
 	return filepath.Join(options.homeDirectory, ".local", "share", "linger", "computer")
 }
 

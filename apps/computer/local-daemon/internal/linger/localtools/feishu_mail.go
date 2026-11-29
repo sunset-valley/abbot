@@ -11,7 +11,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -372,13 +371,8 @@ func feishuMailboxRequestPath(requestPath string) bool {
 // findLarkCLI finds lark-cli on PATH, then where its installers put it. A
 // Computer started from the desktop or a clean environment has a short PATH.
 func findLarkCLI() (string, error) {
-	environment := computerconfig.ProcessEnvironment()
-	// Runtime discovery's folders cover npm's global folder on Windows, which
-	// a Daemon started before Node was installed has no PATH entry for.
-	candidates := provider.ExecutableCandidates(larkCLIName, environment)
-	if runtime.GOOS != "windows" {
-		candidates = append(candidates, "/opt/homebrew/bin/"+larkCLIName, "/usr/local/bin/"+larkCLIName)
-	}
+	candidates := append(provider.ExecutableCandidates(larkCLIName, computerconfig.ProcessEnvironment()),
+		"/opt/homebrew/bin/"+larkCLIName, "/usr/local/bin/"+larkCLIName)
 	for _, candidate := range candidates {
 		if binary, ok := larkNativeBinary(candidate); ok {
 			return binary, nil
@@ -397,17 +391,11 @@ func larkNativeBinary(candidate string) (string, bool) {
 		return "", false
 	}
 	native := resolved
-	switch {
-	case filepath.Base(resolved) == "run.js":
+	if filepath.Base(resolved) == "run.js" {
 		native = filepath.Join(filepath.Dir(resolved), "..", "bin", larkCLIName)
-	case strings.EqualFold(filepath.Ext(resolved), ".cmd"):
-		native = filepath.Join(filepath.Dir(resolved), "node_modules", "@larksuite", "cli", "bin", larkCLIName)
-	}
-	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(native), ".exe") {
-		native += ".exe"
 	}
 	info, err := os.Stat(native)
-	if err != nil || info.IsDir() || runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
 		return "", false
 	}
 	return filepath.Clean(native), true

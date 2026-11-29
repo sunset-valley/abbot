@@ -202,7 +202,7 @@ check_supported_platform() {
     Linux) ;;
     Darwin) ;;
     *)
-      die "Unsupported operating system ($sys). On Windows, use install.ps1 or the Linger desktop app."
+      die "Unsupported operating system ($sys)."
       ;;
   esac
   command -v curl >/dev/null 2>&1 || die "curl is required."

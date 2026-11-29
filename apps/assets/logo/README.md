@@ -12,7 +12,6 @@ Its L symbol is the first letter of the word, followed directly by `inger`.
 - `logo-mark.*` and `app-icon.png`: the approved tile; PNG preserves the input pixels.
 - `logo-horizontal.*`, `logo-wordmark.*`: the unified primary wordmark.
 - `logo-horizontal-dark.svg`: light lettering for dark documentation headers.
-- `windows/linger.ico`: 16, 24, 32, 48, 64, 128 and 256 pixel images.
 - `macos/linger.icns` and `macos/linger.iconset`: a padded app tile up to 1024 pixels.
 - `linux/<size>x<size>/linger.png`: square icons from 16 through 1024 pixels.
 - `web/`: SVG, PNG and ICO favicons, Apple touch icon, ordinary and maskable web app icons.
@@ -24,8 +23,8 @@ uses the same favicon SVG on the login screen, navigation and error surfaces.
 Connector logos and agent avatars are separate identities and stay unchanged.
 
 `apps/desktop/resources` holds the app icon, native icon bundles, header lockup
-and tray copies. macOS uses only the template alpha; Windows and Linux use the
-color tile. Status badges remain a runtime overlay. The template has no app-tile
+and tray copies. macOS uses only the template alpha; Linux uses the color
+tile. Status badges remain a runtime overlay. The template has no app-tile
 background, so macOS can tint it correctly on either menu-bar appearance.
 `apps/desktop/packaging/mac/background.tiff` is the DMG window background: the
 horizontal wordmark and an arrow from the app to Applications, at 1x and 2x.

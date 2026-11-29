@@ -178,7 +178,7 @@ func collectFiles(root, directory string, currentUID int, files *[]SkillFile, to
 	if err != nil {
 		return err
 	}
-	if err := assertSafePath(directory, directoryInfo, currentUID); err != nil {
+	if err := assertSafeStat(directoryInfo, currentUID); err != nil {
 		return err
 	}
 	if directoryInfo.Mode()&os.ModeSymlink != 0 {
@@ -208,7 +208,7 @@ func collectFiles(root, directory string, currentUID int, files *[]SkillFile, to
 		if err != nil {
 			return err
 		}
-		if err := assertSafePath(absolute, info, currentUID); err != nil {
+		if err := assertSafeStat(info, currentUID); err != nil {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
@@ -229,7 +229,7 @@ func collectFiles(root, directory string, currentUID int, files *[]SkillFile, to
 		if info.Size() > maxFileBytes {
 			return &catalogError{Code: "LOCAL_SKILL_LIMIT_EXCEEDED", Message: "Local Skill contains an oversized file"}
 		}
-		file, err := openSkillFile(absolute)
+		file, err := os.Open(absolute)
 		if err != nil {
 			return err
 		}
@@ -250,7 +250,7 @@ func collectFiles(root, directory string, currentUID int, files *[]SkillFile, to
 		*total += int64(len(content))
 		digest := sha256.Sum256(content)
 		*files = append(*files, SkillFile{
-			RelativePath: relative, Content: content, Executable: skillFileExecutable(absolute, info, content),
+			RelativePath: relative, Content: content, Executable: info.Mode().Perm()&0o111 != 0,
 			SHA256: hex.EncodeToString(digest[:]),
 		})
 	}
@@ -326,7 +326,7 @@ func assertOwnedAndPrivate(root, source string, currentUID int) error {
 	if err != nil {
 		return err
 	}
-	if err := assertSafePath(current, info, currentUID); err != nil {
+	if err := assertSafeStat(info, currentUID); err != nil {
 		return err
 	}
 	for _, segment := range strings.Split(relative, string(filepath.Separator)) {
@@ -338,7 +338,7 @@ func assertOwnedAndPrivate(root, source string, currentUID int) error {
 		if err != nil {
 			return err
 		}
-		if err := assertSafePath(current, info, currentUID); err != nil {
+		if err := assertSafeStat(info, currentUID); err != nil {
 			return err
 		}
 	}
@@ -412,10 +412,10 @@ func readSafeManifestExcerpt(root, source string, currentUID int) string {
 	}
 	path := filepath.Join(source, "SKILL.md")
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || assertSafePath(path, info, currentUID) != nil {
+	if err != nil || !info.Mode().IsRegular() || assertSafeStat(info, currentUID) != nil {
 		return ""
 	}
-	file, err := openSkillFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return ""
 	}

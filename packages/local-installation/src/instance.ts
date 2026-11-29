@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, lstat, readdir } from "node:fs/promises";
-import { windowsPrivatePath } from "./windows-private.js";
 import {
   atomicPrivate,
   privateDirectory,
@@ -239,13 +238,7 @@ export async function initializeInstance(
             options.computerExecutable ??
             process.env.LINGER_COMPUTER_BIN ??
             (releaseDir
-              ? path.join(
-                  releaseDir,
-                  "computer",
-                  process.platform === "win32"
-                    ? "linger-computer.exe"
-                    : "linger-computer",
-                )
+              ? path.join(releaseDir, "computer", "linger-computer")
               : "linger-computer"),
         };
         await privateDirectory(path.dirname(instance.computerConfig));
@@ -307,18 +300,12 @@ export async function withInstanceLock<T>(
   });
   if (
     info &&
-    (!info.isFile() ||
-      info.isSymbolicLink() ||
-      (process.platform !== "win32" && info.uid !== process.getuid?.()))
+    (!info.isFile() || info.isSymbolicLink() || info.uid !== process.getuid?.())
   )
     throw new Error("Unsafe instance lock file");
-  if (info && process.platform === "win32")
-    await windowsPrivatePath(lockFile, "file");
   const database = new DatabaseSync(lockFile);
   try {
-    if (process.platform === "win32")
-      await windowsPrivatePath(lockFile, "file", true);
-    else await chmod(lockFile, 0o600);
+    await chmod(lockFile, 0o600);
     database.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
   } catch (error) {
     database.close();

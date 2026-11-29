@@ -195,9 +195,6 @@ func EnvLookup(environment map[string]string, key string) string {
 func AntigravitySourceHome(environment map[string]string) (string, error) {
 	home := EnvLookup(environment, "HOME")
 	if home == "" {
-		home = EnvLookup(environment, "USERPROFILE")
-	}
-	if home == "" {
 		resolved, err := os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("resolve local Antigravity source home: %w", err)
@@ -205,7 +202,7 @@ func AntigravitySourceHome(environment map[string]string) (string, error) {
 		home = strings.TrimSpace(resolved)
 	}
 	if home == "" {
-		return "", errors.New("local Antigravity source home requires HOME or USERPROFILE")
+		return "", errors.New("local Antigravity source home requires HOME")
 	}
 	absolute, err := filepath.Abs(filepath.Join(home, ".gemini", "antigravity-cli"))
 	if err != nil {

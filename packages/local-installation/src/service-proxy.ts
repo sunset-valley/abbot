@@ -21,7 +21,7 @@ export function systemProxyEnvironment(
   // Read by its literal name: the env inventory check finds only literal reads.
   const proxy = env.LINGER_SYSTEM_HTTPS_PROXY?.trim();
   if (!proxy || env.HTTPS_PROXY?.trim() || env.https_proxy?.trim()) return {};
-  // Windows treats the two spellings as one variable; never set both.
+  // Keep the spelling the environment already uses; never set both.
   const noProxyName =
     env.NO_PROXY === undefined && env.no_proxy !== undefined
       ? "no_proxy"

@@ -6,18 +6,6 @@ import type { Instance } from "./instance.js";
 import { runProcess } from "./process.js";
 import { prepareSourceComputer } from "./source-computer.js";
 vi.mock("./process.js", () => ({ runProcess: vi.fn() }));
-// Fake the Computer CLI and its installer, not Windows' private-path probe.
-vi.mock("./windows-private.js", async (original) => {
-  const actual = await original<typeof import("./windows-private.js")>();
-  const { runProcess } =
-    await vi.importActual<typeof import("./process.js")>("./process.js");
-  const windowsPrivatePath: typeof actual.windowsPrivatePath = (
-    file,
-    kind,
-    repair,
-  ) => actual.windowsPrivatePath(file, kind, repair, runProcess);
-  return { ...actual, windowsPrivatePath };
-});
 const roots: string[] = [];
 afterEach(async () => {
   vi.resetAllMocks();
@@ -70,14 +58,13 @@ test("reuses a suitable installed release without changing global Computer", asy
 });
 test("downloads the checkout-served release when installed Computer is below the work admission minimum", async () => {
   const instance = await fixture();
-  const windows = process.platform === "win32";
-  const shell = windows ? "powershell.exe" : "bash";
-  const url = `http://localhost:31234/install/linger-computer.${windows ? "ps1" : "sh"}`;
+  const shell = "bash";
+  const url = "http://localhost:31234/install/linger-computer.sh";
   const executable = path.join(
     instance.root,
     "computer",
     "bin",
-    windows ? "linger-computer.exe" : "linger-computer",
+    "linger-computer",
   );
   vi.mocked(runProcess).mockImplementation(async (command) => ({
     code: 0,
@@ -90,8 +77,7 @@ test("downloads the checkout-served release when installed Computer is below the
     stderr: "",
   }));
   const fetcher = vi.fn(
-    async (_url: string) =>
-      new Response(windows ? "exit 0\n" : "#!/bin/bash\nexit 0\n"),
+    async (_url: string) => new Response("#!/bin/bash\nexit 0\n"),
   );
   vi.stubGlobal("fetch", fetcher);
   await prepareSourceComputer(instance, new AbortController().signal);

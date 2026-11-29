@@ -26,10 +26,8 @@ describe("CredentialStore", () => {
     expect(credentials.read()).toBeUndefined();
     credentials.write(credential);
     expect(credentials.read()).toEqual(credential);
-    if (process.platform !== "win32") {
-      expect(statSync(file).mode & 0o777).toBe(0o600);
-      expect(statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
-    }
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
     credentials.clear();
     expect(credentials.read()).toBeUndefined();
   });

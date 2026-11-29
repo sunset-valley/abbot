@@ -14,7 +14,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -138,16 +137,12 @@ func (m *HLSMaterializer) resolveTool(cached *string, name, purpose string) (str
 }
 
 func findExecutableInDir(dir, name string) string {
-	exeSuffix := ""
-	if runtime.GOOS == "windows" {
-		exeSuffix = ".exe"
-	}
-	candidate := filepath.Join(dir, name+exeSuffix)
+	candidate := filepath.Join(dir, name)
 	info, err := os.Stat(candidate)
 	if err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+	if info.Mode().Perm()&0o111 == 0 {
 		return ""
 	}
 	return candidate

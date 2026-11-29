@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"runtime"
 	"sync/atomic"
 	"testing"
 )
@@ -24,17 +23,6 @@ func (c *fakeController) Status(context.Context) (map[string]any, error) {
 func controlTestDirectory(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
-	if runtime.GOOS == "windows" {
-		lease, err := AcquireLease(context.Background(), directory)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := lease.Release(context.Background()); err != nil {
-				t.Error(err)
-			}
-		})
-	}
 	return directory
 }
 func (c *fakeController) Runtimes(context.Context) (any, error) { return []any{}, nil }

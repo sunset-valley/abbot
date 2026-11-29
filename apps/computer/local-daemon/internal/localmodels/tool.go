@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,7 +102,7 @@ type Tool struct {
 // commandArgs builds one tool invocation the way the installer runs it: the
 // sealed kit on PYTHONPATH and as the working directory, no user site
 // packages, no bytecode writes into the sealed kit, forced UTF-8 mode so Python
-// never falls back to a legacy Windows ANSI code page, per-home isolated
+// never falls back to a locale code page, per-home isolated
 // LOCALMODELS_* directories and Bifrost address, and PI_CODING_AGENT_DIR aligned
 // with the Pi profile the Daemon discovers. When model-source.json exists
 // (byok, subscription, or local), PI_CODING_AGENT_DIR is isolated through the
@@ -225,55 +224,17 @@ func newerHarnessPiDirs(stateDir, bundledVersion string) []string {
 }
 
 func appendBundledPiPath(effective map[string]string, stateDir, bundledBinDir, bundledVersion string) {
-	pathKey := "PATH"
-	var existing []string
-	if runtime.GOOS == "windows" {
-		var keys []string
-		for key := range effective {
-			if strings.EqualFold(key, "PATH") {
-				keys = append(keys, key)
-			}
-		}
-		slices.Sort(keys)
-		if len(keys) > 0 {
-			pathKey = keys[0]
-			for _, key := range keys {
-				if key == "PATH" {
-					pathKey = "PATH"
-					break
-				}
-			}
-			for _, key := range keys {
-				if value := effective[key]; value != "" {
-					existing = append(existing, filepath.SplitList(value)...)
-				}
-				if key != pathKey {
-					delete(effective, key)
-				}
-			}
-		}
-	} else if value := effective["PATH"]; value != "" {
-		existing = filepath.SplitList(value)
+	var candidates []string
+	if value := effective["PATH"]; value != "" {
+		candidates = filepath.SplitList(value)
 	}
-
-	candidates := append([]string(nil), existing...)
 	userHome := workspace.EnvLookup(effective, "HOME")
-	if userHome == "" {
-		userHome = workspace.EnvLookup(effective, "USERPROFILE")
-	}
 	if userHome == "" {
 		userHome, _ = os.UserHomeDir()
 	}
 	if userHome != "" {
 		if localBin := filepath.Join(userHome, ".local", "bin"); dirExists(localBin) {
 			candidates = append(candidates, localBin)
-		}
-	}
-	if runtime.GOOS == "windows" {
-		if appData := workspace.EnvLookup(effective, "APPDATA"); appData != "" {
-			if npmBin := filepath.Join(appData, "npm"); dirExists(npmBin) {
-				candidates = append(candidates, npmBin)
-			}
 		}
 	}
 	candidates = append(candidates, newerHarnessPiDirs(stateDir, bundledVersion)...)
@@ -287,20 +248,17 @@ func appendBundledPiPath(effective map[string]string, stateDir, bundledBinDir, b
 			continue
 		}
 		normalized := filepath.Clean(trimmed)
-		if runtime.GOOS == "windows" {
-			normalized = strings.ToLower(normalized)
-		}
 		if _, dup := seen[normalized]; dup {
 			continue
 		}
 		seen[normalized] = struct{}{}
 		deduped = append(deduped, entry)
 	}
-	effective[pathKey] = strings.Join(deduped, string(os.PathListSeparator))
+	effective["PATH"] = strings.Join(deduped, string(os.PathListSeparator))
 }
 
 func ensureStableBundledPiBinDir(stateDir, bundledBinDir string) string {
-	if runtime.GOOS == "windows" || stateDir == "" || bundledBinDir == "" || !filepath.IsAbs(stateDir) || !filepath.IsAbs(bundledBinDir) {
+	if stateDir == "" || bundledBinDir == "" || !filepath.IsAbs(stateDir) || !filepath.IsAbs(bundledBinDir) {
 		return bundledBinDir
 	}
 	target := filepath.Clean(filepath.Join(bundledBinDir, "pi"))
@@ -560,13 +518,9 @@ func toolsDirFromGatewayPiProfile(piDir string) string {
 
 // defaultLegacyToolsDir is localmodels' own default tools directory,
 // TOOLS_DIR = ~/.local/share/localmodels/tools expanded the way Python's
-// expanduser does: USERPROFILE on Windows, HOME elsewhere.
+// expanduser does.
 func defaultLegacyToolsDir(baseEnv map[string]string) string {
-	homeKey := "HOME"
-	if runtime.GOOS == "windows" {
-		homeKey = "USERPROFILE"
-	}
-	home := workspace.EnvLookup(baseEnv, homeKey)
+	home := workspace.EnvLookup(baseEnv, "HOME")
 	if home == "" || !filepath.IsAbs(home) {
 		return ""
 	}

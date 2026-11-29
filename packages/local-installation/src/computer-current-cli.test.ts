@@ -18,11 +18,9 @@ vi.mock("./localmodels-tool.js", () => ({
     }),
   }),
 }));
-vi.mock("./process.js", async (original) => {
-  const actual = await original<typeof import("./process.js")>();
-  const { withComputerFixture } = await import("./test-support/computer.js");
-  return { ...actual, runProcess: withComputerFixture(actual.runProcess) };
-});
+vi.mock("./process.js", async (original) => ({
+  ...(await original<typeof import("./process.js")>()),
+}));
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(
@@ -32,11 +30,9 @@ afterEach(async () => {
 
 // Synthetic process contract from Computer 0.40's published login/daemon help.
 // Login starts the daemon; connection/reconciliation can finish after it returns.
-// On Windows this lifecycle runs dozens of real PowerShell ACL checks.
 it(
   "enrolls and starts the current Computer CLI automatically",
   enrollAndRestartCurrentComputer,
-  process.platform === "win32" ? 180_000 : undefined,
 );
 
 async function enrollAndRestartCurrentComputer() {

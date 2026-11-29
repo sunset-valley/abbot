@@ -16,10 +16,6 @@ import {
   verifySource,
   nativeLibraryChanges,
   createRuntimeArchive,
-  WINDOWS_POSTGRES,
-  WINDOWS_RUNTIME,
-  SOURCES,
-  windowsRuntimeFiles,
 } from "./prepare-native-postgres.mjs";
 
 describe("native PostgreSQL publisher", () => {
@@ -34,9 +30,7 @@ describe("native PostgreSQL publisher", () => {
     );
     expect(() => assertTarget("linux-x64", "darwin-arm64")).toThrow("host");
     expect(assertTarget("linux-x64", "linux-x64")).toBe("linux-x64");
-    // pgvector for Windows needs MSVC, so Windows also builds on Windows.
-    expect(() => assertTarget("win32-x64", "linux-x64")).toThrow("host");
-    expect(assertTarget("win32-x64", "win32-x64")).toBe("win32-x64");
+    expect(() => assertTarget("win32-x64", "win32-x64")).toThrow("Unsupported");
   });
   it("rejects traversal, absolute paths and unexpected archive roots", () => {
     for (const entry of [
@@ -50,41 +44,6 @@ describe("native PostgreSQL publisher", () => {
       assertArchiveEntries(["pg/", "pg/src/file"], "pg"),
     ).not.toThrow();
   });
-});
-
-it("pins Windows PostgreSQL to the same release as the source build", () => {
-  expect(WINDOWS_POSTGRES.version).toBe(SOURCES.postgres.version);
-  expect(WINDOWS_POSTGRES.url).toContain(
-    `postgresql-${SOURCES.postgres.version}-1-windows-x64-binaries.zip`,
-  );
-  // EDB entries sit under one root; pgAdmin and StackBuilder stay out.
-  expect(() =>
-    assertArchiveEntries(
-      ["pgsql/bin/postgres.exe", "pgsql/pgAdmin 4/x.py"],
-      WINDOWS_POSTGRES.root,
-    ),
-  ).not.toThrow();
-  expect(WINDOWS_POSTGRES.keep).not.toContain("pgAdmin 4");
-});
-
-it("ships the newest x64 Visual C++ runtime the EDB zip leaves out", async () => {
-  const redist = mkdtempSync(path.join(os.tmpdir(), "vc-redist-"));
-  try {
-    await expect(windowsRuntimeFiles(undefined)).rejects.toThrow(
-      "Native Tools Command Prompt",
-    );
-    for (const crt of ["Microsoft.VC142.CRT", "Microsoft.VC143.CRT"])
-      mkdirSync(path.join(redist, "x64", crt), { recursive: true });
-    mkdirSync(path.join(redist, "x64", "Microsoft.VC143.OPENMP"));
-    expect(await windowsRuntimeFiles(redist)).toEqual(
-      WINDOWS_RUNTIME.map((name) =>
-        path.join(redist, "x64", "Microsoft.VC143.CRT", name),
-      ),
-    );
-    expect(WINDOWS_RUNTIME).toContain("vcruntime140.dll");
-  } finally {
-    rmSync(redist, { recursive: true, force: true });
-  }
 });
 
 it("relocates only actual Mach-O dependencies, ignoring static archive member headers", () => {

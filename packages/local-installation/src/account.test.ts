@@ -1,11 +1,4 @@
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  writeFile,
-  rm,
-  symlink,
-} from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -189,17 +182,8 @@ it("rejects nonprivate or linked credential files before network activity", asyn
   const f = await fixture();
   const target = path.join(f.instance.root, "target");
   const instance = { ...f.instance };
-  if (process.platform === "win32") {
-    // A junction exercises reparse-point rejection without needing permission
-    // to create a Windows file symlink.
-    await mkdir(target);
-    await writeFile(path.join(target, path.basename(f.file)), "{}");
-    instance.root = path.join(f.instance.root, "junction");
-    await symlink(target, instance.root, "junction");
-  } else {
-    await writeFile(target, "{}", { mode: 0o600 });
-    await symlink(target, f.file);
-  }
+  await writeFile(target, "{}", { mode: 0o600 });
+  await symlink(target, f.file);
   vi.stubGlobal("fetch", vi.fn());
   await expect(ensureLocalAccount(instance, f.signal, owner)).rejects.toThrow(
     /private/,
@@ -588,15 +572,8 @@ it("preProvisionLocalAccount ignores invalid or unsafe files so ensureLocalAccou
   await rm(f.file);
   const target = path.join(f.instance.root, "target");
   const instance = { ...f.instance };
-  if (process.platform === "win32") {
-    await mkdir(target);
-    await writeFile(path.join(target, path.basename(f.file)), "{}");
-    instance.root = path.join(f.instance.root, "junction");
-    await symlink(target, instance.root, "junction");
-  } else {
-    await writeFile(target, "{}", { mode: 0o600 });
-    await symlink(target, f.file);
-  }
+  await writeFile(target, "{}", { mode: 0o600 });
+  await symlink(target, f.file);
   await expect(
     preProvisionLocalAccount(instance, f.signal, owner),
   ).resolves.toBeUndefined();

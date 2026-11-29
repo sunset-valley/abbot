@@ -74,7 +74,6 @@ async function collectChildren(pid, descendants) {
 }
 function commandOutput(command, arguments_, cwd, timeoutMs = 15_000) {
   return new Promise((resolve, reject) => {
-    const grouped = process.platform !== "win32";
     const descendants = new Set();
     let timedOut = false;
     let terminated = false;
@@ -92,7 +91,7 @@ function commandOutput(command, arguments_, cwd, timeoutMs = 15_000) {
       );
     const outputLimit = 1024 * 1024;
     const kill = (signal) => {
-      if (grouped && child.pid) {
+      if (child.pid) {
         try {
           process.kill(-child.pid, signal);
         } catch {
@@ -116,7 +115,7 @@ function commandOutput(command, arguments_, cwd, timeoutMs = 15_000) {
     // necessary to terminate descendants on platforms without /proc.
     const child = spawn(command, arguments_, {
       cwd,
-      detached: grouped,
+      detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     const cleanup = () => {

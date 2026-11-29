@@ -107,7 +107,7 @@ describe("freePort UDP dual-stack probing", () => {
         openUdp4Ports: [...mockDgram.openUdp4].map((entry) => entry.boundPort),
       });
       if (socket.type === "udp4" && port === 0) return { assignedPort: 55_123 };
-      // Simulate Windows close+rebind failure: an explicit bind on 127.0.0.1:55123 fails.
+      // Simulate a close+rebind failure: an explicit bind on 127.0.0.1:55123 fails.
       if (socket.type === "udp4" && port === 55_123)
         return { errorCode: "EADDRINUSE" };
       return {};

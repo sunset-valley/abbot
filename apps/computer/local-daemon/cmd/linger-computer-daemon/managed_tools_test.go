@@ -4,15 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestManagedToolsDaemonEnvironment(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("managed business CLI support starts on Linux")
-	}
 	root := t.TempDir()
 	executable := filepath.Join(root, "daemon", "linger-computer-daemon")
 	node := filepath.Join(root, "runtime", "bin", "node")

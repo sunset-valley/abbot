@@ -101,7 +101,7 @@ func permissionCode(err error) string {
 }
 
 func TestComputerPermissionsOutsideMacOSReportNoSubjects(t *testing.T) {
-	for _, platform := range []string{"linux", "windows"} {
+	for _, platform := range []string{"linux"} {
 		fixture := newPermissionFixture(platform, true, true)
 		status, err := fixture.service.ComputerPermission(t.Context(), "status", "", "")
 		if err != nil || status.Platform != platform || status.Host != "desktop" || status.Subjects == nil || len(status.Subjects) != 0 {

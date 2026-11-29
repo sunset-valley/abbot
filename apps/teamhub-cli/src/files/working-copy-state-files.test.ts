@@ -55,7 +55,7 @@ describe("pinned working-copy metadata", () => {
     await expect(
       files.withPinnedDirectory(async (pinned) => {
         await rename(files.key, files.key + "-moved");
-        await symlink(outside, files.key, "junction");
+        await symlink(outside, files.key);
         await pinned.write(STATE_FILE, Buffer.from("must not escape"));
       }),
     ).rejects.toMatchObject({ code: "state_unavailable" });
@@ -72,7 +72,7 @@ describe("pinned working-copy metadata", () => {
       files.withPinnedDirectory(async (pinned) => {
         await pinned.write(STATE_FILE, Buffer.from("original receipt"));
         await rename(path.join(root, ".teamhub"), path.join(root, "moved"));
-        await symlink(outside, path.join(root, ".teamhub"), "junction");
+        await symlink(outside, path.join(root, ".teamhub"));
         await pinned.write(STATE_FILE, Buffer.from("must not escape"));
       }),
     ).rejects.toMatchObject({ code: "state_unavailable" });

@@ -11,8 +11,6 @@ import {
 import path from "node:path";
 import {
   createHostFileExclusive,
-  isWindowsFileSharingError,
-  protectWindowsDirectories,
   replaceHostFile,
   syncHostDirectory,
 } from "./host-file-system.js";
@@ -50,7 +48,6 @@ export function createHostTeamHubWorkingCopyStateFiles(input: {
   const privateDirectories = [
     ...new Set([path.join(workspace, ".teamhub"), baseDirectory, directory]),
   ];
-  let protectedIdentity = "";
   const filename = (root: string, value: string) => {
     if (!/^[0-9a-f]{64}\.json$/u.test(value))
       throw new TeamHubFileError(
@@ -63,17 +60,7 @@ export function createHostTeamHubWorkingCopyStateFiles(input: {
     input.signal.throwIfAborted();
     if ((await realpath(workspace).catch(() => "")) !== workspace)
       throw invalidStateDirectory();
-    const identities = [];
-    for (const entry of privateDirectories) {
-      await ensurePrivateDirectory(entry);
-      const metadata = await lstat(entry, { bigint: true });
-      identities.push(`${metadata.dev}:${metadata.ino}`);
-    }
-    const identity = identities.join("/");
-    if (identity !== protectedIdentity) {
-      await protectWindowsDirectories(privateDirectories);
-      protectedIdentity = identity;
-    }
+    for (const entry of privateDirectories) await ensurePrivateDirectory(entry);
   };
   const createFiles = (
     root: string,
@@ -229,9 +216,6 @@ export function createHostTeamHubWorkspaceFiles(input: {
   }[];
 }): TeamHubWorkspaceFiles {
   const root = createSingleRootWorkspaceFiles(input);
-  const insensitivePaths =
-    process.platform === "win32" ||
-    /^(?:[A-Za-z]:[\\/]|\\\\)/u.test(input.runtimeWorkspacePath);
   const mappings = (input.writableMappings ?? [])
     .map((mapping) => ({
       prefix: normalizeWorkspaceLogicalPath(mapping.relativePath),
@@ -243,14 +227,10 @@ export function createHostTeamHubWorkspaceFiles(input: {
     }))
     .sort((a, b) => b.prefix.length - a.prefix.length);
   const resolve = (value: string) => {
-    const prefix = input.runtimeWorkspacePath.replace(/[\\/]+$/u, "");
+    const prefix = input.runtimeWorkspacePath.replace(/\/+$/u, "");
     const normalized = root.normalize(`${prefix}/${value}`);
     const mapping = mappings.find((candidate) =>
-      insensitivePaths
-        ? normalized
-            .toLowerCase()
-            .startsWith(`${candidate.prefix.toLowerCase()}/`)
-        : normalized.startsWith(`${candidate.prefix}/`),
+      normalized.startsWith(`${candidate.prefix}/`),
     );
     return mapping
       ? {
@@ -283,12 +263,7 @@ function createSingleRootWorkspaceFiles(input: {
   readonly signal: AbortSignal;
 }): TeamHubWorkspaceFiles {
   const hostRoot = path.resolve(input.workspacePath);
-  const windowsPaths = /^(?:[A-Za-z]:[\\/]|\\\\)/u.test(
-    input.runtimeWorkspacePath,
-  );
-  const windowsNames = process.platform === "win32" || windowsPaths;
-  const runtimePath = windowsPaths ? path.win32 : path.posix;
-  const runtimeRoot = runtimePath.resolve(input.runtimeWorkspacePath);
+  const runtimeRoot = path.posix.resolve(input.runtimeWorkspacePath);
   const runtimeRoots = [runtimeRoot];
   if (runtimeRoot === hostRoot) runtimeRoots.push(realpathSync(hostRoot));
   const reserved = [".agents", ".teamhub", ...input.readOnlyPaths].map(
@@ -306,21 +281,10 @@ function createSingleRootWorkspaceFiles(input: {
         "File path must be normalized and inside the Runtime workspace",
       );
     }
-    if (windowsNames && filePath.split("/").some(invalidWindowsSegment)) {
-      throw new TeamHubFileError(
-        "invalid_path",
-        "File path contains an invalid Windows name",
-      );
-    }
-    const comparisonPath = windowsNames ? filePath.toLowerCase() : filePath;
     if (
-      reserved.some((prefix) => {
-        const candidate = windowsNames ? prefix.toLowerCase() : prefix;
-        return (
-          comparisonPath === candidate ||
-          comparisonPath.startsWith(`${candidate}/`)
-        );
-      })
+      reserved.some(
+        (prefix) => filePath === prefix || filePath.startsWith(`${prefix}/`),
+      )
     ) {
       throw new TeamHubFileError(
         "forbidden",
@@ -384,26 +348,16 @@ function createSingleRootWorkspaceFiles(input: {
   };
   return {
     normalize(value) {
-      const absolute = windowsPaths ? value.replaceAll("\\", "/") : value;
       const matchingRoot = runtimeRoots
-        .map((root) =>
-          (windowsPaths ? root.replaceAll("\\", "/") : root).replace(
-            /\/$/u,
-            "",
-          ),
-        )
-        .find((root) =>
-          windowsPaths
-            ? absolute.toLowerCase().startsWith(`${root.toLowerCase()}/`)
-            : absolute.startsWith(`${root}/`),
-        );
+        .map((root) => root.replace(/\/$/u, ""))
+        .find((root) => value.startsWith(`${root}/`));
       if (!matchingRoot) {
         throw new TeamHubFileError(
           "invalid_path",
           "File path is outside the Runtime workspace",
         );
       }
-      return validate(absolute.slice(matchingRoot.length + 1));
+      return validate(value.slice(matchingRoot.length + 1));
     },
     read,
     async inspect(filePath) {
@@ -466,14 +420,7 @@ function createSingleRootWorkspaceFiles(input: {
             },
           );
         } else {
-          await replaceHostFile(
-            temporary,
-            inspected.target,
-            verifyTarget,
-          ).catch((error: unknown) => {
-            if (isWindowsFileSharingError(error)) throw fileInUse();
-            throw error;
-          });
+          await replaceHostFile(temporary, inspected.target, verifyTarget);
         }
         await syncHostDirectory(path.dirname(inspected.target));
       } finally {
@@ -496,12 +443,6 @@ async function ensurePrivateDirectory(directory: string): Promise<void> {
     throw invalidStateDirectory();
 }
 
-const invalidWindowsSegment = (segment: string): boolean =>
-  /[<>:"|?*]/u.test(segment) ||
-  [...segment].some((character) => character.charCodeAt(0) < 32) ||
-  /[. ]$/u.test(segment) ||
-  /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(segment);
-
 const invalidStateDirectory = () =>
   new TeamHubFileError(
     "state_unavailable",
@@ -517,14 +458,6 @@ const changed = () =>
   new TeamHubFileError(
     "file_changed",
     "Local file changed while downloading; preserve the changes before trying again",
-  );
-
-// Windows keeps a file another program has open, such as an Excel workbook,
-// from being replaced until that program closes it.
-const fileInUse = () =>
-  new TeamHubFileError(
-    "file_in_use",
-    "Local file is open in another program; close it and try again",
   );
 
 async function readPinnedStateFile(

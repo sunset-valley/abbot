@@ -13,12 +13,6 @@ kill_delay = "12s"
 send_interrupt = true
 stop_on_error = true
 
-# Windows runs only files with an executable extension; native installs on
-# Windows build and run TeamHub through air too.
-[build.windows]
-cmd = "go build -o ./.local/air/teamhub.exe ./cmd/teamhub"
-entrypoint = ["./.local/air/teamhub.exe"]
-
 [log]
 time = true
 

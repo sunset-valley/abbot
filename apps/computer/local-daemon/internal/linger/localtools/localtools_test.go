@@ -314,7 +314,7 @@ func runToolFixture(mode string) {
 			}
 			switch request.Params.Name {
 			case "check_permissions":
-				if (runtime.GOOS == "windows" && len(request.Params.Arguments) != 0) || (runtime.GOOS != "windows" && request.Params.Arguments["prompt"] != false) {
+				if request.Params.Arguments["prompt"] != false {
 					os.Exit(24)
 				}
 				source := "driver-daemon"

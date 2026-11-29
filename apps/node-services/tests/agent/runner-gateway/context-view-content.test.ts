@@ -135,8 +135,7 @@ describe("Context View content", () => {
     expect(
       files.map((file: { relative_path: string }) => file.relative_path),
     ).toEqual(["MEMORY.md", "notes/run.sh"]);
-    if (process.platform !== "win32")
-      expect(files[1]).toMatchObject({ executable: true });
+    expect(files[1]).toMatchObject({ executable: true });
 
     const file = await views.handle(
       token(url),

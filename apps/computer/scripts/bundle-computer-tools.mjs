@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
@@ -17,13 +16,10 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import tar from "tar-stream";
-import yauzl from "yauzl";
 
-const execFileAsync = promisify(execFile);
 const computerRoot = fileURLToPath(new URL("../", import.meta.url));
 export const COMPUTER_TOOL_VERSIONS = Object.freeze({
   playwright: "0.0.83",
@@ -31,8 +27,8 @@ export const COMPUTER_TOOL_VERSIONS = Object.freeze({
   cua: "0.35.4",
   quickjs: "3.6.2",
 });
-export const piRuntimeEntry = (target) =>
-  target.startsWith("win32-") ? "bin/pi.exe" : "bin/pi";
+/** The bundled Pi launcher, the same path on every release target. */
+export const piRuntimeEntry = () => "bin/pi";
 // The entry imports the three sibling modules. Plain scripts need no
 // optional QuickJS extensions; the bundled Pi also loads the base VM.
 const quickjsFiles = [
@@ -47,14 +43,13 @@ const quickjsFiles = [
 export const QUICKJS_TOOL_ASSETS = Object.freeze(
   quickjsFiles.map((name) => `node_modules/quickjs-wasi/${name}`),
 );
-// Pinned Cua desktop drivers per release target. Windows drives the signed-in
-// desktop through the standalone driver; it needs no app bundle or SDK.
+// Pinned Cua desktop drivers per release target.
 const cuaArchive = (name, sha256, entry, required) =>
   Object.freeze({
     name,
     sha256,
     url: `https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.35.4/${name}`,
-    root: `${name.replace(/\.(tar\.gz|zip)$/u, "")}/`,
+    root: `${name.replace(/\.tar\.gz$/u, "")}/`,
     entry,
     required,
   });
@@ -67,18 +62,6 @@ const darwinCua = cuaArchive(
 export const CUA_ARCHIVES = Object.freeze({
   "darwin-arm64": darwinCua,
   "darwin-x64": darwinCua,
-  "win32-x64": cuaArchive(
-    "cua-driver-rs-0.35.4-windows-x86_64.zip",
-    "823ca4b340ca85301dd65f116cfb26282c40a66f1fc465a225ee103b6b74af5b",
-    "cua/cua-driver.exe",
-    ["cua/cua-driver.exe"],
-  ),
-  "win32-arm64": cuaArchive(
-    "cua-driver-rs-0.35.4-windows-arm64.zip",
-    "fdbbbc27f814bb850c359268f977a61d0fbd89eb1d2776e3762d36f1a752dd02",
-    "cua/cua-driver.exe",
-    ["cua/cua-driver.exe"],
-  ),
 });
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -329,19 +312,13 @@ async function ensureCuaArchive(release, cacheDirectory) {
   return archive;
 }
 
-// The MCP proxy and signed app are the only macOS Cua execution paths; the
-// standalone driver is the only Windows one. SDK libraries, Node bindings, the
-// UIA and cursor-theme helpers, and headers are not loaded, so they are not
-// shipped.
+// The MCP proxy and signed app are the only macOS Cua execution paths. SDK
+// libraries, Node bindings, the cursor-theme helpers, and headers are not
+// loaded, so they are not shipped.
 const keptCuaFile = (relative) =>
   relative.startsWith("CuaDriver.app/") ||
   relative === "CuaDriver.app" ||
-  [
-    "cua-driver",
-    "cua-driver.exe",
-    "LICENSE",
-    "THIRD_PARTY_NOTICES.md",
-  ].includes(relative);
+  ["cua-driver", "LICENSE", "THIRD_PARTY_NOTICES.md"].includes(relative);
 
 const cuaRelativePath = (release, name) => {
   if (!name.startsWith(release.root))
@@ -358,45 +335,7 @@ const cuaRelativePath = (release, name) => {
   return relative;
 };
 
-async function extractCuaZip(release, archive, destination) {
-  const zip = await promisify(yauzl.open)(archive, {
-    lazyEntries: true,
-    decodeStrings: true,
-  });
-  try {
-    await new Promise((resolve, reject) => {
-      zip.on("error", reject);
-      zip.on("end", resolve);
-      zip.on("entry", (entry) => {
-        (async () => {
-          const relative = cuaRelativePath(release, entry.fileName);
-          const directory = entry.fileName.endsWith("/");
-          if (!relative || directory || !keptCuaFile(relative)) return;
-          // Unix mode bits in the high word mark links; refuse them.
-          if (((entry.externalFileAttributes >>> 16) & 0o170000) === 0o120000)
-            throw new Error("Cua archive links are not permitted");
-          const target = path.join(destination, relative);
-          await mkdir(path.dirname(target), { recursive: true });
-          const stream = await promisify(zip.openReadStream.bind(zip))(entry);
-          await pipeline(
-            stream,
-            createWriteStream(target, {
-              flags: "wx",
-              mode: relative.endsWith(".exe") ? 0o755 : 0o644,
-            }),
-          );
-        })().then(() => zip.readEntry(), reject);
-      });
-      zip.readEntry();
-    });
-  } finally {
-    zip.close();
-  }
-}
-
 async function extractCua(release, archive, destination) {
-  if (release.name.endsWith(".zip"))
-    return extractCuaZip(release, archive, destination);
   const extract = tar.extract();
   extract.on("entry", (header, stream, next) => {
     (async () => {
@@ -501,35 +440,9 @@ const posixPiLauncherScript = [
   "",
 ].join("\n");
 
-async function stagePiLauncher(root, target) {
+async function stagePiLauncher(root) {
   await mkdir(path.join(root, "bin"), { recursive: true });
-  const output = path.join(root, piRuntimeEntry(target));
-  if (target.startsWith("win32-")) {
-    const goarch = target === "win32-arm64" ? "arm64" : "amd64";
-    await execFileAsync(
-      "go",
-      [
-        "build",
-        "-trimpath",
-        "-buildvcs=false",
-        "-ldflags",
-        "-s -w",
-        "-o",
-        output,
-        "./cmd/linger-pi-launcher",
-      ],
-      {
-        cwd: path.join(computerRoot, "local-daemon"),
-        env: {
-          ...process.env,
-          CGO_ENABLED: "0",
-          GOOS: "windows",
-          GOARCH: goarch,
-        },
-      },
-    );
-    return;
-  }
+  const output = path.join(root, piRuntimeEntry());
   await writeFile(output, posixPiLauncherScript, { mode: 0o755 });
   await chmod(output, 0o755);
 }
@@ -552,7 +465,7 @@ export async function stageComputerTools(
     path.join(computerRoot, "tools/pi-mcp.mjs"),
     path.join(root, "extensions/pi-mcp.mjs"),
   );
-  await stagePiLauncher(root, target);
+  await stagePiLauncher(root);
   const cua = CUA_ARCHIVES[target];
   if (cua)
     await extractCua(
@@ -567,7 +480,7 @@ export async function stageComputerTools(
     target,
     playwright_entry: "node_modules/@playwright/mcp/cli.js",
     pi_extension: "extensions/pi-mcp.mjs",
-    pi_entry: piRuntimeEntry(target),
+    pi_entry: piRuntimeEntry(),
     cua_entry: cua?.entry ?? "",
     packages,
     assets,
@@ -597,7 +510,7 @@ export async function validatedComputerToolAssets(bundle, target) {
   if (
     manifest.playwright_entry !== "node_modules/@playwright/mcp/cli.js" ||
     manifest.pi_extension !== "extensions/pi-mcp.mjs" ||
-    manifest.pi_entry !== piRuntimeEntry(target) ||
+    manifest.pi_entry !== piRuntimeEntry() ||
     manifest.cua_entry !== (CUA_ARCHIVES[target]?.entry ?? "")
   )
     throw new Error("Invalid Computer tool entrypoints");
@@ -619,7 +532,7 @@ export async function validatedComputerToolAssets(bundle, target) {
       throw new Error("Computer tool entrypoint is missing");
   }
   const piAsset = expected.find((asset) => asset.path === manifest.pi_entry);
-  if (!target.startsWith("win32-") && !(piAsset.mode & 0o111))
+  if (!(piAsset.mode & 0o111))
     throw new Error("Computer tool Pi entrypoint is not executable");
   return [
     "cli/computer-tools/manifest.json",

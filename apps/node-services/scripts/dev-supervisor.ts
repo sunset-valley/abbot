@@ -104,7 +104,7 @@ function spawnCompiledNodeServices(): NodeServicesChild {
       path.join(packageRoot, "dist/main.js"),
       "--wait-teamhub",
     ],
-    { stdio: "inherit", windowsHide: true },
+    { stdio: "inherit" },
   );
 }
 

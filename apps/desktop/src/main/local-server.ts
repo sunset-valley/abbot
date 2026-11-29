@@ -16,6 +16,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   statfs,
@@ -35,10 +36,7 @@ import {
   readLocalIdentity,
   readLocalLogin,
 } from "@linger/local-installation/account";
-import {
-  extractArchiveFallback,
-  tarCommand,
-} from "@linger/local-installation/archive";
+import { extractArchiveFallback } from "@linger/local-installation/archive";
 import { downloadInRegion } from "@linger/local-installation/region";
 import { latestLegacyBackup } from "@linger/local-installation/legacy-database";
 import { legacyMigrationPending } from "@linger/local-installation/home";
@@ -63,7 +61,7 @@ import {
 } from "@linger/local-installation/setup-plan";
 import {
   removeRetrying,
-  renameRetrying,
+  renameUnlessCancelled,
 } from "@linger/local-installation/fs-retry";
 import {
   markNativeRuntimeVerified,
@@ -79,11 +77,6 @@ import {
   teamhubBinaryStampsFile,
 } from "@linger/local-installation/teamhub-binaries";
 import { redact } from "@linger/local-installation/redaction";
-import {
-  windowsPrivateLocation,
-  windowsPrivateRefusal,
-  type WindowsPrivateRefusal,
-} from "@linger/local-installation/windows-private";
 import { adoptUserEnvironment } from "@linger/local-installation/user-environment";
 
 import {
@@ -189,8 +182,8 @@ export function hasNativePostgres(
   target: string,
   environment: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  // A bundled archive (Windows) must also be there; it is named relative to
-  // the installer, or absolute in the environment.
+  // A source that names a bundled archive needs it on disk; it is named
+  // relative to the installer, or absolute in the environment.
   const covers = (sources: unknown) =>
     Array.isArray(sources) &&
     sources.some((source) => {
@@ -307,7 +300,7 @@ export type LocalServerWaiting = "runtime";
 export type RuntimeLoginMethod = "browser" | "device";
 
 export interface LocalServerStatus {
-  // Source installs ship for macOS arm64, Linux x64 and Windows x64 only, and need the
+  // Source installs ship for macOS arm64 and Linux x64 only, and need the
   // pinned source package or a developer checkout.
   readonly available: boolean;
   readonly phase: LocalServerPhase;
@@ -341,9 +334,6 @@ export interface LocalServerStatus {
   // Where this installation moved the data of the earlier Simplex app,
   // which it could not upgrade.
   readonly legacyBackup?: string;
-  // While failed because the installer refused a folder as not private
-  // (Windows): its code and reason.
-  readonly refusal?: WindowsPrivateRefusal;
   // While failed for a reason the page words itself.
   readonly failure?: LocalServerFailure;
 }
@@ -369,7 +359,7 @@ export interface LocalServerOptions {
   // The bundled installer (installer.js, web/, native-process-worker.mjs).
   readonly installerDirectory: string;
   // Shared bundled Node.js executable shipped with Computer tools
-  // (resources/runtime/bin/node(.exe)), reused for Native services.
+  // (resources/runtime/bin/node), reused for Native services.
   readonly bundledNodePath?: string;
   readonly sourceArchive?: SourceArchive;
   readonly sourceDependencies?: SourceDependencies;
@@ -403,14 +393,6 @@ export interface LocalServerOptions {
   readonly freeBytes?: number;
   // Read-only free-space lookup for the install location; freeDiskBytes by default.
   readonly freeDiskBytes?: (directory: string) => Promise<number | undefined>;
-  // Where the Desktop Computer daemon stores its config and state
-  // (<userData>/computer); validated on Windows during setup preflight so
-  // private-path validation failures (such as symlink/junction ancestors or
-  // foreign target ownership) fail immediately instead of after installation.
-  readonly daemonDirectory?: string;
-  // Checks Windows private-path safety for a candidate directory without
-  // creating it or mutating ACLs; windowsPrivateLocation by default on Windows.
-  readonly checkPrivateLocation?: (directory: string) => Promise<void>;
   // How long setup waits for the Another Me; AGENTS_TIMEOUT_MS by default.
   readonly agentsTimeoutMs?: number;
   // Opens the runtime's sign-in page in the browser.
@@ -515,7 +497,7 @@ export function legacyMigrationResult(
     }),
   };
 }
-const NATIVE_TARGETS = new Set(["darwin-arm64", "linux-x64", "win32-x64"]);
+const NATIVE_TARGETS = new Set(["darwin-arm64", "linux-x64"]);
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
 // The free space a first installation asks for, as the installer advises.
@@ -568,7 +550,6 @@ export class LocalServerModule implements Module {
   #locationRejectedPath: string | undefined;
   #locationFreeBytes: number | undefined;
   #locationChoiceSeq = 0;
-  #refusal: WindowsPrivateRefusal | undefined;
   #failure: LocalServerFailure | undefined;
   #waiting: LocalServerWaiting | undefined;
   #node: Promise<string> | undefined;
@@ -778,8 +759,6 @@ export class LocalServerModule implements Module {
         ],
         {
           detached: true,
-          // A detached Windows process otherwise opens its own console window.
-          windowsHide: true,
           stdio: ["ignore", output, output],
           env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
         },
@@ -887,9 +866,9 @@ export class LocalServerModule implements Module {
     signal.throwIfAborted();
     const bundle = await this.#bundledRuntime(installerDirectory);
     signal.throwIfAborted();
-    const spec = this.#sharedNodeSpec(bundle, false);
+    const spec = this.#sharedNodeSpec(bundle);
     if (!spec) return;
-    const source = this.#sharedBundledNodePath(false, installerDirectory);
+    const source = this.#sharedBundledNodePath(installerDirectory);
     if (!source) return;
     const directory = this.#desktopDirectory("node", `v${spec.version}`);
     const relativeBinary = path.join("bin", "node");
@@ -900,7 +879,6 @@ export class LocalServerModule implements Module {
       directory,
       relativeBinary,
       spec.sha256,
-      false,
       signal,
     );
     if (copied) {
@@ -1058,7 +1036,6 @@ export class LocalServerModule implements Module {
       ...(this.#byokCheck ? { byokCheck: this.#byokCheck } : {}),
       ...(this.#byokModels ? { byokModels: this.#byokModels } : {}),
       ...(this.#legacyBackup ? { legacyBackup: this.#legacyBackup } : {}),
-      ...(this.#refusal ? { refusal: this.#refusal } : {}),
       ...(this.#failure ? { failure: this.#failure } : {}),
     };
   }
@@ -1124,21 +1101,7 @@ export class LocalServerModule implements Module {
       updateFreeBytes = true;
     } else {
       const home = await installLocation(picked);
-      let locationError = await checkLocation(home, this.#freeBytes());
-      if (
-        !locationError &&
-        (this.#options.platform ?? process.platform) === "win32"
-      ) {
-        try {
-          await (this.#options.checkPrivateLocation ?? windowsPrivateLocation)(
-            home,
-          );
-        } catch (error) {
-          locationError =
-            error instanceof Error ? error.message : String(error);
-        }
-      }
-      nextError = locationError;
+      nextError = await checkLocation(home, this.#freeBytes());
       if (!nextError) {
         nextLocation = home === this.#home ? undefined : home;
         nextRejectedPath = undefined;
@@ -1376,7 +1339,6 @@ export class LocalServerModule implements Module {
           ],
           {
             stdio: ["pipe", "pipe", "pipe"],
-            windowsHide: true,
             env: {
               ...this.#daemonEnv(),
               ELECTRON_RUN_AS_NODE: "1",
@@ -1427,7 +1389,6 @@ export class LocalServerModule implements Module {
         ],
         {
           stdio: ["ignore", "pipe", "pipe"],
-          windowsHide: true,
           env: {
             ...inspectEnv,
             ELECTRON_RUN_AS_NODE: "1",
@@ -1602,12 +1563,6 @@ export class LocalServerModule implements Module {
     const startedAt = Date.now();
     const run = async (): Promise<string> => {
       await this.#awaitSettling(previous, signal);
-      if ((this.#options.platform ?? process.platform) === "win32") {
-        const checkPrivate =
-          this.#options.checkPrivateLocation ?? windowsPrivateLocation;
-        await checkPrivate(home);
-        signal.throwIfAborted();
-      }
       return this.#ensureSource(home, signal, { silent: true });
     };
     const promise = run().then(
@@ -1767,8 +1722,6 @@ export class LocalServerModule implements Module {
         });
         return;
       }
-      const sendSigterm =
-        (this.#options.platform ?? process.platform) !== "win32";
       const output = await new Promise<{
         code: number | null;
         last: string;
@@ -1790,7 +1743,6 @@ export class LocalServerModule implements Module {
           ],
           {
             stdio: ["pipe", "pipe", "pipe"],
-            windowsHide: true,
             env: {
               ...inspectEnv,
               ELECTRON_RUN_AS_NODE: "1",
@@ -1823,30 +1775,15 @@ export class LocalServerModule implements Module {
           } catch {
             // Already closed.
           }
-          if (sendSigterm) {
-            try {
-              child.kill("SIGTERM");
-            } catch {
-              // Already exited.
-            }
+          try {
+            child.kill("SIGTERM");
+          } catch {
+            // Already exited.
           }
           escalation ??= setTimeout(() => {
             if (settled) return;
             try {
-              if (process.platform === "win32" && child.pid) {
-                spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-                  stdio: "ignore",
-                  windowsHide: true,
-                }).once("error", () => {
-                  try {
-                    child.kill("SIGKILL");
-                  } catch {
-                    // Already exited.
-                  }
-                });
-              } else {
-                child.kill("SIGKILL");
-              }
+              child.kill("SIGKILL");
             } catch {
               // Already exited.
             }
@@ -1982,41 +1919,10 @@ export class LocalServerModule implements Module {
         ]),
       );
       signal.throwIfAborted();
-      const platform = this.#options.platform ?? process.platform;
       // Check the target install location (default or custom) for write access
       // and the free space the services need.
       const error = await checkLocation(home, this.#freeBytes());
       if (error) throw new Error(`${home}: ${error}`);
-      // On Windows, pre-check both the install home and the Computer daemon
-      // directory (<userData>/computer) before unpacking so private-path
-      // validation failures (such as symlink/junction ancestors or foreign
-      // target ownership) fail immediately instead of after installation and
-      // enrollment.
-      if (platform === "win32") {
-        const checkPrivate =
-          this.#options.checkPrivateLocation ?? windowsPrivateLocation;
-        await this.#timed("private_paths", async () => {
-          await checkPrivate(home);
-          const daemonDirectory = this.#options.daemonDirectory;
-          if (
-            daemonDirectory &&
-            path.resolve(daemonDirectory) !== path.resolve(home)
-          ) {
-            try {
-              await checkPrivate(daemonDirectory);
-            } catch (error) {
-              // Do not tag a daemon-directory refusal as an install-location
-              // refusal; moving the install folder does not move <userData>.
-              const detail =
-                error instanceof Error ? error.message : String(error);
-              throw new Error(
-                `Desktop Computer directory validation failed: ${detail}`,
-                { cause: error },
-              );
-            }
-          }
-        });
-      }
       const node = await this.#timed("node", () => this.#ensureNode(signal));
       const keysChanged = Object.keys(plan.keys ?? {}).length > 0;
       if (keysChanged)
@@ -2226,9 +2132,6 @@ export class LocalServerModule implements Module {
       this.#set(
         "failed",
         message,
-        windowsPrivateRefusal(
-          (error as { refusal?: unknown } | null)?.refusal ?? error,
-        ),
         localServerFailure((error as { code?: unknown } | null)?.code),
       );
       throw error;
@@ -2342,7 +2245,7 @@ export class LocalServerModule implements Module {
         ? { browserFailed: true }
         : {}),
     };
-    // On macOS and Windows, Claude Code and Codex open the browser
+    // On macOS, Claude Code and Codex open the browser
     // themselves, on the page that calls back to them; the link they print
     // is the fallback. A device login opens nothing, and on Linux this app
     // asks Codex to leave the browser to it, so those pages open here,
@@ -2596,9 +2499,9 @@ export class LocalServerModule implements Module {
     );
   }
 
-  // The runtime the installation set up. On Windows the installer's lookup
-  // can run for minutes with nothing to report, so after a while the page
-  // says what it waits on.
+  // The runtime the installation set up. The installer's lookup can run for
+  // minutes with nothing to report, so after a while the page says what it
+  // waits on.
   async #runtimeOf(
     installer: InstallerApi,
     signal: AbortSignal,
@@ -2615,11 +2518,10 @@ export class LocalServerModule implements Module {
     }
   }
 
-  // A refusal or a failure reason stays only with the failure it caused.
+  // A failure reason stays only with the failure it caused.
   #set(
     phase: LocalServerPhase,
     message: string,
-    refusal?: WindowsPrivateRefusal,
     failure?: LocalServerFailure,
   ): void {
     // A failure stays on the step it happened in.
@@ -2631,7 +2533,6 @@ export class LocalServerModule implements Module {
     if (phase !== "installing") this.#transfer = undefined;
     this.#phase = phase;
     this.#message = message;
-    this.#refusal = phase === "failed" ? refusal : undefined;
     this.#failure = phase === "failed" ? failure : undefined;
     this.#ctx?.bus.emit("local-server.changed");
   }
@@ -2676,7 +2577,6 @@ export class LocalServerModule implements Module {
         ],
         {
           stdio: ["ignore", "pipe", "pipe"],
-          windowsHide: true,
           env: {
             ...process.env,
             ELECTRON_RUN_AS_NODE: "1",
@@ -2749,24 +2649,16 @@ export class LocalServerModule implements Module {
       "node",
       `v${NODE_RUNTIME_VERSION}`,
     );
-    const isWindows = (this.#options.platform ?? process.platform) === "win32";
-    // Windows builds are zips with node.exe at the top.
-    const binary = isWindows
-      ? path.join(directory, "node.exe")
-      : path.join(directory, "bin", "node");
+    const binary = path.join(directory, "bin", "node");
     if (existsSync(binary)) return binary;
     // A build that bundles the services also pins this same Node.js: shared
     // with the Computer tools under resources/runtime/bin/, or a legacy
     // archive / folder copy inside runtime-<target>/.
     const bundle = await this.#bundledRuntime();
     const bundled = bundle?.node;
-    const sharedNode = this.#sharedNodeSpec(
-      bundle,
-      isWindows,
-      NODE_RUNTIME_VERSION,
-    );
+    const sharedNode = this.#sharedNodeSpec(bundle, NODE_RUNTIME_VERSION);
     if (sharedNode) {
-      const source = this.#sharedBundledNodePath(isWindows);
+      const source = this.#sharedBundledNodePath();
       if (source) {
         try {
           await this.#copySharedNode(
@@ -2774,7 +2666,6 @@ export class LocalServerModule implements Module {
             directory,
             path.relative(directory, binary),
             sharedNode.sha256,
-            isWindows,
             signal,
           );
           return binary;
@@ -2837,21 +2728,16 @@ export class LocalServerModule implements Module {
 
   #sharedNodeSpec(
     bundle: BundledRuntime | undefined,
-    isWindows: boolean,
     expectedVersion?: string,
   ): { version: string; sha256: string } | undefined {
     const bundled = bundle?.node;
-    const expectedSharedBinary = isWindows
-      ? "runtime/bin/node.exe"
-      : "runtime/bin/node";
     if (
       bundle?.target !== this.#target() ||
       bundled?.shared !== true ||
       typeof bundled.version !== "string" ||
       !/^[0-9]+(?:\.[0-9]+){1,2}(?:-[0-9A-Za-z.-]+)?$/.test(bundled.version) ||
       (expectedVersion !== undefined && bundled.version !== expectedVersion) ||
-      (bundled.binary !== undefined &&
-        bundled.binary !== expectedSharedBinary) ||
+      (bundled.binary !== undefined && bundled.binary !== "runtime/bin/node") ||
       typeof bundled.sha256 !== "string" ||
       bundled.sha256.length === 0
     )
@@ -2859,39 +2745,29 @@ export class LocalServerModule implements Module {
     return { version: bundled.version, sha256: bundled.sha256 };
   }
 
-  #sharedBundledNodePath(
-    isWindows: boolean,
-    installerDirectory?: string,
-  ): string | undefined {
+  #sharedBundledNodePath(installerDirectory?: string): string | undefined {
     const candidate =
       installerDirectory !== undefined
-        ? path.resolve(
-            installerDirectory,
-            "../../..",
-            "runtime",
-            "bin",
-            isWindows ? "node.exe" : "node",
-          )
+        ? path.resolve(installerDirectory, "../../..", "runtime", "bin", "node")
         : (this.#options.bundledNodePath ??
           path.resolve(
             this.#options.installerDirectory,
             "../../..",
             "runtime",
             "bin",
-            isWindows ? "node.exe" : "node",
+            "node",
           ));
     return existsSync(candidate) ? candidate : undefined;
   }
 
   // Copies the single shared Node.js binary from the app bundle into the
-  // user's home so running services never lock the app install directory on
-  // Windows, verifies its digest after copying, and publishes atomically.
+  // user's home so running services never depend on the app install
+  // directory, verifies its digest after copying, and publishes atomically.
   async #copySharedNode(
     source: string,
     directory: string,
     relativeBinary: string,
     sha256: string,
-    isWindows: boolean,
     signal: AbortSignal,
   ): Promise<boolean> {
     if (existsSync(path.join(directory, relativeBinary))) return false;
@@ -2909,7 +2785,7 @@ export class LocalServerModule implements Module {
           hash.update(chunk as Buffer);
         if (hash.digest("hex") !== sha256)
           throw new Error(`The bundled ${relativeBinary} is damaged`);
-        if (!isWindows) await chmod(target, 0o755);
+        await chmod(target, 0o755);
         await this.#unquarantine(copied, signal, [target, source]);
         await this.#publish(copied, directory, relativeBinary, signal);
         copiedAny = true;
@@ -3213,8 +3089,6 @@ export class LocalServerModule implements Module {
         );
         await this.#checkArchive(file, bundle.archive!.sha256, signal);
         signal.throwIfAborted();
-        // Unpacked in place: renaming a folder of fresh files waited up to
-        // 30 s for Windows' scanners.
         await this.#unpackInto(file, directory, signal);
       }
       signal.throwIfAborted();
@@ -3336,7 +3210,6 @@ export class LocalServerModule implements Module {
         {
           stdio: ["ignore", "pipe", "ignore"],
           signal,
-          windowsHide: true,
         },
       );
       let stdout = "";
@@ -3643,9 +3516,6 @@ export class LocalServerModule implements Module {
   }
 
   // Unpacks the archive's single top-level folder into an empty `unpacked`.
-  // tar runs inside it and names the archive relative to it: those paths
-  // stay ASCII under any user or chosen folder name, which Windows' tar.exe
-  // may otherwise read in the ANSI code page.
   async #unpackInto(
     file: string,
     unpacked: string,
@@ -3661,9 +3531,7 @@ export class LocalServerModule implements Module {
   }
 
   // Moves a finished `unpacked` folder to `directory`. One that is already
-  // complete there stays; a half-done one is replaced. Windows can hold the
-  // fresh files for a moment (antivirus, indexing), so the move waits that
-  // out and the log keeps each locked attempt.
+  // complete there stays; a half-done one is replaced.
   async #publish(
     unpacked: string,
     directory: string,
@@ -3672,17 +3540,9 @@ export class LocalServerModule implements Module {
   ): Promise<void> {
     if (existsSync(path.join(directory, marker))) return;
     await removeRetrying(directory);
-    await renameRetrying(unpacked, directory, {
-      ...(this.#options.platform ? { platform: this.#options.platform } : {}),
+    await renameUnlessCancelled(unpacked, directory, {
       ...(this.#options.rename ? { rename: this.#options.rename } : {}),
       signal,
-      onRetry: (error, attempt) =>
-        this.#ctx?.log.warn("local_server.rename_locked", {
-          directory,
-          attempt,
-          code: error.code,
-          error: error.message,
-        }),
     });
   }
 
@@ -3720,7 +3580,6 @@ export class LocalServerModule implements Module {
         ],
         {
           stdio: ["pipe", "pipe", "ignore"],
-          windowsHide: true,
           env: { ...process.env, LINGER_HOME: home },
           signal,
         },
@@ -3733,20 +3592,17 @@ export class LocalServerModule implements Module {
       child.once("close", () => resolve(text));
       child.stdin.end(JSON.stringify(installerKeyChanges(changes)));
     });
-    let outcome: { saved?: unknown; error?: unknown; refusal?: unknown } = {};
+    let outcome: { saved?: unknown; error?: unknown } = {};
     try {
       outcome = JSON.parse(output.trim().split("\n").at(-1) ?? "") as never;
     } catch {
       // Reported below.
     }
     if (!Array.isArray(outcome.saved))
-      throw Object.assign(
-        new Error(
-          typeof outcome.error === "string"
-            ? `Keys could not be saved: ${outcome.error}`
-            : "Keys could not be saved",
-        ),
-        { refusal: windowsPrivateRefusal(outcome.refusal) },
+      throw new Error(
+        typeof outcome.error === "string"
+          ? `Keys could not be saved: ${outcome.error}`
+          : "Keys could not be saved",
       );
     this.#ctx?.log.info("local_server.keys_saved", { saved: outcome.saved });
     this.#ctx?.bus.emit("local-server.changed");
@@ -3777,8 +3633,6 @@ export class LocalServerModule implements Module {
       ],
       {
         detached: true,
-        // A detached Windows process otherwise opens its own console window.
-        windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...this.#daemonEnv(), ...proxyEnv, LINGER_HOME: home },
       },
@@ -3806,11 +3660,7 @@ export class LocalServerModule implements Module {
       let output = "";
       const fail = (message: string) => {
         child.stdout.removeAllListeners("data");
-        reject(
-          Object.assign(new Error(message), {
-            refusal: startRefusal(output),
-          }),
-        );
+        reject(new Error(message));
       };
       child.stdout.on("data", (chunk: Buffer) => {
         output += chunk.toString("utf8");
@@ -4213,30 +4063,12 @@ export class LocalServerModule implements Module {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
     }
-    // Windows stat() reports ENOENT instead of ENOTDIR when traversing through
-    // a regular file ancestor, so check ancestors before treating it as absent.
-    if (await this.#hasNonDirectoryAncestor(recordFile)) return false;
     return !(await answers(
       this.#options.fetch ?? fetch,
       config.serverUrl,
       ORPHANED_SERVER_PROBE_MS,
       { ready: false },
     ));
-  }
-
-  async #hasNonDirectoryAncestor(target: string): Promise<boolean> {
-    let current = path.dirname(target);
-    while (true) {
-      try {
-        const info = await stat(current);
-        return !info.isDirectory();
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
-      }
-      const parent = path.dirname(current);
-      if (parent === current) return false;
-      current = parent;
-    }
   }
 
   // The person gave up on the installation the window used, whose services
@@ -4394,9 +4226,6 @@ export class LocalServerModule implements Module {
         ],
         {
           stdio: ["ignore", "pipe", "ignore"],
-          // The pinned Node is a console program; without this Windows
-          // opens a console window for it.
-          windowsHide: true,
           env,
           signal,
         },
@@ -4435,7 +4264,7 @@ export class LocalServerModule implements Module {
       });
       child.once("close", (code) => finish(code));
       // Detached native services spawned during --resume can inherit the
-      // stdout pipe handle on Windows and keep "close" from firing after the
+      // stdout pipe handle and keep "close" from firing after the
       // installer already flushed its outcome JSON and exited. Settle at once
       // when a complete outcome line is already buffered; otherwise wait for
       // trailing pipe chunks or end up to a short safety cap.
@@ -4619,7 +4448,7 @@ export class LocalServerModule implements Module {
     const staged = `${this.#recordFile()}.${randomBytes(4).toString("hex")}.tmp`;
     try {
       await writeFile(staged, JSON.stringify(record), { mode: 0o600 });
-      await renameRetrying(staged, this.#recordFile());
+      await rename(staged, this.#recordFile());
     } catch (error) {
       // Each failed write would otherwise leave one more staged file.
       await rm(staged, { force: true });
@@ -5147,9 +4976,8 @@ export interface Reconnect {
 
 const RECONNECT: Reconnect = { windowMs: 60_000, maxBackoffMs: 5_000 };
 // The runtime lookup runs a harness status probe (120 s at most) with
-// private folder and pinned tool checks around it; on Windows each of those
-// is a PowerShell ACL request of up to 30 s, so a slow machine takes a few
-// minutes and the worst case of every inner limit stays near seven. The
+// private folder and pinned tool checks around it, so a slow machine takes a
+// few minutes and the worst case of every inner limit stays near seven. The
 // installer runs one lookup per instance and keeps its answer, so waiting
 // costs nothing and asking again joins it. This limit only ends a lookup
 // that has stopped making progress; it is not a performance budget.
@@ -5593,20 +5421,6 @@ const isByokProtocol = (value: unknown): value is SetupByokProtocol =>
   value === "openai-responses" ||
   value === "anthropic";
 
-// The refusal the installer names in its startFailure line on stdout when
-// it could not start (startFailureLine in apps/linger-installer).
-const startRefusal = (output: string): WindowsPrivateRefusal | undefined => {
-  for (const line of output.split("\n")) {
-    if (!line.startsWith('{"startFailure"')) continue;
-    try {
-      const parsed = JSON.parse(line) as { startFailure?: unknown };
-      return windowsPrivateRefusal(parsed.startFailure);
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-};
 // The installer's own words when it failed with { ok: false, message }:
 // localmodels names the address and HTTP status there.
 const byokFailure = (out: Record<string, unknown>, fallback: string): string =>
@@ -5938,30 +5752,28 @@ const isFile = async (file: string): Promise<boolean> => {
 
 export interface UnpackArchiveOptions {
   readonly command?: string;
-  readonly platform?: NodeJS.Platform;
   readonly runCommand?: typeof run;
   readonly fallback?: typeof extractArchiveFallback;
   readonly onFallback?: (command: string) => void;
 }
 
 // Unpacks `file` (stripping its single top-level directory) into an empty
-// `unpacked` folder. If system tar is missing (for example on stripped Windows
-// images without System32\tar.exe), falls back to the pure-Node extractor and
-// surfaces an actionable error if that also fails.
+// `unpacked` folder. If system tar is missing (for example on minimal Linux
+// images), falls back to the pure-Node extractor and surfaces an actionable
+// error if that also fails.
 export async function unpackArchive(
   file: string,
   unpacked: string,
   signal: AbortSignal,
   options: UnpackArchiveOptions = {},
 ): Promise<void> {
-  const platform = options.platform ?? process.platform;
-  const command = options.command ?? tarCommand(platform);
+  const command = options.command ?? "tar";
   const runCommand = options.runCommand ?? run;
   const fallback = options.fallback ?? extractArchiveFallback;
   await removeRetrying(unpacked);
   await mkdir(unpacked, { recursive: true, mode: 0o700 });
   try {
-    // Windows' tar may not read zstd; Node's zlib does, and tar reads stdin.
+    // System tar may not read zstd; Node's zlib does, and tar reads stdin.
     if (file.endsWith(".zst")) {
       await runCommand(
         command,
@@ -5972,21 +5784,10 @@ export async function unpackArchive(
       );
       return;
     }
-    // Windows' tar.exe reads argv in the ANSI code page, so pass a relative path
-    // from the resolved destination when both share a drive; POSIX tar is UTF-8
-    // native and takes the archive path directly without symlink depth drift.
-    let archiveArg = file;
-    let cwd = unpacked;
-    if (platform === "win32") {
-      const realUnpacked = await realpath(unpacked).catch(() => unpacked);
-      const realFile = await realpath(file).catch(() => file);
-      archiveArg = path.relative(realUnpacked, realFile);
-      cwd = realUnpacked;
-    }
     await runCommand(
       command,
-      ["-xf", archiveArg, "--strip-components=1"],
-      cwd,
+      ["-xf", file, "--strip-components=1"],
+      unpacked,
       signal,
     );
   } catch (error) {
@@ -6001,12 +5802,8 @@ export async function unpackArchive(
         fallbackError instanceof Error
           ? fallbackError.message
           : String(fallbackError);
-      const hint =
-        platform === "win32"
-          ? "Restore Windows tar.exe or reinstall Linger."
-          : "Install tar or reinstall Linger.";
       throw new Error(
-        `Failed to unpack ${path.basename(file)}: ${command} was not found (ENOENT) and the built-in extractor failed (${detail}). ${hint}`,
+        `Failed to unpack ${path.basename(file)}: ${command} was not found (ENOENT) and the built-in extractor failed (${detail}). Install tar or reinstall Linger.`,
         { cause: fallbackError },
       );
     }
@@ -6031,7 +5828,6 @@ export function runChild(
     const child = spawn(command, args, {
       cwd,
       stdio: [input ? "pipe" : "ignore", "ignore", "ignore"],
-      windowsHide: true,
     });
     let settled = false;
     let failure: unknown;
@@ -6048,28 +5844,14 @@ export function runChild(
       failure ??= reason;
       if (input && !input.destroyed) input.destroy();
       try {
-        if (process.platform === "win32") child.kill();
-        else child.kill("SIGTERM");
+        child.kill("SIGTERM");
       } catch {
         // Already exited.
       }
       escalated ??= setTimeout(() => {
         if (settled) return;
         try {
-          if (process.platform === "win32" && child.pid) {
-            spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-              stdio: "ignore",
-              windowsHide: true,
-            }).once("error", () => {
-              try {
-                child.kill("SIGKILL");
-              } catch {
-                // Already exited.
-              }
-            });
-          } else {
-            child.kill("SIGKILL");
-          }
+          child.kill("SIGKILL");
         } catch {
           // Already exited.
         }

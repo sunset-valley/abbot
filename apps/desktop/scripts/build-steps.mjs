@@ -7,7 +7,6 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { buildTeamhubLauncher } from "./build-daemon.mjs";
 import { hostedDiagnosticsUploadUrl } from "./diagnostics-upload-url.mjs";
 import { stageBundledLocalmodelsKit } from "./stage-bundled-localmodels-kit.mjs";
 
@@ -254,7 +253,7 @@ export async function buildInstallerBundle({
   return { distribution, missingNative, bundledLocalmodelsKit };
 }
 
-export async function buildTeamhubCli({ desktopDir, daemonTargets = [] }) {
+export async function buildTeamhubCli({ desktopDir }) {
   const outdir = path.join(desktopDir, "dist", "teamhub-cli");
   await runNodeScript(
     path.resolve(desktopDir, "../teamhub-cli/scripts/build-cli.mjs"),
@@ -262,10 +261,6 @@ export async function buildTeamhubCli({ desktopDir, daemonTargets = [] }) {
     "teamhub CLI build failed",
     desktopDir,
   );
-  await Promise.all([
-    rm(path.join(outdir, "teamhub.cmd"), { force: true }),
-    rm(path.join(outdir, "teamhub.exe"), { force: true }),
-  ]);
   await writeFile(
     path.join(outdir, "teamhub"),
     (
@@ -273,10 +268,4 @@ export async function buildTeamhubCli({ desktopDir, daemonTargets = [] }) {
     ).replace(/\r\n/g, "\n"),
     { mode: 0o755 },
   );
-  const windowsTarget = daemonTargets.find((target) =>
-    target.startsWith("win32-"),
-  );
-  if (windowsTarget) {
-    await buildTeamhubLauncher(windowsTarget, path.join(outdir, "teamhub.exe"));
-  }
 }

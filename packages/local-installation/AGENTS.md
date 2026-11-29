@@ -11,38 +11,6 @@ stop unrelated processes, pull mutable images, or delete volumes as recovery.
 Every installation runs natively from a Linger source checkout; Docker is not
 used.
 
-On Windows `windowsPrivatePath` makes a private target strictly owner-only with
-a protected DACL (`owner + SYSTEM` FullControl), rejecting UNC paths, reparse
-points/links on the target or any existing ancestor directory
-(`UNSAFE_PARENT_LINK`), foreign target ownership (accepting
-`BUILTIN\Administrators` when the current user is an administrator via active
-or UAC-linked token), inherited access, and shared access on the target itself.
-Ancestor directories are checked only for links/reparse points and container
-type, not ancestor ownership or ACLs, so nested folders on Windows data drives
-such as `D:\program\Linger` are accepted. The Daemon's `privatefs` follows the
-same policy while holding ancestor directory handles open without
-`FILE_SHARE_DELETE` during target open to prevent concurrent rename races.
-`windowsPrivateLocation` runs the same check non-destructively without creating
-folders or changing ACLs. The PowerShell script checks
-`$ExecutionContext.SessionState.LanguageMode` first, emits Win32 P/Invoke stubs
-in memory via `Reflection.Emit` instead of compiling C# through `Add-Type`, and
-reports the offending ancestor path or SID or sanitized exception/worker
-diagnostics (never raw stderr prose). A refusal leaves the installer as its
-code and reason (`windowsPrivateRefusal`, keeping legacy parent-owner/access
-reason codes recognized for backward-compatible parsing), never as its words:
-in the `startFailure` line on stdout when the installer manager cannot start,
-in the `--user-keys` outcome, and in the `--inspect` failure outcome
-(`inspectSetup` propagates the `WINDOWS_PRIVATE_PATH_UNSAFE` refusal instead of
-wrapping it as `LOCALMODELS_SETUP_UNAVAILABLE`). Repair skips propagation when
-the protected DACL already grants inheritable FullControl to the owner and
-SYSTEM on a directory, or FullControl to both on a file. Private paths with
-partial rights still receive the full repair. Rewriting a directory DACL
-propagates to its existing children and can time out on a large cache tree.
-
-Launch the fixed private-path scripts with PowerShell `-Command`. Encoding
-the whole script lengthens the Windows command line and can stall startup.
-Keep paths and operation parameters in the JSON sent over stdin only.
-
 `atomicPrivate` closes and removes its temporary file on failed writes or
 syncs as well as failed publication. A failed replacement keeps the previous
 private file available, without leaving partial configuration copies behind.
@@ -121,13 +89,7 @@ Every port the installer chooses (`ports.ts`) must be free on both
 first on macOS, and a program on ::1 alone would answer for a service that
 bound 127.0.0.1 without an error. UDP allocation holds the bound IPv4 socket
 while checking ::1 (and non-loopback local interfaces when `allInterfaces` is
-set, as LiveKit's RTC UDP port requires on Windows where LiveKit binds and
-advertises local interfaces alongside loopback with `use_ice_lite: true`
-because Windows blocks cross-scope UDP between WebRTC's non-loopback sockets
-and `127.0.0.1`, while ICE-Lite keeps LiveKit from auto-injecting public STUN
-servers when `node_ip` is unset; single-port UDPMux snapshots local interfaces
-at startup) instead
-of closing and rebinding 127.0.0.1, and falls back
+set) instead of closing and rebinding 127.0.0.1, and falls back
 to unprivileged non-ephemeral ports when OS ephemeral UDP ports fail or
 collide. The web static host listens on both.
 Creating an instance also reserves other instances' saved LiveKit HTTP and RTC
@@ -216,30 +178,9 @@ present in a single subprocess, falling back transparently to the `pg_isready`
 loop, database check/`createdb`, and `preLingerSchema` whenever the probe fails
 or returns unexpected output. Cold startup readiness waits up
 to 120 seconds (logging elapsed progress every 15 seconds) while `postgres`
-stays alive so slow disks and Windows antivirus scanning do not time out during
+stays alive so slow disks and antivirus scanning do not time out during
 initial data-directory fsync, while still failing immediately if `postgres`
 exits.
-
-On Windows `postgres.exe` refuses a token with Administrators enabled. When
-the installer runs elevated (Run as administrator, the built-in
-Administrator), its supervisor starts `postgres` through a fixed PowerShell
-program (`windows-restricted-token.ts`) from a copy of its own token with
-Administrators and Power Users disabled, as `pg_ctl` does; `initdb` already
-does this itself. `postgres` stays the supervisor's descendant, so its lease
-tree, log and stop work as before. What an elevated process creates is owned
-by Administrators; `windowsPrivatePath` accepts that owner as well as the
-user when the user is an administrator (Administrators enabled in the token
-or in the elevated token UAC links to it, as Git for Windows decides), since
-an administrator can take ownership of any file. A standard user is refused.
-
-On Windows the installer stages UTF-8 application manifests beside the bundled
-PostgreSQL tools before recording their file hashes. This lets `initdb`
-relaunch itself and start `postgres` when the profile path contains characters
-outside the system code page. This copy uses the `<archive digest>-utf8`
-component directory so older installers can still verify their own cache.
-Both copies use the same instance data directory and the same executable path
-in the supervisor's configuration hash. A matching live server keeps its
-connections during the upgrade. Its next start uses the UTF-8 copy.
 
 The desktop's bundled TeamHub binaries (`teamhub-binaries.ts`) and native
 dependency caches (`native-dependencies.ts`) record `[size, mtimeMs, ctimeMs]`
@@ -341,59 +282,12 @@ unguessable lease. On Linux, the supervisor and spawned installer Node
 processes (`linuxNodeFdHygieneArgs` in `native-process-fds.ts`) close inherited
 non-`O_CLOEXEC` descriptors and listening TCP or Unix sockets >= 3 (keeping the
 active IPC channel) so detached services cannot hold parent Electron sockets
-open after quit. POSIX finds the service's processes by process group and
-the lease in their environment. Windows has neither: the lease is in the
-supervisor's command line (its job file name) and the tree follows parent
-links (`windowsLeaseTree`), which break when a parent dies first. So on
-Windows a stop ends one snapshot of the tree leaves first and the supervisor
-last; a supervisor with nothing under it counts as stopped (the PowerShell
-of its own process listing does not count as its service); a program file
-starts as `source-native.mjs`'s direct child, not through cmd.exe, so it ends
-with its supervisor. Before the services start and after a stop, the
-installer ends what an earlier run lost track of (`reclaimNativeOrphans`): a
-supervisor whose job file is in this instance's process directory under a
-lease no serving record holds, and a process on one of this instance's
-ports whose command line runs from this installation's folders but belongs
-to no recorded service, with its wrappers up to its supervisor. Never by a
-program name alone, and never the installer or what started it. If the
-recorded PID and creation time still exist but the command line is missing,
-stop checks a fresh process listing: CIM can report that incomplete row once
-for an exiting process. If the same process remains without a matching lease,
-stop fails without signalling it and keeps the record. A start cannot replace
-it, and a PID reused by another process does not prevent discarding a stale
-record. Readiness on Windows also needs each
-port's listener inside that service's tree: an
-earlier release's TeamHub or web still on the port would otherwise pass the
-health check for a service that could not bind, and a port held by another
-program fails the start after 15 seconds instead of at the deadline. The
-listener lookup streams IPv4 TCP rows from the Windows system netstat in
-parallel with the process listing; process-only inspections need no port lookup.
-Every `windowsProcesses` call runs a fresh PowerShell CIM query so callers after
-a concurrent spawn or kill never observe a pre-mutation snapshot. Multi-service
-inspection (`inspectNativeProcesses`) and shutdown (`stopNativeProcesses`, which
-single-service `stopNativeProcess` also delegates to on Windows) batch
-explicitly across services on Windows: inspection skips PowerShell when no
-records exist and otherwise reuses one snapshot; batch shutdown validates
-identity in dependency order (giving each service its own retry on transient
-empty-command-line CIM rows), writes `.stop` request files sequentially before
-signalling, terminates children leaves-first in dependency order, never
-terminates a supervisor-only tree until a post-`.stop` snapshot confirms no
-child was spawned before `.stop` landed, uses bounded `process.kill(pid, 0)`
-liveness waits for terminated children and fast-exiting supervisors, and at the
-12-second deadline checks cancellation and refreshes each subsequent service's
-snapshot immediately before invoking `taskkill /T /F`. Record-load failures,
-Pass 1 identity-verification failures, and `.stop` write failures truncate
-before signalling so downstream services stay untouched; once Pass 1 enters
-leaves-first child termination across verified services in dependency order, a
-later failure (such as a 12-second deadline timeout or record cleanup error on
-an earlier service) surfaces at that earlier service while verified downstream
-services may already have been terminated. Because Windows stops verified
-services concurrently in one batch, `onServiceDone` durations (and the
-per-service values in `Native stop timings (s)`) measure cumulative elapsed
-time from the start of the batch rather than isolated per-service wall-clock
-time.
+open after quit. The installer finds the service's processes by process
+group and the lease in their environment. Multi-service shutdown
+(`stopNativeProcesses`) stops services one after another in dependency
+order, and `onServiceDone` reports each service's isolated stop time.
 
-On POSIX, a start that finds the recorded supervisor gone but processes
+A start that finds the recorded supervisor gone but processes
 still carrying its lease (the app was killed with it) ends them as a stop
 does and starts the service again. A live recorded PID or process group
 without the lease proves nothing and is refused, never signalled; on Linux, a
@@ -401,7 +295,7 @@ stale PID whose `kill(pid, 0)` returns `EPERM` and whose `/proc/<pid>` UID
 differs from the current user is treated as foreign and cleared without
 signalling it, and `EPERM` while signalling a leased process revalidates the
 lease before raising `NATIVE_PROCESS_SIGNAL_DENIED` with the service and PID.
-During POSIX `stopLease`, draining descendants are polled by PID
+During `stopLease`, draining descendants are polled by PID
 (`posixLivePids`: `/bin/ps -p ... -o pid=,stat=` on macOS, `/proc/<pid>/stat`
 on Linux, excluding zombies) with full `nativeLeaseProcesses` refreshes once
 tracked PIDs exit or every 500 ms so newly spawned descendants are caught and
@@ -417,7 +311,7 @@ lease, and is otherwise left as it is. A start
 that fails before its record is kept ends what it launched: by the lease,
 or, when the lease cannot be proved, by the group of the supervisor it has
 not reaped yet, whose PID cannot belong to another program. Before the
-services start, `reclaimNativeOrphans` also ends, on POSIX, a supervisor
+services start and after a stop, `reclaimNativeOrphans` ends a supervisor
 whose command line names a job file in this instance's process directory
 under a lease no record holds, once its environment proves that lease; an
 attempt that failed or was killed before keeping a record would otherwise
@@ -438,11 +332,8 @@ next resume starts the service as one that is not running. Every intended
 stop (`stopNativeProcess`, `stopNativeProcesses`, a configuration restart, quit,
 uninstall, `reclaimNativeOrphans`) first writes `<name>.<lease>.stop` beside the
 record; the supervisor reads it before deciding and again right before
-restarting, and on Windows skips its post-exit PowerShell lease check and exits
-immediately once `.stop` is present (since child parent links are already
-severed and the installer stops the tree leaves-first), while the POSIX stop
-also kills what holds the lease after the supervisor, so a restart racing the
-stop cannot outlive it. A start without `restartOnExit` logs exits with
+restarting, while the stop also kills what holds the lease after the
+supervisor, so a restart racing the stop cannot outlive it. A start without `restartOnExit` logs exits with
 `reason=not_supervised`.
 
 Native runtime and localmodels kit verification (`native-runtime.ts` and
@@ -494,16 +385,14 @@ If that saved file already matches the trusted checksum, publish it without
 another network request; the usual cancellation and atomic-rename checks still apply.
 
 Move a freshly downloaded or unpacked file or folder into place with
-`renameRetrying` from `fs-retry.ts`: on Windows antivirus and indexing hold
-new files for a moment, and a plain rename then fails with EPERM.
-Cancellation is checked before every rename attempt, including after a
-retry wait, so a cancelled installation cannot publish the waiting file.
+`renameUnlessCancelled` from `fs-retry.ts`, which checks cancellation first
+so a cancelled installation cannot publish the waiting file.
 
-Verified Windows kit files carry the read-only attribute before publication or
-reuse so Python children cannot replace their checked bytecode. The separate
-model data and tool state remain writable. Setup can replace a damaged kit
-from its pinned archive; quit and uninstall do not download or execute a kit
-that fails verification.
+Verified kits are sealed read-only before publication or reuse so Python
+children cannot replace their checked bytecode. The separate model data and
+tool state remain writable. Setup can replace a damaged kit from its pinned
+archive; quit and uninstall do not download or execute a kit that fails
+verification.
 
 Setting `LINGER_LOCALMODELS_DEV_PYTHON` and `LINGER_LOCALMODELS_DEV_MODULE_DIR`
 to absolute paths runs a local `localmodels` checkout instead of fetching the
@@ -544,7 +433,7 @@ with `pi`, `prepareByokNativeRuntime` enables `skipHarnessWhenBundledPiMatches`
 so `installNativeRuntime` binds the verified bundled Pi directly via its stable
 symlink (`ensureStableBundledPi` + `--version` check) whenever
 `findHigherPrecedencePi` finds no higher-precedence `pi` (`SIMPLEX_PI_PATH`,
-non-bundled `LINGER_PI_PATH`, user `PATH`/`~/.local/bin`/`%APPDATA%\npm`, or a
+non-bundled `LINGER_PI_PATH`, user `PATH`/`~/.local/bin`, or a
 strictly newer harness copy), falling back to `harness plan` and `apply`
 otherwise. Within `release`, binary and native-runtime bundle checks run in
 parallel, and per-artifact locks under `tools/native/components/.locks/<key>`
@@ -582,9 +471,7 @@ breakdowns (`download`, retries/switches, `extract`, `verify`, `install`,
 `post-download`) alongside its `tool checked in / ran in` line; `waitHealthy`
 logs per-service readiness times and a summary across `web`, `teamhub`,
 `node-services`, and `document-runtime`; `stopNativeSource` and
-`stopLocalmodels` log per-step stop durations and `Native stop timings (s)` (on
-Windows, native service entries report cumulative elapsed time from the start
-of the batched stop rather than isolated per-service wall-clock time).
+`stopLocalmodels` log per-step stop durations and `Native stop timings (s)`.
 
 Run `pnpm --filter @linger/local-installation check` (`make check-packages`
 runs it too); `make check-installer` runs its consumer, the installer, and

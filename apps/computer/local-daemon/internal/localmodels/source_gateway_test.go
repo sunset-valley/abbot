@@ -96,8 +96,7 @@ func TestEnsureGatewayMountsTheSavedByokSourceOnlyWhenItsGatewayIsDown(t *testin
 	// The endpoint is back: the next Run mounts the gateway, and the Runtime
 	// paths the tool drops from model-source.json are kept.
 	_ = os.Remove(filepath.Join(ft.state, "source-apply-exit"))
-	// ReadOverlay keeps only host-absolute Runtime paths, so a POSIX literal
-	// would be dropped on Windows.
+	// ReadOverlay keeps only host-absolute Runtime paths.
 	piPath := filepath.Join(t.TempDir(), "harness", "bin", "pi")
 	ft.write("source-apply.json", map[string]any{
 		"schema": modelSourceStatusSchema, "mode": "byok", "runtime": "pi",

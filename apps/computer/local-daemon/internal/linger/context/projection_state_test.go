@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -79,14 +78,14 @@ func TestSkillRefreshPreservesExecutableModeAndUnmanagedLocalFiles(t *testing.T)
 	initial.Mappings = []Mapping{fixture.mapping("skills", ".agents/skills", "read_only", "package/tool.sh", "first")}
 	first := requireProjection(t, fixture, initial)
 	path := filepath.Join(first.WorkspacePath, ".agents/skills/package/tool.sh")
-	if info, err := os.Stat(path); err != nil || (runtime.GOOS == "windows" && info.Mode().Perm()&0o200 != 0) || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o400) {
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o400 {
 		t.Fatal("read-only file mode changed during staging cleanup", err)
 	}
 	next := testView("b")
 	next.Mappings = []Mapping{fixture.mapping("skills", ".agents/skills", "read_only", "package/tool.sh", "second")}
 	next.Mappings[0].Files[0].Executable = true
 	second := requireProjection(t, fixture, next)
-	if info, err := os.Stat(path); err != nil || (runtime.GOOS == "windows" && info.Mode().Perm()&0o200 != 0) || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o500) {
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o500 {
 		t.Fatal("normal Skill update lost executable/read-only mode", err)
 	}
 	skillRoot := filepath.Join(second.WorkspacePath, ".agents/skills")

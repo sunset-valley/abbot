@@ -5,7 +5,6 @@ import {
   link,
   mkdir,
   mkdtemp,
-  rename,
   rm,
   symlink,
   utimes,
@@ -251,15 +250,7 @@ describe("Context Skill folder packer", () => {
     });
     const external = path.join(fixture.rootPath, "outside.txt");
     await writeFile(external, "outside");
-    if (process.platform === "win32") {
-      const fixtureRoot = process.env.LINGER_TEST_WINDOWS_FILE_LINKS;
-      if (!fixtureRoot)
-        throw new Error("LINGER_TEST_WINDOWS_FILE_LINKS is required");
-      await rename(
-        path.join(fixtureRoot, "standalone", "skill"),
-        path.join(fixture.folderPath, "linked.txt"),
-      );
-    } else await symlink(external, path.join(fixture.folderPath, "linked.txt"));
+    await symlink(external, path.join(fixture.folderPath, "linked.txt"));
     await expect(packFixture(fixture)).rejects.toMatchObject({
       code: "unsupported_entry_type",
     });
@@ -271,11 +262,7 @@ describe("Context Skill folder packer", () => {
       path.join(realFolder, "SKILL.md"),
       skillManifest({ name: "real-skill", description: "Real" }),
     );
-    await symlink(
-      realFolder,
-      path.join(fixture.rootPath, "skill-link"),
-      "junction",
-    );
+    await symlink(realFolder, path.join(fixture.rootPath, "skill-link"));
     await expect(
       packContextSkillFolder({
         playgroundRootPath: fixture.rootPath,
@@ -285,7 +272,7 @@ describe("Context Skill folder packer", () => {
     ).rejects.toMatchObject({ code: "unsupported_entry_type" });
 
     const linkedRoot = path.join(fixture.parentPath, "playground-link");
-    await symlink(fixture.rootPath, linkedRoot, "junction");
+    await symlink(fixture.rootPath, linkedRoot);
     await expect(
       packContextSkillFolder({
         playgroundRootPath: linkedRoot,
@@ -311,7 +298,7 @@ describe("Context Skill folder packer", () => {
     });
   });
 
-  it.skipIf(process.platform === "win32")("rejects special files", async () => {
+  it("rejects special files", async () => {
     const fixture = await createFixture({
       "SKILL.md": skillManifest({
         name: "regular-files",

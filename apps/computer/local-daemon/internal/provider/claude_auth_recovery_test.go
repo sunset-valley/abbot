@@ -4,16 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestClaudeAuthenticationChecksExistingContextsAndRecovers(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX fixture")
-	}
 	root := t.TempDir()
 	executable := filepath.Join(root, "claude")
 	source := filepath.Join(root, "source")
@@ -68,9 +64,6 @@ echo '{"loggedIn":true}'
 }
 
 func TestClaudeAuthenticationStaysReadyWithManyIdleHomesAndASlowProbe(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX fixture")
-	}
 	root := t.TempDir()
 	executable := filepath.Join(root, "claude")
 	homes := filepath.Join(root, "runtime-homes")

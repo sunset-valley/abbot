@@ -57,7 +57,7 @@ describe("native source commands", () => {
   });
   it("runs the desktop's prebuilt TeamHub commands instead of Go", () => {
     const binary = (name: string) => ({
-      file: `/private/prebuilt/${name}.exe`,
+      file: `/private/prebuilt/${name}`,
       sha256: name.padEnd(64, "0"),
     });
     const prebuilt = {
@@ -118,21 +118,21 @@ describe("native source commands", () => {
   it("reads built services only for this computer", () => {
     const checkout = mkdtempSync(path.join(os.tmpdir(), "source-offline-"));
     try {
-      expect(readOffline(checkout, "win32-x64")).toBeUndefined();
+      expect(readOffline(checkout, "darwin-arm64")).toBeUndefined();
       const directory = path.join(checkout, OFFLINE_DIRECTORY);
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         path.join(directory, "files.json"),
-        JSON.stringify({ schema: 1, target: "win32-x64", files: {} }),
+        JSON.stringify({ schema: 1, target: "darwin-arm64", files: {} }),
       );
-      expect(readOffline(checkout, "win32-x64")).toBe(directory);
+      expect(readOffline(checkout, "darwin-arm64")).toBe(directory);
       expect(readOffline(checkout, "linux-x64")).toBeUndefined();
       // The layout of another desktop release.
       writeFileSync(
         path.join(directory, "files.json"),
-        JSON.stringify({ target: "win32-x64", files: {} }),
+        JSON.stringify({ target: "darwin-arm64", files: {} }),
       );
-      expect(readOffline(checkout, "win32-x64")).toBeUndefined();
+      expect(readOffline(checkout, "darwin-arm64")).toBeUndefined();
     } finally {
       rmSync(checkout, { recursive: true, force: true });
     }
@@ -140,27 +140,27 @@ describe("native source commands", () => {
   it("reads prebuilt commands only for this computer", () => {
     const checkout = mkdtempSync(path.join(os.tmpdir(), "source-prebuilt-"));
     try {
-      expect(readPrebuilt(checkout, "win32-x64")).toBeUndefined();
+      expect(readPrebuilt(checkout, "darwin-arm64")).toBeUndefined();
       const directory = path.join(checkout, PREBUILT_DIRECTORY);
       mkdirSync(directory, { recursive: true });
       const manifest = (file: string) =>
         writeFileSync(
           path.join(directory, "manifest.json"),
           JSON.stringify({
-            target: "win32-x64",
+            target: "darwin-arm64",
             binaries: { teamhub: { file, sha256: "a".repeat(64) } },
           }),
         );
-      manifest("teamhub.exe");
-      expect(readPrebuilt(checkout, "win32-x64")).toEqual({
+      manifest("teamhub");
+      expect(readPrebuilt(checkout, "darwin-arm64")).toEqual({
         teamhub: {
-          file: path.join(directory, "teamhub.exe"),
+          file: path.join(directory, "teamhub"),
           sha256: "a".repeat(64),
         },
       });
       expect(readPrebuilt(checkout, "linux-x64")).toBeUndefined();
-      manifest("../teamhub.exe");
-      expect(() => readPrebuilt(checkout, "win32-x64")).toThrow(
+      manifest("../teamhub");
+      expect(() => readPrebuilt(checkout, "darwin-arm64")).toThrow(
         "Invalid prebuilt TeamHub file",
       );
     } finally {
@@ -355,15 +355,6 @@ import {readFileSync,writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringi
   }
 });
 
-it("names the TeamHub binary so Windows can run it", () => {
-  expect(teamhubBinary("/repo", "win32")).toBe(
-    path.join("/repo", ".simplexai-runtime/teamhub", "teamhub.exe"),
-  );
-  expect(teamhubBinary("/repo", "linux")).toBe(
-    path.join("/repo", ".simplexai-runtime/teamhub", "teamhub"),
-  );
-});
-
 describe("native TeamHub", () => {
   function run(goScript: string) {
     const temporary = mkdtempSync(
@@ -495,8 +486,8 @@ writeFileSync(path.join(path.dirname(process.argv[1]), 'built.json'), JSON.strin
 });
 
 describe("native source launcher", () => {
-  // Windows cannot replace a process, so a launcher between the installer and
-  // the service would stay resident; the environment merges in this process.
+  // A launcher between the installer and the service would stay resident;
+  // the environment merges in this process, which then becomes the service.
   it("merges the checkout's environment itself and starts the service directly", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "source-native-launch-"));
     try {

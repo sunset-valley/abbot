@@ -1,11 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { CliError } from "./errors.js";
-import { echo, inputIssue, invalidInput } from "./input-issues.js";
 import type { CliTiming } from "./timing.js";
 
 export interface TeamHubConfig {
@@ -26,56 +24,9 @@ export interface TeamHubConfig {
   readonly agentIdentityKey?: string;
 }
 
-export function createLocalPathResolver(cwd: string, env: NodeJS.ProcessEnv) {
-  const distro = process.platform === "win32" ? env.WSL_DISTRO_NAME : undefined;
-  const wsl = path.join(env.SystemRoot ?? "C:/Windows", "System32", "wsl.exe");
-  const translatedParents = new Map<string, string>();
-  return (source: string, relativeTo = cwd): string => {
-    if (!distro || !source.startsWith("/") || source.startsWith("//"))
-      return path.resolve(relativeTo, source);
-    const invalidPath = () =>
-      invalidInput("A local path could not be translated for Windows.", [
-        inputIssue(
-          "file",
-          "unreadable",
-          `${echo(source)}: not a path wslpath can translate.`,
-        ),
-      ]);
-    if (/[:\\\p{Cc}]/u.test(source)) throw invalidPath();
-    const normalized = path.posix.normalize(source);
-    const parent = path.posix.dirname(normalized);
-    let translated = translatedParents.get(parent);
-    if (translated === undefined) {
-      // Translate the directory, preserving the leaf for the file checks.
-      // Use the invoking distro even when a different distro is the default.
-      try {
-        translated = execFileSync(
-          wsl,
-          [
-            "--distribution",
-            distro,
-            "--exec",
-            "/usr/bin/wslpath",
-            "-w",
-            parent,
-          ],
-          {
-            encoding: "utf8",
-            windowsHide: true,
-            timeout: 10_000,
-            maxBuffer: 65_536,
-            stdio: ["ignore", "pipe", "pipe"],
-          },
-        ).replace(/\r?\n$/u, "");
-      } catch {
-        throw invalidPath();
-      }
-      if (!path.isAbsolute(translated) || /\p{Cc}/u.test(translated))
-        throw invalidPath();
-      translatedParents.set(parent, translated);
-    }
-    return path.join(translated, path.posix.basename(normalized));
-  };
+export function createLocalPathResolver(cwd: string) {
+  return (source: string, relativeTo = cwd): string =>
+    path.resolve(relativeTo, source);
 }
 
 function invalid(message: string): never {

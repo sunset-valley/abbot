@@ -22,7 +22,6 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { c as archive } from "tar";
-import { tarCommand } from "./archive.js";
 import { INSTANCE_BUSY, withInstanceLock, type Instance } from "./instance.js";
 import { runProcess } from "./process.js";
 import { REGION_SCHEMA, regionFile } from "./region.js";
@@ -61,7 +60,7 @@ afterEach(async () => {
   await Promise.all(
     roots.splice(0).map(async (p) => {
       // Verified kits are sealed read-only; reopen them before cleanup.
-      if (process.platform !== "win32") await reopenDirectories(p);
+      await reopenDirectories(p);
       await rm(p, { recursive: true, force: true });
     }),
   );
@@ -122,7 +121,7 @@ async function packed(f: Awaited<ReturnType<typeof fixture>>) {
   await mkdir(root);
   await rename(f.directory, path.join(root, "package"));
   const archive = path.join(f.home, "kit.tgz");
-  execFileSync(tarCommand(), ["-czf", archive, "-C", root, "package"], {
+  execFileSync("tar", ["-czf", archive, "-C", root, "package"], {
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });
   return readFile(archive);
@@ -203,217 +202,169 @@ test("hashes a verified kit again only where an asset's size or time changed", a
     ),
   ).rejects.toThrow(/checksum|size|SHA/i);
 });
-test.skipIf(process.platform === "win32")(
-  "seals a verified kit read-only so upstream bytecode writes cannot alter it",
-  async () => {
-    const f = await fixture();
-    await ensureLocalmodelsTool(f.home, {}, { source: f.source });
-    const mode = async (file: string) =>
-      (await stat(path.join(f.directory, file))).mode & 0o777;
-    expect(await mode(".")).toBe(0o500);
-    expect(await mode("modules/localmodels")).toBe(0o500);
-    expect(await mode("python/python")).toBe(0o500);
-    expect(await mode("modules/localmodels/__init__.py")).toBe(0o400);
-  },
-);
-test.skipIf(process.platform !== "win32")(
-  "seals verified Windows files against bytecode replacement and republishes a damaged kit",
-  async () => {
-    const f = await fixture();
-    await chmod(path.join(f.directory, "tool.json"), 0o400);
-    const bytes = await packed(f);
-    const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
-    const fetcher = vi.fn(async () => new Response(bytes));
-    const tool = await ensureLocalmodelsTool(f.home, {}, { source, fetcher });
-    const manifest = path.join(tool.moduleDir, "..", "tool.json");
-    expect((await stat(manifest)).mode & 0o200).toBe(0);
-    const file = path.join(tool.moduleDir, "localmodels/__init__.py");
-    const replacement = path.join(path.dirname(file), "__init__.py.tmp");
-    await writeFile(replacement, "changed bytecode");
-    await expect(rename(replacement, file)).rejects.toHaveProperty(
-      "code",
-      "EPERM",
-    );
-    await expect(readFile(file, "utf8")).resolves.toBe("package");
-
-    await chmod(file, 0o600);
-    await writeFile(file, "damaged");
-    await ensureLocalmodelsTool(f.home, {}, { source, fetcher });
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    await expect(readFile(file, "utf8")).resolves.toBe("package");
-    expect((await stat(file)).mode & 0o200).toBe(0);
-    expect(await readdir(path.dirname(file))).toEqual(["__init__.py"]);
-  },
-  60_000,
-);
-test.skipIf(process.platform === "win32")(
-  "repairs a kit altered after verification by fetching the same pinned archive",
-  async () => {
-    const f = await fixture();
-    const bytes = await packed(f);
-    const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
-    const directory = path.join(f.home, "tools/localmodels", source.sha256);
-    const first = vi.fn(async () => new Response(bytes));
-    await ensureLocalmodelsTool(f.home, {}, { source, fetcher: first });
-    expect(first).toHaveBeenCalledTimes(1);
-    // Simulate a Python child recompiling bytecode inside the kit.
-    await chmod(path.join(directory, "modules/localmodels"), 0o700);
-    await mkdir(path.join(directory, "modules/localmodels/__pycache__"));
-    await chmod(path.join(directory, "modules/localmodels/__init__.py"), 0o600);
-    await writeFile(
+test("seals a verified kit read-only so upstream bytecode writes cannot alter it", async () => {
+  const f = await fixture();
+  await ensureLocalmodelsTool(f.home, {}, { source: f.source });
+  const mode = async (file: string) =>
+    (await stat(path.join(f.directory, file))).mode & 0o777;
+  expect(await mode(".")).toBe(0o500);
+  expect(await mode("modules/localmodels")).toBe(0o500);
+  expect(await mode("python/python")).toBe(0o500);
+  expect(await mode("modules/localmodels/__init__.py")).toBe(0o400);
+});
+test("repairs a kit altered after verification by fetching the same pinned archive", async () => {
+  const f = await fixture();
+  const bytes = await packed(f);
+  const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
+  const directory = path.join(f.home, "tools/localmodels", source.sha256);
+  const first = vi.fn(async () => new Response(bytes));
+  await ensureLocalmodelsTool(f.home, {}, { source, fetcher: first });
+  expect(first).toHaveBeenCalledTimes(1);
+  // Simulate a Python child recompiling bytecode inside the kit.
+  await chmod(path.join(directory, "modules/localmodels"), 0o700);
+  await mkdir(path.join(directory, "modules/localmodels/__pycache__"));
+  await chmod(path.join(directory, "modules/localmodels/__init__.py"), 0o600);
+  await writeFile(
+    path.join(directory, "modules/localmodels/__init__.py"),
+    "recompiled",
+  );
+  const events: string[] = [];
+  const repair = vi.fn(async () => new Response(bytes));
+  const tool = await ensureLocalmodelsTool(
+    f.home,
+    { onEvent: (event) => events.push(event.message) },
+    { source, fetcher: repair },
+  );
+  expect(repair).toHaveBeenCalledTimes(1);
+  expect(events).toContain(
+    "Repairing the model and Harness installation tool…",
+  );
+  expect(tool.moduleDir).toBe(path.join(directory, "modules"));
+  expect(
+    await readFile(
       path.join(directory, "modules/localmodels/__init__.py"),
-      "recompiled",
-    );
-    const events: string[] = [];
-    const repair = vi.fn(async () => new Response(bytes));
-    const tool = await ensureLocalmodelsTool(
-      f.home,
-      { onEvent: (event) => events.push(event.message) },
-      { source, fetcher: repair },
-    );
-    expect(repair).toHaveBeenCalledTimes(1);
-    expect(events).toContain(
-      "Repairing the model and Harness installation tool…",
-    );
-    expect(tool.moduleDir).toBe(path.join(directory, "modules"));
-    expect(
-      await readFile(
-        path.join(directory, "modules/localmodels/__init__.py"),
-        "utf8",
-      ),
-    ).toBe("package");
-    expect(await readdir(path.join(directory, "modules/localmodels"))).toEqual([
-      "__init__.py",
-    ]);
-    expect((await stat(directory)).mode & 0o777).toBe(0o500);
-    expect(
-      (await readdir(path.join(f.home, "tools/localmodels"))).filter((name) =>
-        /^(?:invalid|pending)-|\.tgz$/.test(name),
-      ),
-    ).toEqual([]);
-  },
-);
-test.skipIf(process.platform === "win32")(
-  "installs the published kit, whose files sit under package/",
-  async () => {
-    const f = await fixture();
-    const bytes = await packed(f);
-    const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
-    const directory = path.join(f.home, "tools/localmodels", source.sha256);
-    const tool = await ensureLocalmodelsTool(
-      f.home,
-      {},
-      { source, fetcher: async () => new Response(bytes) },
-    );
-    expect(tool.python).toBe(path.join(directory, "python/python"));
-    expect((await readdir(directory)).sort()).toEqual([
-      "modules",
-      "python",
-      "tool.json",
-    ]);
-    expect((await stat(directory)).mode & 0o777).toBe(0o500);
-  },
-);
-test.skipIf(process.platform === "win32")(
-  "installing a newer pinned kit preserves the previous release's kit for existing stack deployments",
-  async () => {
-    const older = await fixture();
-    const olderPython = path.join(older.directory, "python/python");
-    const newer = await fixture();
-    const newerBytes = await packed(newer);
-    const newerSource = {
-      ...newer.source,
-      sha256: hash(newerBytes),
-      bytes: newerBytes.length,
-    };
-    const installed = await ensureLocalmodelsTool(
+      "utf8",
+    ),
+  ).toBe("package");
+  expect(await readdir(path.join(directory, "modules/localmodels"))).toEqual([
+    "__init__.py",
+  ]);
+  expect((await stat(directory)).mode & 0o777).toBe(0o500);
+  expect(
+    (await readdir(path.join(f.home, "tools/localmodels"))).filter((name) =>
+      /^(?:invalid|pending)-|\.tgz$/.test(name),
+    ),
+  ).toEqual([]);
+});
+test("installs the published kit, whose files sit under package/", async () => {
+  const f = await fixture();
+  const bytes = await packed(f);
+  const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
+  const directory = path.join(f.home, "tools/localmodels", source.sha256);
+  const tool = await ensureLocalmodelsTool(
+    f.home,
+    {},
+    { source, fetcher: async () => new Response(bytes) },
+  );
+  expect(tool.python).toBe(path.join(directory, "python/python"));
+  expect((await readdir(directory)).sort()).toEqual([
+    "modules",
+    "python",
+    "tool.json",
+  ]);
+  expect((await stat(directory)).mode & 0o777).toBe(0o500);
+});
+test("installing a newer pinned kit preserves the previous release's kit for existing stack deployments", async () => {
+  const older = await fixture();
+  const olderPython = path.join(older.directory, "python/python");
+  const newer = await fixture();
+  const newerBytes = await packed(newer);
+  const newerSource = {
+    ...newer.source,
+    sha256: hash(newerBytes),
+    bytes: newerBytes.length,
+  };
+  const installed = await ensureLocalmodelsTool(
+    older.home,
+    {},
+    { source: newerSource, fetcher: async () => new Response(newerBytes) },
+  );
+  expect(installed.python).toBe(
+    path.join(
       older.home,
-      {},
-      { source: newerSource, fetcher: async () => new Response(newerBytes) },
-    );
-    expect(installed.python).toBe(
-      path.join(
-        older.home,
-        "tools/localmodels",
-        newerSource.sha256,
-        "python/python",
-      ),
-    );
-    // Existing deployments created by the earlier release (for example
-    // slot_cache.py on macOS/Linux) reference the previous kit's Python binary
-    // in argv[0]; `stack up` requires it to remain on disk across upgrades.
-    expect((await stat(olderPython)).isFile()).toBe(true);
-  },
-);
-test.skipIf(process.platform === "win32")(
-  "downloads the kit from the publisher's mirror when the primary host fails",
-  async () => {
-    const f = await fixture();
-    const bytes = await packed(f);
-    const source = {
-      ...f.source,
-      mirrors: ["https://mirror.example/tool.tgz"],
-      sha256: hash(bytes),
-      bytes: bytes.length,
-    };
-    const hosts: string[] = [];
-    const tool = await ensureLocalmodelsTool(
-      f.home,
-      {},
-      {
-        source,
-        fetcher: async (url) => {
-          hosts.push(new URL(url as URL).host);
-          return new URL(url as URL).host === "example.com"
-            ? new Response("missing", { status: 404 })
-            : new Response(bytes);
-        },
+      "tools/localmodels",
+      newerSource.sha256,
+      "python/python",
+    ),
+  );
+  // Existing deployments created by the earlier release (for example
+  // slot_cache.py on macOS/Linux) reference the previous kit's Python binary
+  // in argv[0]; `stack up` requires it to remain on disk across upgrades.
+  expect((await stat(olderPython)).isFile()).toBe(true);
+});
+test("downloads the kit from the publisher's mirror when the primary host fails", async () => {
+  const f = await fixture();
+  const bytes = await packed(f);
+  const source = {
+    ...f.source,
+    mirrors: ["https://mirror.example/tool.tgz"],
+    sha256: hash(bytes),
+    bytes: bytes.length,
+  };
+  const hosts: string[] = [];
+  const tool = await ensureLocalmodelsTool(
+    f.home,
+    {},
+    {
+      source,
+      fetcher: async (url) => {
+        hosts.push(new URL(url as URL).host);
+        return new URL(url as URL).host === "example.com"
+          ? new Response("missing", { status: 404 })
+          : new Response(bytes);
       },
-    );
-    expect(hosts).toEqual(["example.com", "mirror.example"]);
-    expect(tool.moduleDir).toBe(
-      path.join(f.home, "tools/localmodels", source.sha256, "modules"),
-    );
-  },
-);
-test.skipIf(process.platform === "win32")(
-  "downloads the kit from the npm China mirror first in the cn region",
-  async () => {
-    const f = await fixture();
-    const bytes = await packed(f);
-    const npm = "https://registry.npmjs.org/@simplexai/kit/-/kit-1.tgz";
-    const mirror =
-      "https://cdn.npmmirror.com/packages/@simplexai/kit/1/kit-1.tgz";
-    const source = {
-      ...f.source,
-      mirrors: [npm, mirror],
-      sha256: hash(bytes),
-      bytes: bytes.length,
-    };
-    await writeFile(
-      regionFile(f.home),
-      JSON.stringify({
-        schema: REGION_SCHEMA,
-        region: "cn",
-        resolved_at: new Date().toISOString(),
-        method: "probe",
-      }),
-    );
-    const requested: string[] = [];
-    await ensureLocalmodelsTool(
-      f.home,
-      {},
-      {
-        source,
-        fetcher: async (url) => {
-          requested.push(requestUrlText(url));
-          return new Response(bytes);
-        },
+    },
+  );
+  expect(hosts).toEqual(["example.com", "mirror.example"]);
+  expect(tool.moduleDir).toBe(
+    path.join(f.home, "tools/localmodels", source.sha256, "modules"),
+  );
+});
+test("downloads the kit from the npm China mirror first in the cn region", async () => {
+  const f = await fixture();
+  const bytes = await packed(f);
+  const npm = "https://registry.npmjs.org/@simplexai/kit/-/kit-1.tgz";
+  const mirror =
+    "https://cdn.npmmirror.com/packages/@simplexai/kit/1/kit-1.tgz";
+  const source = {
+    ...f.source,
+    mirrors: [npm, mirror],
+    sha256: hash(bytes),
+    bytes: bytes.length,
+  };
+  await writeFile(
+    regionFile(f.home),
+    JSON.stringify({
+      schema: REGION_SCHEMA,
+      region: "cn",
+      resolved_at: new Date().toISOString(),
+      method: "probe",
+    }),
+  );
+  const requested: string[] = [];
+  await ensureLocalmodelsTool(
+    f.home,
+    {},
+    {
+      source,
+      fetcher: async (url) => {
+        requested.push(requestUrlText(url));
+        return new Response(bytes);
       },
-    );
-    expect(requested).toEqual([mirror]);
-  },
-);
+    },
+  );
+  expect(requested).toEqual([mirror]);
+});
 // A refused member must reject the install, not leave the extraction pending.
 for (const [label, add] of [
   [
@@ -426,34 +377,30 @@ for (const [label, add] of [
       link(path.join(kit, "tool.json"), path.join(kit, "tool-copy.json")),
   ],
 ] as const)
-  test.skipIf(process.platform === "win32")(
-    `rejects a kit archive holding ${label} instead of hanging`,
-    async () => {
-      const f = await fixture();
-      await chmod(f.directory, 0o700);
-      await add(f.directory);
-      const archive = path.join(f.home, "kit.tgz");
-      execFileSync(tarCommand(), ["-czf", archive, "-C", f.directory, "."], {
-        env: { ...process.env, COPYFILE_DISABLE: "1" },
-      });
-      await rm(f.directory, { recursive: true, force: true });
-      const bytes = await readFile(archive);
-      const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
-      await expect(
-        ensureLocalmodelsTool(
-          f.home,
-          {},
-          { source, fetcher: async () => new Response(bytes) },
-        ),
-      ).rejects.toThrow("Unsafe upstream tool archive.");
-      expect(
-        (await readdir(path.join(f.home, "tools/localmodels"))).filter((name) =>
-          /^pending-|\.tgz$/.test(name),
-        ),
-      ).toEqual([]);
-    },
-    5000,
-  );
+  test(`rejects a kit archive holding ${label} instead of hanging`, async () => {
+    const f = await fixture();
+    await chmod(f.directory, 0o700);
+    await add(f.directory);
+    const archive = path.join(f.home, "kit.tgz");
+    execFileSync("tar", ["-czf", archive, "-C", f.directory, "."], {
+      env: { ...process.env, COPYFILE_DISABLE: "1" },
+    });
+    await rm(f.directory, { recursive: true, force: true });
+    const bytes = await readFile(archive);
+    const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
+    await expect(
+      ensureLocalmodelsTool(
+        f.home,
+        {},
+        { source, fetcher: async () => new Response(bytes) },
+      ),
+    ).rejects.toThrow("Unsafe upstream tool archive.");
+    expect(
+      (await readdir(path.join(f.home, "tools/localmodels"))).filter((name) =>
+        /^pending-|\.tgz$/.test(name),
+      ),
+    ).toEqual([]);
+  }, 5000);
 test("does not silently fall back to a user Python or local implementation", async () => {
   const f = await fixture();
   vi.stubEnv("LINGER_LOCALMODELS_TOOL_JSON", "");
@@ -937,7 +884,7 @@ test("a kit disappearing after verification is not downloaded during stop", asyn
       log: (message) => {
         if (!moved && message.includes("library status")) {
           moved = true;
-          if (process.platform !== "win32") chmodSync(f.directory, 0o700);
+          chmodSync(f.directory, 0o700);
           renameSync(f.directory, f.directory + ".moved");
         }
       },
@@ -1131,7 +1078,7 @@ test("forwards safe extraction and verification stages after Harness downloads f
   });
   expect(JSON.stringify(onEvent.mock.calls)).not.toContain("private-secret");
 });
-test("configuredDevTool validates partial, relative, POSIX, and Windows dev overrides", () => {
+test("configuredDevTool validates partial, relative, and absolute dev overrides", () => {
   expect(configuredDevTool({})).toBeUndefined();
   expect(
     configuredDevTool({
@@ -1156,29 +1103,13 @@ test("configuredDevTool validates partial, relative, POSIX, and Windows dev over
     }),
   ).toThrow(/absolute paths/i);
   expect(
-    configuredDevTool(
-      {
-        LINGER_LOCALMODELS_DEV_PYTHON: " /opt/venv/bin/python ",
-        LINGER_LOCALMODELS_DEV_MODULE_DIR: "/src/llm-inference-lab",
-      },
-      path.posix,
-    ),
+    configuredDevTool({
+      LINGER_LOCALMODELS_DEV_PYTHON: " /opt/venv/bin/python ",
+      LINGER_LOCALMODELS_DEV_MODULE_DIR: "/src/llm-inference-lab",
+    }),
   ).toEqual({
     python: "/opt/venv/bin/python",
     moduleDir: "/src/llm-inference-lab",
-    sourceCommit: "0".repeat(40),
-  });
-  expect(
-    configuredDevTool(
-      {
-        LINGER_LOCALMODELS_DEV_PYTHON: "C:\\lab\\.venv\\Scripts\\python.exe",
-        LINGER_LOCALMODELS_DEV_MODULE_DIR: "C:\\lab",
-      },
-      path.win32,
-    ),
-  ).toEqual({
-    python: "C:\\lab\\.venv\\Scripts\\python.exe",
-    moduleDir: "C:\\lab",
     sourceCommit: "0".repeat(40),
   });
 });
@@ -1204,30 +1135,27 @@ test("uses a configured development localmodels checkout without downloading a k
     }),
   );
 });
-test.skipIf(process.platform === "win32")(
-  "rejects a symlinked ancestor directory inside a kit during verification",
-  async () => {
-    const f = await fixture();
-    const external = path.join(f.home, "external-modules");
-    await mkdir(path.join(external, "localmodels"), { recursive: true });
-    await writeFile(path.join(external, "localmodels/__init__.py"), "package");
-    await rm(path.join(f.directory, "modules"), {
-      recursive: true,
-      force: true,
-    });
-    await symlink(external, path.join(f.directory, "modules"));
-    await expect(
-      ensureLocalmodelsTool(
-        f.home,
-        {},
-        {
-          source: f.source,
-          fetcher: async () => new Response("not the kit", { status: 200 }),
-        },
-      ),
-    ).rejects.toThrow(/checksum|size|SHA|link/i);
-  },
-);
+test("rejects a symlinked ancestor directory inside a kit during verification", async () => {
+  const f = await fixture();
+  const external = path.join(f.home, "external-modules");
+  await mkdir(path.join(external, "localmodels"), { recursive: true });
+  await writeFile(path.join(external, "localmodels/__init__.py"), "package");
+  await rm(path.join(f.directory, "modules"), {
+    recursive: true,
+    force: true,
+  });
+  await symlink(external, path.join(f.directory, "modules"));
+  await expect(
+    ensureLocalmodelsTool(
+      f.home,
+      {},
+      {
+        source: f.source,
+        fetcher: async () => new Response("not the kit", { status: 200 }),
+      },
+    ),
+  ).rejects.toThrow(/checksum|size|SHA|link/i);
+});
 
 test("maps source apply download stages to model gateway messages", async () => {
   const f = await fixture();
@@ -1435,17 +1363,15 @@ test("isolates tools dir, bifrost dir, and bifrost addr per home and overrides a
   expect(passedEnv.localmodels_tools_dir).toBeUndefined();
   expect(passedEnv.localmodels_bifrost_addr).toBeUndefined();
   expect(passedEnv.localmodels_state).toBeUndefined();
-  if (process.platform !== "win32") {
-    expect((await stat(localmodelsToolsDirectory(f.home))).mode & 0o777).toBe(
-      0o700,
-    );
-    expect((await stat(localmodelsBifrostDirectory(f.home))).mode & 0o777).toBe(
-      0o700,
-    );
-    expect((await stat(localmodelsBifrostAddrFile(f.home))).mode & 0o777).toBe(
-      0o600,
-    );
-  }
+  expect((await stat(localmodelsToolsDirectory(f.home))).mode & 0o777).toBe(
+    0o700,
+  );
+  expect((await stat(localmodelsBifrostDirectory(f.home))).mode & 0o777).toBe(
+    0o700,
+  );
+  expect((await stat(localmodelsBifrostAddrFile(f.home))).mode & 0o777).toBe(
+    0o600,
+  );
   expect(
     (await readFile(localmodelsBifrostAddrFile(f.home), "utf8")).trim(),
   ).toBe("127.0.0.1:18480");
@@ -1629,7 +1555,6 @@ async function legacyLayout(
   const userHome = await mkdtemp(path.join(os.tmpdir(), "linger-legacy-home-"));
   roots.push(userHome);
   vi.stubEnv("HOME", userHome);
-  vi.stubEnv("USERPROFILE", userHome);
   const legacyTools = path.join(
     userHome,
     ".local",
@@ -1825,62 +1750,59 @@ test("isolates a home whose shared deployment localmodels marked removed", async
   ).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-test.skipIf(process.platform === "win32")(
-  "logs region resolution, mirror switch, fallback, and kit preparation timings when downloading the kit",
-  async () => {
-    const f = await fixture();
-    const bytes = await packed(f);
-    const npm = "https://registry.npmjs.org/@simplexai/kit/-/kit-1.tgz";
-    const mirror =
-      "https://cdn.npmmirror.com/packages/@simplexai/kit/1/kit-1.tgz";
-    const source = {
-      ...f.source,
-      url: npm,
-      mirrors: [mirror],
-      sha256: hash(bytes),
-      bytes: bytes.length,
-    };
-    await writeFile(
-      regionFile(f.home),
-      JSON.stringify({
-        schema: REGION_SCHEMA,
-        region: "cn",
-        resolved_at: new Date().toISOString(),
-        method: "probe",
-      }),
-    );
-    const logs: { stage?: string; message: string }[] = [];
-    await ensureLocalmodelsTool(
-      f.home,
-      {
-        onEvent: (event) => {
-          if (event.kind === "log")
-            logs.push({ stage: event.stage, message: event.message });
-        },
+test("logs region resolution, mirror switch, fallback, and kit preparation timings when downloading the kit", async () => {
+  const f = await fixture();
+  const bytes = await packed(f);
+  const npm = "https://registry.npmjs.org/@simplexai/kit/-/kit-1.tgz";
+  const mirror =
+    "https://cdn.npmmirror.com/packages/@simplexai/kit/1/kit-1.tgz";
+  const source = {
+    ...f.source,
+    url: npm,
+    mirrors: [mirror],
+    sha256: hash(bytes),
+    bytes: bytes.length,
+  };
+  await writeFile(
+    regionFile(f.home),
+    JSON.stringify({
+      schema: REGION_SCHEMA,
+      region: "cn",
+      resolved_at: new Date().toISOString(),
+      method: "probe",
+    }),
+  );
+  const logs: { stage?: string; message: string }[] = [];
+  await ensureLocalmodelsTool(
+    f.home,
+    {
+      onEvent: (event) => {
+        if (event.kind === "log")
+          logs.push({ stage: event.stage, message: event.message });
       },
-      {
-        source,
-        fetcher: async (url) => {
-          if (requestUrlText(url).includes("npmmirror"))
-            return new Response("missing", { status: 404 });
-          return new Response(bytes);
-        },
+    },
+    {
+      source,
+      fetcher: async (url) => {
+        if (requestUrlText(url).includes("npmmirror"))
+          return new Response("missing", { status: 404 });
+        return new Response(bytes);
       },
-    );
-    expect(logs.every((entry) => entry.stage === "preflight")).toBe(true);
-    const joined = logs.map((entry) => entry.message).join("");
-    expect(joined).toMatch(/Download region: cn \(cache, \d+ms\)\./);
-    expect(joined).toContain(
-      "Download failed on cdn.npmmirror.com (HTTP 404); switching to registry.npmjs.org.",
-    );
-    expect(joined).toContain(
-      "Download region fallback: cn -> global (registry.npmjs.org).",
-    );
-    expect(joined).toMatch(
-      /localmodels kit prepared \(s\): download [\d.]+, unpack [\d.]+, verify [\d.]+\./,
-    );
-  },
-);
+    },
+  );
+  expect(logs.every((entry) => entry.stage === "preflight")).toBe(true);
+  const joined = logs.map((entry) => entry.message).join("");
+  expect(joined).toMatch(/Download region: cn \(cache, \d+ms\)\./);
+  expect(joined).toContain(
+    "Download failed on cdn.npmmirror.com (HTTP 404); switching to registry.npmjs.org.",
+  );
+  expect(joined).toContain(
+    "Download region fallback: cn -> global (registry.npmjs.org).",
+  );
+  expect(joined).toMatch(
+    /localmodels kit prepared \(s\): download [\d.]+, unpack [\d.]+, verify [\d.]+\./,
+  );
+});
 
 test("logs phase breakdowns for harness apply and source apply alongside the command timing line", async () => {
   const f = await fixture();
@@ -2059,54 +1981,51 @@ test("waits for an in-progress cross-process kit download and reuses the publish
   }
 });
 
-test.skipIf(process.platform === "win32")(
-  "takes over downloading the kit when the previous lock holder releases without publishing",
-  async () => {
-    const f = await fixture();
-    const bytes = await packed(f);
-    const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
-    const lock = path.join(f.home, "tools", "localmodels", "lock");
-    await mkdir(lock, { recursive: true, mode: 0o700 });
-    let releaseLock!: () => void;
-    let lockHeld!: () => void;
-    const holding = new Promise<void>((resolve) => {
-      lockHeld = resolve;
+test("takes over downloading the kit when the previous lock holder releases without publishing", async () => {
+  const f = await fixture();
+  const bytes = await packed(f);
+  const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
+  const lock = path.join(f.home, "tools", "localmodels", "lock");
+  await mkdir(lock, { recursive: true, mode: 0o700 });
+  let releaseLock!: () => void;
+  let lockHeld!: () => void;
+  const holding = new Promise<void>((resolve) => {
+    lockHeld = resolve;
+  });
+  const holder = withInstanceLock({ root: lock } as Instance, async () => {
+    lockHeld();
+    await new Promise<void>((resolve) => {
+      releaseLock = resolve;
     });
-    const holder = withInstanceLock({ root: lock } as Instance, async () => {
-      lockHeld();
-      await new Promise<void>((resolve) => {
-        releaseLock = resolve;
-      });
-    });
-    await holding;
-    const events: string[] = [];
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(bytes));
-    try {
-      const waiting = ensureLocalmodelsTool(
-        f.home,
-        { onEvent: (event) => events.push(event.message) },
-        { source, fetcher, lockPollMs: 10, lockWaitMs: 5_000 },
-      );
-      await vi.waitFor(() =>
-        expect(
-          events.some((message) =>
-            message.includes("download already in progress"),
-          ),
-        ).toBe(true),
-      );
-      releaseLock();
-      await holder;
-      const tool = await waiting;
-      expect(fetcher).toHaveBeenCalledTimes(1);
-      expect(tool.python).toBe(
-        path.join(f.home, "tools/localmodels", source.sha256, "python/python"),
-      );
-    } finally {
-      releaseLock?.();
-      await holder.catch(() => {});
-    }
-  },
-);
+  });
+  await holding;
+  const events: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(bytes));
+  try {
+    const waiting = ensureLocalmodelsTool(
+      f.home,
+      { onEvent: (event) => events.push(event.message) },
+      { source, fetcher, lockPollMs: 10, lockWaitMs: 5_000 },
+    );
+    await vi.waitFor(() =>
+      expect(
+        events.some((message) =>
+          message.includes("download already in progress"),
+        ),
+      ).toBe(true),
+    );
+    releaseLock();
+    await holder;
+    const tool = await waiting;
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(tool.python).toBe(
+      path.join(f.home, "tools/localmodels", source.sha256, "python/python"),
+    );
+  } finally {
+    releaseLock?.();
+    await holder.catch(() => {});
+  }
+});
 
 test("aborts immediately while waiting for another process preparing the kit", async () => {
   const f = await fixture();
@@ -2191,15 +2110,8 @@ test("skips bundled Pi PATH injection for setup inspect while keeping it for har
   vi.stubEnv("LINGER_LOCALMODELS_TOOL_JSON", JSON.stringify(f.source));
   const bundledBin = path.join(f.home, "app-bundled-pi", "bin");
   await mkdir(bundledBin, { recursive: true });
-  const bundledExecutable = path.join(
-    bundledBin,
-    process.platform === "win32" ? "pi.exe" : "pi",
-  );
-  await writeFile(
-    bundledExecutable,
-    process.platform === "win32" ? "MZ" : "#!/bin/sh\n",
-    { mode: 0o755 },
-  );
+  const bundledExecutable = path.join(bundledBin, "pi");
+  await writeFile(bundledExecutable, "#!/bin/sh\n", { mode: 0o755 });
   const resolveBundled = vi.fn(async () => ({
     binDir: bundledBin,
     executable: bundledExecutable,
@@ -2259,9 +2171,7 @@ test("skips bundled Pi PATH injection for setup inspect while keeping it for har
       (key) => key.toUpperCase() === "PATH",
     );
     const entries = passedEnv[pathKey!]!.split(path.delimiter);
-    expect(entries.at(-1)).toBe(
-      process.platform === "win32" ? bundledBin : stableBin,
-    );
+    expect(entries.at(-1)).toBe(stableBin);
   }
 });
 
@@ -2308,7 +2218,7 @@ test("withLocalmodelsToolCache reuses a verified kit within one session while ve
 test("readPublishedTool returns undefined when the staged path is not a directory (ENOTDIR)", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "linger-tool-enotdir-"));
   roots.push(root);
-  const setupFile = path.join(root, "setup.exe");
+  const setupFile = path.join(root, "setup");
   await writeFile(setupFile, "setup-binary");
   await expect(
     readPublishedTool(path.join(setupFile, "Contents", "distribution.json")),
@@ -2660,14 +2570,7 @@ test.skipIf(!existsSync(pinnedDistributionFile))(
 
     const cacheHome = path.resolve(
       process.env.LINGER_TEST_LOCALMODELS_CACHE ||
-        (process.platform === "win32" && process.env.LOCALAPPDATA
-          ? path.join(
-              process.env.LOCALAPPDATA,
-              "Linger",
-              "test-cache",
-              "localmodels-kit",
-            )
-          : path.join(os.homedir(), ".cache", "linger-test-localmodels-kit")),
+        path.join(os.homedir(), ".cache", "linger-test-localmodels-kit"),
     );
     await mkdir(cacheHome, { recursive: true, mode: 0o700 });
     const kitHome = await realpath(cacheHome);
@@ -2878,7 +2781,7 @@ real_artifact = harness.tool_artifact(build)
 version = lock["bifrost"]["version"]
 actions, _ = gateway_bifrost.plan_tools({}, sys.platform, arch, False, str(tools_dir), lock)
 bifrost_action = next(a for a in actions if a["tool"] == "bifrost")
-expected_bin = tools_dir / f"bifrost-{version}" / ("bifrost-http.exe" if sys.platform == "win32" else "bifrost-http")
+expected_bin = tools_dir / f"bifrost-{version}" / "bifrost-http"
 assert bifrost_action["action"] == "install"
 assert bifrost_action["version"] == version
 assert Path(bifrost_action["path"]) == expected_bin
@@ -3032,9 +2935,7 @@ test("installs from a verified bundled kit archive offline without calling fetch
         event.message.includes("bundled localmodels kit archive"),
     ),
   ).toBe(true);
-  if (process.platform !== "win32") {
-    expect((await stat(directory)).mode & 0o777).toBe(0o500);
-  }
+  expect((await stat(directory)).mode & 0o777).toBe(0o500);
 });
 
 test("resolves the bundled kit archive via LINGER_LOCALMODELS_TOOL_ARCHIVE when source comes from env", async () => {
@@ -3096,42 +2997,39 @@ test("fails closed when a bundled kit archive has a sha256 or byte size mismatch
   expect(existsSync(directory)).toBe(false);
 });
 
-test.skipIf(process.platform === "win32")(
-  "fails closed when a bundled kit archive is a symlink or directory",
-  async () => {
-    const f = await fixture();
-    const bytes = await packed(f);
-    const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
-    const directory = path.join(f.home, "tools", "localmodels", source.sha256);
-    const fetcher = vi.fn(async () => new Response(bytes));
+test("fails closed when a bundled kit archive is a symlink or directory", async () => {
+  const f = await fixture();
+  const bytes = await packed(f);
+  const source = { ...f.source, sha256: hash(bytes), bytes: bytes.length };
+  const directory = path.join(f.home, "tools", "localmodels", source.sha256);
+  const fetcher = vi.fn(async () => new Response(bytes));
 
-    const realArchive = path.join(f.home, "real.tgz");
-    await writeFile(realArchive, bytes);
-    const linkedArchive = path.join(f.home, BUNDLED_LOCALMODELS_KIT_FILENAME);
-    await symlink(realArchive, linkedArchive);
-    await expect(
-      ensureLocalmodelsTool(
-        f.home,
-        {},
-        { source, bundledArchivePath: linkedArchive, fetcher },
-      ),
-    ).rejects.toThrow(/regular non-symlink/i);
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(existsSync(directory)).toBe(false);
+  const realArchive = path.join(f.home, "real.tgz");
+  await writeFile(realArchive, bytes);
+  const linkedArchive = path.join(f.home, BUNDLED_LOCALMODELS_KIT_FILENAME);
+  await symlink(realArchive, linkedArchive);
+  await expect(
+    ensureLocalmodelsTool(
+      f.home,
+      {},
+      { source, bundledArchivePath: linkedArchive, fetcher },
+    ),
+  ).rejects.toThrow(/regular non-symlink/i);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(existsSync(directory)).toBe(false);
 
-    const dirArchive = path.join(f.home, "dir-archive.tgz");
-    await mkdir(dirArchive);
-    await expect(
-      ensureLocalmodelsTool(
-        f.home,
-        {},
-        { source, bundledArchivePath: dirArchive, fetcher },
-      ),
-    ).rejects.toThrow(/regular non-symlink/i);
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(existsSync(directory)).toBe(false);
-  },
-);
+  const dirArchive = path.join(f.home, "dir-archive.tgz");
+  await mkdir(dirArchive);
+  await expect(
+    ensureLocalmodelsTool(
+      f.home,
+      {},
+      { source, bundledArchivePath: dirArchive, fetcher },
+    ),
+  ).rejects.toThrow(/regular non-symlink/i);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(existsSync(directory)).toBe(false);
+});
 
 test("falls through to the normal download path when the bundled kit archive is absent", async () => {
   const f = await fixture();

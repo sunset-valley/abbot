@@ -140,15 +140,13 @@ func TestCommandArgsIsolatesLocalmodelsPathsAndStripsAmbientEnvCaseInsensitively
 	if got := envValue(t, cmd.Env, "LOCALMODELS_BIFROST_ADDR"); got != defaultBifrostAddr {
 		t.Fatalf("LOCALMODELS_BIFROST_ADDR = %q, want %q", got, defaultBifrostAddr)
 	}
-	if runtime.GOOS != "windows" {
-		for _, dir := range []string{ToolsDirectory(stateDir), BifrostDirectory(stateDir)} {
-			info, err := os.Stat(dir)
-			if err != nil {
-				t.Fatalf("expected private sibling dir %q: %v", dir, err)
-			}
-			if perm := info.Mode().Perm(); perm != 0o700 {
-				t.Fatalf("dir %q perm = %o, want 700", dir, perm)
-			}
+	for _, dir := range []string{ToolsDirectory(stateDir), BifrostDirectory(stateDir)} {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatalf("expected private sibling dir %q: %v", dir, err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Fatalf("dir %q perm = %o, want 700", dir, perm)
 		}
 	}
 	if _, err := os.Stat(BifrostAddrFile(stateDir)); !os.IsNotExist(err) {
@@ -629,9 +627,6 @@ func TestCommandArgsAppendsBundledPiPathWithPrecedence(t *testing.T) {
 		}
 	}
 	piName := "pi"
-	if runtime.GOOS == "windows" {
-		piName = "pi.exe"
-	}
 	for _, ver := range []string{"1.2.0", "1.5.2", "1.6.0", "1.10.0", "unparseable"} {
 		dir := filepath.Join(piToolsDir, ver)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -659,19 +654,8 @@ func TestCommandArgsAppendsBundledPiPathWithPrecedence(t *testing.T) {
 		userBin,
 		localBin,
 	}
-	if runtime.GOOS == "windows" {
-		appData := filepath.Join(userHome, "AppData", "Roaming")
-		npmBin := filepath.Join(appData, "npm")
-		if err := os.MkdirAll(npmBin, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		env["APPDATA"] = appData
-		want = append(want, npmBin)
-	}
 	expectedBundledDir := bundledBin
-	if runtime.GOOS != "windows" {
-		expectedBundledDir = filepath.Join(root, "runtime", "bundled-pi", "bin")
-	}
+	expectedBundledDir = filepath.Join(root, "runtime", "bundled-pi", "bin")
 	want = append(want,
 		filepath.Join(piToolsDir, "1.10.0"),
 		filepath.Join(piToolsDir, "1.6.0"),
@@ -692,35 +676,33 @@ func TestCommandArgsAppendsBundledPiPathWithPrecedence(t *testing.T) {
 	if _, hasOverride := envEntries(cmd.Env)["SIMPLEX_PI_PATH"]; hasOverride {
 		t.Fatal("SIMPLEX_PI_PATH must not be set")
 	}
-	if runtime.GOOS != "windows" {
-		linkPath := filepath.Join(expectedBundledDir, "pi")
-		target, err := os.Readlink(linkPath)
-		if err != nil {
-			t.Fatalf("expected stable bundled Pi symlink at %q: %v", linkPath, err)
-		}
-		wantTarget := filepath.Join(bundledBin, "pi")
-		if target != wantTarget {
-			t.Fatalf("stable bundled Pi symlink target = %q, want %q", target, wantTarget)
-		}
-		// Relocating the app bundle refreshes the stable symlink atomically.
-		movedBin := filepath.Join(root, "moved-app", "cli", "computer-tools", "bin")
-		if err := os.MkdirAll(movedBin, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		movedTool := tool
-		movedTool.BundledPiBinDir = movedBin
-		movedCmd := movedTool.commandArgs(env, []string{"-P", "-s", "-m", "localmodels", "source", "status"})
-		movedList := filepath.SplitList(envValue(t, movedCmd.Env, "PATH"))
-		if movedList[len(movedList)-1] != expectedBundledDir {
-			t.Fatalf("relocated PATH tail = %q, want stable dir %q", movedList[len(movedList)-1], expectedBundledDir)
-		}
-		refreshedTarget, err := os.Readlink(linkPath)
-		if err != nil {
-			t.Fatalf("Readlink after relocation: %v", err)
-		}
-		if wantMoved := filepath.Join(movedBin, "pi"); refreshedTarget != wantMoved {
-			t.Fatalf("refreshed symlink target = %q, want %q", refreshedTarget, wantMoved)
-		}
+	linkPath := filepath.Join(expectedBundledDir, "pi")
+	target, err := os.Readlink(linkPath)
+	if err != nil {
+		t.Fatalf("expected stable bundled Pi symlink at %q: %v", linkPath, err)
+	}
+	wantTarget := filepath.Join(bundledBin, "pi")
+	if target != wantTarget {
+		t.Fatalf("stable bundled Pi symlink target = %q, want %q", target, wantTarget)
+	}
+	// Relocating the app bundle refreshes the stable symlink atomically.
+	movedBin := filepath.Join(root, "moved-app", "cli", "computer-tools", "bin")
+	if err := os.MkdirAll(movedBin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	movedTool := tool
+	movedTool.BundledPiBinDir = movedBin
+	movedCmd := movedTool.commandArgs(env, []string{"-P", "-s", "-m", "localmodels", "source", "status"})
+	movedList := filepath.SplitList(envValue(t, movedCmd.Env, "PATH"))
+	if movedList[len(movedList)-1] != expectedBundledDir {
+		t.Fatalf("relocated PATH tail = %q, want stable dir %q", movedList[len(movedList)-1], expectedBundledDir)
+	}
+	refreshedTarget, err := os.Readlink(linkPath)
+	if err != nil {
+		t.Fatalf("Readlink after relocation: %v", err)
+	}
+	if wantMoved := filepath.Join(movedBin, "pi"); refreshedTarget != wantMoved {
+		t.Fatalf("refreshed symlink target = %q, want %q", refreshedTarget, wantMoved)
 	}
 
 	// setup inspect must never inject bundled Pi onto PATH so machines without

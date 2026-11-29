@@ -86,17 +86,17 @@ it("verifies archive and directory runtimes with shared node metadata and reject
   const sourceSha = "a".repeat(64);
   const nodeSha = "b".repeat(64);
 
-  // Windows archive layout with shared node.exe (no duplicate archive in runtime-win32-x64/).
-  const winDir = path.join(root, "runtime-win32-x64");
-  mkdirSync(winDir, { recursive: true });
+  // Linux archive layout with shared node (no duplicate archive in runtime-linux-x64/).
+  const linuxDir = path.join(root, "runtime-linux-x64");
+  mkdirSync(linuxDir, { recursive: true });
   const archiveBytes = Buffer.from("zstd-runtime");
-  writeFileSync(path.join(winDir, RUNTIME_ARCHIVE), archiveBytes);
-  const writeWinManifest = (node: Record<string, unknown>) =>
+  writeFileSync(path.join(linuxDir, RUNTIME_ARCHIVE), archiveBytes);
+  const writeLinuxManifest = (node: Record<string, unknown>) =>
     writeFileSync(
-      path.join(winDir, "manifest.json"),
+      path.join(linuxDir, "manifest.json"),
       JSON.stringify({
         schema: RUNTIME_SCHEMA,
-        target: "win32-x64",
+        target: "linux-x64",
         sourceArchiveSha256: sourceSha,
         layout: "archive",
         archive: {
@@ -108,30 +108,23 @@ it("verifies archive and directory runtimes with shared node metadata and reject
       }),
     );
 
-  writeWinManifest({
+  writeLinuxManifest({
     version: NODE_RUNTIME_VERSION,
     shared: true,
-    binary: "runtime/bin/node.exe",
+    binary: "runtime/bin/node",
     sha256: nodeSha,
     bytes: 123_456,
   });
   await expect(
-    verifyRuntime(winDir, "win32-x64", sourceSha),
+    verifyRuntime(linuxDir, "linux-x64", sourceSha),
   ).resolves.toMatchObject({
-    target: "win32-x64",
-    node: { shared: true, binary: "runtime/bin/node.exe" },
+    target: "linux-x64",
+    node: { shared: true, binary: "runtime/bin/node" },
   });
 
   for (const badNode of [
     {
       version: "0.0.0",
-      shared: true,
-      binary: "runtime/bin/node.exe",
-      sha256: nodeSha,
-      bytes: 123_456,
-    },
-    {
-      version: NODE_RUNTIME_VERSION,
       shared: true,
       binary: "runtime/bin/node",
       sha256: nodeSha,
@@ -140,29 +133,36 @@ it("verifies archive and directory runtimes with shared node metadata and reject
     {
       version: NODE_RUNTIME_VERSION,
       shared: true,
-      binary: "runtime/bin/node.exe",
+      binary: "runtime/bin/nodejs",
+      sha256: nodeSha,
+      bytes: 123_456,
+    },
+    {
+      version: NODE_RUNTIME_VERSION,
+      shared: true,
+      binary: "runtime/bin/node",
       sha256: "not-a-hex-digest",
       bytes: 123_456,
     },
     {
       version: NODE_RUNTIME_VERSION,
       shared: true,
-      binary: "runtime/bin/node.exe",
+      binary: "runtime/bin/node",
       sha256: nodeSha,
       bytes: 0,
     },
     {
       version: NODE_RUNTIME_VERSION,
       shared: true,
-      binary: "runtime/bin/node.exe",
+      binary: "runtime/bin/node",
       sha256: nodeSha,
       bytes: 12.5,
     },
   ]) {
-    writeWinManifest(badNode);
-    await expect(verifyRuntime(winDir, "win32-x64", sourceSha)).rejects.toThrow(
-      "invalid shared node metadata",
-    );
+    writeLinuxManifest(badNode);
+    await expect(
+      verifyRuntime(linuxDir, "linux-x64", sourceSha),
+    ).rejects.toThrow("invalid shared node metadata");
   }
 
   // macOS directory layout with shared node binary (no runtime-darwin-arm64/node/ copy).
@@ -296,7 +296,7 @@ it("refuses a shipped archive from another commit before touching output", async
   writeFileSync(sentinel, "keep");
 
   await expect(
-    buildRuntime("win32-x64", firstArchive, output, {
+    buildRuntime("linux-x64", firstArchive, output, {
       shippedArchive: secondArchive,
     }),
   ).rejects.toThrow(
@@ -305,7 +305,7 @@ it("refuses a shipped archive from another commit before touching output", async
   expect(existsSync(sentinel)).toBe(true);
 
   await expect(
-    buildRuntime("win32-x64", firstArchive, output, {
+    buildRuntime("linux-x64", firstArchive, output, {
       shippedArchive: treeArchive,
     }),
   ).rejects.toThrow("does not record its commit");

@@ -81,7 +81,7 @@ Use current public APIs and fresh reads for persistence.
 Inspect quality against the known source; avoid asserting exact prose for a free-form summary.
 A disappearing progress banner is not completion evidence.
 
-**Windows background generation:** Use the Computer assigned to Another Me. A successful Room reply or Task exercises a different invocation mode and does not prove the Wiki model workspace can write.
+**Background generation:** Use the Computer assigned to Another Me. A successful Room reply or Task exercises a different invocation mode and does not prove the Wiki model workspace can write.
 If generation returns no pages or repeatedly reports missing target pages, record three observations separately: the provider finished its turn, it wrote the requested files inside the operation directory, and Wiki accepted and published the candidate.
 To isolate a write failure, run the opt-in `TestLiveCodexWorkspaceModelInvoke` from the same revision on that Computer, with its actual runtime and a private test configuration.
 Require both output files and the outside-directory canary exclusion. Record the returned model, output file names and runtime version.

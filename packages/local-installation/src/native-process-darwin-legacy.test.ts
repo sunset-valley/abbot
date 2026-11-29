@@ -34,8 +34,6 @@ const lease = "a".repeat(64);
 // What Linger 0.1.2 recorded for that process: the localized start time.
 const legacyBirth = `darwin:Mi:18:Nov:06:04:14:2026:${ps.uid}:73285`;
 const platform = process.platform;
-// Simulated Darwin still needs a real POSIX file owner on the host.
-const posixTest = it.skipIf(platform === "win32");
 let root: string;
 const recordFile = () =>
   path.join(root, "native", "processes", "postgres.json");
@@ -67,33 +65,23 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-posixTest(
-  "adopts a service 0.1.2 recorded with a localized start time, once",
-  async () => {
-    await expect(inspectNativeProcess(root, "postgres")).resolves.toEqual({
-      running: true,
-      pid: 73285,
-    });
-    expect(await birth()).toBe(
-      `darwin:Wed:Nov:18:06:04:14:2026:${ps.uid}:73285`,
-    );
-  },
-);
+it("adopts a service 0.1.2 recorded with a localized start time, once", async () => {
+  await expect(inspectNativeProcess(root, "postgres")).resolves.toEqual({
+    running: true,
+    pid: 73285,
+  });
+  expect(await birth()).toBe(`darwin:Wed:Nov:18:06:04:14:2026:${ps.uid}:73285`);
+});
 
-posixTest(
-  "keeps the record when the localized start time names another process",
-  async () => {
-    ps.localized = `Mi 18 Nov 07:00:00 2026   ${ps.uid} 73285 Ss\n`;
-    await expect(inspectNativeProcess(root, "postgres")).resolves.toMatchObject(
-      {
-        running: false,
-      },
-    );
-    expect(await birth()).toBe(legacyBirth);
-  },
-);
+it("keeps the record when the localized start time names another process", async () => {
+  ps.localized = `Mi 18 Nov 07:00:00 2026   ${ps.uid} 73285 Ss\n`;
+  await expect(inspectNativeProcess(root, "postgres")).resolves.toMatchObject({
+    running: false,
+  });
+  expect(await birth()).toBe(legacyBirth);
+});
 
-posixTest("keeps the record of a process without the lease", async () => {
+it("keeps the record of a process without the lease", async () => {
   ps.environment = "node worker.mjs\n";
   await expect(inspectNativeProcess(root, "postgres")).resolves.toMatchObject({
     running: false,

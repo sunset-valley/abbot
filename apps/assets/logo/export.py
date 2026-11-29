@@ -67,8 +67,6 @@ for size in [192,512]:
     save(f'web/icon-{size}.png',fit(source,size))
     # The entire tile fits inside the maskable icon's central safe circle.
     save(f'web/icon-maskable-{size}.png',fit(source,size,0.56,INK))
-(ROOT/'windows').mkdir(exist_ok=True)
-fit(source,256).save(ROOT/'windows/linger.ico',sizes=[(s,s) for s in [16,24,32,48,64,128,256]])
 fit(source,64).save(ROOT/'web/favicon.ico',sizes=[(s,s) for s in [16,32,48,64]])
 tile=fit(source,1024,0.875)
 save('macos/linger.png',tile)
@@ -102,7 +100,7 @@ write('web/site.webmanifest',json.dumps(manifest,indent=2)+'\n')
 for name in ['favicon.svg','favicon.png','favicon.ico','apple-touch-icon.png']:
     shutil.copyfile(ROOT/'web'/name,REPO/'apps/web/public'/name)
 resources=REPO/'apps/desktop/resources'
-for src,dst in [('app-icon.png','icon.png'),('macos/linger.icns','linger.icns'),('windows/linger.ico','linger.ico')]:
+for src,dst in [('app-icon.png','icon.png'),('macos/linger.icns','linger.icns')]:
     shutil.copyfile(ROOT/src,resources/dst)
 raster(horizontal,horizontal_width,72).save(resources/'logo-horizontal.png')
 for size in [16,32]:

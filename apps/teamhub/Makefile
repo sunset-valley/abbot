@@ -1,4 +1,4 @@
-.PHONY: install generate sqlc-verify fmt fmt-check static lint-go lint-go-daemon test test-race test-scripts check-builtin-skill-immutability test-integration test-integration-process test-integration-migrations test-db-up test-db-down test-reliability build-windows dev-migrate dev watch e2e-identity vulncheck check-code check-generated check verify
+.PHONY: install generate sqlc-verify fmt fmt-check static lint-go lint-go-daemon test test-race test-scripts check-builtin-skill-immutability test-integration test-integration-process test-integration-migrations test-db-up test-db-down test-reliability dev-migrate dev watch e2e-identity vulncheck check-code check-generated check verify
 
 LOCAL_ENV_FILE ?= .env
 export LOCAL_ENV_FILE
@@ -153,11 +153,7 @@ vulncheck: $(GOVULNCHECK)
 check-builtin-skill-immutability:
 	BUILTIN_SKILL_BASE_REF="$${BUILTIN_SKILL_BASE_REF:-$(BASE)}" ./scripts/check-builtin-skill-immutability.sh
 
-# Native installs on Windows compile these commands on the user's machine.
-build-windows:
-	GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/teamhub ./cmd/migrate ./cmd/account
-
-check-code: check-builtin-skill-immutability fmt-check lint-go test build-windows
+check-code: check-builtin-skill-immutability fmt-check lint-go test
 
 check-generated: sqlc-verify
 	$(MAKE) -C ../.. contracts-verify

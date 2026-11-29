@@ -440,7 +440,7 @@ func TestUIUnreachableDriverIsNotDispatched(t *testing.T) {
 func TestUnifiedUIToolGuidanceAndInvalidHelpTopic(t *testing.T) {
 	description := unifiedUITools()[0].Description
 	for _, want := range []string{
-		"macOS and Windows: when the user names an app and window, discover and read it in one call:",
+		"macOS: when the user names an app and window, discover and read it in one call:",
 		"To act, pass the role and name exactly as shown in v.text: v=await v.click(role,name).",
 		"and ui.help('computer'), ui.help('browser'), or ui.help() for unfamiliar methods.",
 	} {
@@ -449,10 +449,8 @@ func TestUnifiedUIToolGuidanceAndInvalidHelpTopic(t *testing.T) {
 		}
 	}
 	for _, stale := range []string{
-		"macOS: when the user names",
 		"Desktop: when the user names",
 		"v.click('AXButton',name)",
-		"'Button' on Windows",
 		"ui.help(namespace)",
 	} {
 		if strings.Contains(description, stale) {

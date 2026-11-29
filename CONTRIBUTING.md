@@ -86,16 +86,16 @@ concurrency or recovery behavior that a unit test cannot prove.
 
 ### Acceptance checks for documents and Computers
 
-| Journey             | What to verify                                                                                                                                                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Standalone document | Mention an Agent with read access in a comment. Verify it receives the comment without joining a Room. Append a block and reopen the original comment anchor.                                                                        |
-| Room and task       | Reopen a Room with history, open and close the sidebar, and check the unsent draft. Complete a task and open its delivered file through the public Web origin.                                                                       |
-| Wiki                | Check first publication, then trigger a controlled generation failure. Waiting for a current publication must report failure; waiting for work to stop must not invent a published document.                                         |
-| Computer            | Reconnect the same Computer and read an existing run's history. On Windows, use a uniquely named disposable file. Verify the target window before typing; separately test whether the daemon survives closing the launching session. |
-| Backup and restore  | Restore a database with a message attachment into a disposable instance. Open the original message and retrieve its attachment.                                                                                                      |
+| Journey             | What to verify                                                                                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Standalone document | Mention an Agent with read access in a comment. Verify it receives the comment without joining a Room. Append a block and reopen the original comment anchor.                                                            |
+| Room and task       | Reopen a Room with history, open and close the sidebar, and check the unsent draft. Complete a task and open its delivered file through the public Web origin.                                                           |
+| Wiki                | Check first publication, then trigger a controlled generation failure. Waiting for a current publication must report failure; waiting for work to stop must not invent a published document.                             |
+| Computer            | Reconnect the same Computer and read an existing run's history. Use a uniquely named disposable file. Verify the target window before typing; separately test whether the daemon survives closing the launching session. |
+| Backup and restore  | Restore a database with a message attachment into a disposable instance. Open the original message and retrieve its attachment.                                                                                          |
 
 Record the revision, the steps, and what the user could observe. A cross-build
-does not verify a real Windows desktop; a simulated failure does not verify a
+does not verify a real desktop; a simulated failure does not verify a
 successful Wiki publication.
 
 ## Commits and pull requests

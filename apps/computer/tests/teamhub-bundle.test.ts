@@ -23,20 +23,6 @@ const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
 it("copies the complete current CLI artifact and runs it on the bundled runtime without workspace dependencies", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "computer-teamhub-artifact-"));
   try {
-    if (process.platform === "win32") {
-      // System TEMP can inherit shared ACEs; teamhub.exe enforces owner-only ACLs.
-      const whoami = await launch("whoami", ["/user", "/fo", "csv", "/nh"]);
-      const sid = /"(S-1-[0-9-]+)"/u.exec(whoami.stdout)?.[1];
-      if (sid) {
-        await launch("icacls", [
-          root,
-          "/inheritance:r",
-          "/grant:r",
-          `*${sid}:(OI)(CI)F`,
-          "*S-1-5-18:(OI)(CI)F",
-        ]);
-      }
-    }
     const source = path.join(root, "apps/teamhub-cli/dist");
     const scripts = path.join(root, "apps/computer/scripts");
     const destination = path.join(root, "apps/computer/dist/bundle/cli");
@@ -61,11 +47,7 @@ it("copies the complete current CLI artifact and runs it on the bundled runtime 
       path.join(destination, "teamhub-chunks/obsolete-destination.js"),
       "throw new Error('obsolete');",
     );
-    const bundleArgs = [
-      script,
-      "--local-daemon-dir",
-      path.join(repositoryRoot, "apps/computer/local-daemon"),
-    ];
+    const bundleArgs = [script];
     await launch(process.execPath, bundleArgs);
     const manifest = JSON.parse(
       await readFile(path.join(destination, "teamhub-assets.json"), "utf8"),
@@ -107,27 +89,16 @@ it("copies the complete current CLI artifact and runs it on the bundled runtime 
     await rm(path.join(root, "apps"), { recursive: true });
     // The launcher runs the bundled runtime beside cli/, never node on PATH.
     await mkdir(path.join(root, "runtime/bin"), { recursive: true });
-    let launcherPath: string;
-    let environment: NodeJS.ProcessEnv;
-    if (process.platform === "win32") {
-      await copyFile(process.execPath, path.join(root, "runtime/bin/node.exe"));
-      launcherPath = path.join(relocated, "teamhub.exe");
-      environment = {
-        SystemRoot: process.env.SystemRoot,
-        TEAMHUB_CONFIG: path.join(root, "missing.json"),
-      };
-    } else {
-      await symlink(process.execPath, path.join(root, "runtime/bin/node"));
-      const tools = path.join(root, "path");
-      await mkdir(tools);
-      const dirname = await launch("/bin/sh", ["-c", "command -v dirname"]);
-      await symlink(dirname.stdout.trim(), path.join(tools, "dirname"));
-      launcherPath = path.join(relocated, "teamhub");
-      environment = {
-        PATH: tools,
-        TEAMHUB_CONFIG: path.join(root, "missing.json"),
-      };
-    }
+    await symlink(process.execPath, path.join(root, "runtime/bin/node"));
+    const tools = path.join(root, "path");
+    await mkdir(tools);
+    const dirname = await launch("/bin/sh", ["-c", "command -v dirname"]);
+    await symlink(dirname.stdout.trim(), path.join(tools, "dirname"));
+    const launcherPath = path.join(relocated, "teamhub");
+    const environment = {
+      PATH: tools,
+      TEAMHUB_CONFIG: path.join(root, "missing.json"),
+    };
     const help = await launch(launcherPath, ["docs", "--help"], {
       cwd: root,
       env: environment,

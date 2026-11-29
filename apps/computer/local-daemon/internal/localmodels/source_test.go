@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -960,7 +959,7 @@ func TestOverlayRuntimePathsDiscoversHarnessToolsAndVersionOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	harness := HarnessRoot(stateDir)
-	piName := executableNames("pi")[0]
+	piName := "pi"
 
 	// Version selection picks 0.10.0 over 0.9.0 and 1.0.0-rc.1 over 0.10.0,
 	// ignores non-version directories like staging, and ignores directories
@@ -971,14 +970,12 @@ func TestOverlayRuntimePathsDiscoversHarnessToolsAndVersionOrder(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(harness, "tools", "pi", "99.0.0"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" {
-		nonExecDir := filepath.Join(harness, "tools", "pi", "1.0.0")
-		if err := os.MkdirAll(nonExecDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(nonExecDir, piName), []byte("data"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	nonExecDir := filepath.Join(harness, "tools", "pi", "1.0.0")
+	if err := os.MkdirAll(nonExecDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nonExecDir, piName), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	got := OverlayRuntimePaths(nil, stateDir)
@@ -997,7 +994,7 @@ func TestOverlayRuntimePathsDiscoversHarnessToolsAndVersionOrder(t *testing.T) {
 	}
 
 	// <harness>/bin/<rt> takes precedence over <harness>/tools/<rt>/<version>/<rt>.
-	codexName := executableNames("codex")[0]
+	codexName := "codex"
 	writeTestExecutable(t, filepath.Join(harness, "tools", "codex", "2.0.0", codexName))
 	binCodex := writeTestExecutable(t, filepath.Join(harness, "bin", codexName))
 	if got := OverlayRuntimePaths(nil, stateDir); got["codex"] != binCodex {
@@ -1032,7 +1029,7 @@ func TestResolveRuntimePathsWithBundledRespectsBundledPiVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	harness := HarnessRoot(stateDir)
-	piName := executableNames("pi")[0]
+	piName := "pi"
 
 	legacyPi := writeTestExecutable(t, filepath.Join(harness, "tools", "pi", "1.2.0", piName))
 	equalPi := writeTestExecutable(t, filepath.Join(harness, "tools", "pi", "1.5.2", piName))
@@ -1156,21 +1153,19 @@ func TestResolveRuntimePathsWithBundledRespectsBundledPiVersion(t *testing.T) {
 	if got.Configured["pi"] != userPi || got.Managed["pi"] != "" {
 		t.Fatalf("dead overlay pi overwrote valid configured pi: %+v, want Configured[pi]=%q", got, userPi)
 	}
-	if runtime.GOOS != "windows" {
-		danglingPi := filepath.Join(t.TempDir(), "dangling-pi")
-		if err := os.Symlink(missingMovedPi, danglingPi); err != nil {
-			t.Fatal(err)
-		}
-		writeModelSourceJSON(t, stateDir, map[string]any{
-			"schema":        modelSourceSchema,
-			"mode":          "local",
-			"runtime":       "pi",
-			"runtime_paths": map[string]string{"pi": danglingPi},
-		})
-		got = ResolveRuntimePathsWithBundled(nil, stateDir, "1.5.2")
-		if got.Configured["pi"] != "" || got.Managed["pi"] != "" {
-			t.Fatalf("dangling symlink overlay pi leaked into ResolveRuntimePathsWithBundled: %+v", got)
-		}
+	danglingPi := filepath.Join(t.TempDir(), "dangling-pi")
+	if err := os.Symlink(missingMovedPi, danglingPi); err != nil {
+		t.Fatal(err)
+	}
+	writeModelSourceJSON(t, stateDir, map[string]any{
+		"schema":        modelSourceSchema,
+		"mode":          "local",
+		"runtime":       "pi",
+		"runtime_paths": map[string]string{"pi": danglingPi},
+	})
+	got = ResolveRuntimePathsWithBundled(nil, stateDir, "1.5.2")
+	if got.Configured["pi"] != "" || got.Managed["pi"] != "" {
+		t.Fatalf("dangling symlink overlay pi leaked into ResolveRuntimePathsWithBundled: %+v", got)
 	}
 }
 
@@ -1184,8 +1179,8 @@ func TestModelSourceApplyPreservesPreviousAndHarnessRuntimePaths(t *testing.T) {
 	ft.tool.StateDirectory = stateDir
 	ft.state = stateDir
 	harness := HarnessRoot(stateDir)
-	piName := executableNames("pi")[0]
-	codexName := executableNames("codex")[0]
+	piName := "pi"
+	codexName := "codex"
 	customCodex := writeTestExecutable(t, filepath.Join(root, "custom", codexName))
 	oldHarnessPi := writeTestExecutable(t, filepath.Join(harness, "tools", "pi", "0.9.0", piName))
 	newHarnessPi := writeTestExecutable(t, filepath.Join(harness, "tools", "pi", "0.10.0", piName))

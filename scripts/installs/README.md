@@ -7,7 +7,8 @@ only its scripts and its marked section below. Linger's own installers do
 not run them: `stack.sh` stays as the record of the localmodels release whose
 kit the desktop distributions pin for the model source, BYOK gateway and
 Harness, and `apps/desktop/src/main/distribution.test.ts` checks those pins
-against it.
+against it. Linger supports only Linux and macOS, so the generated
+`stack.ps1` is not kept here.
 
 ## Your own API keys: `user.env`
 

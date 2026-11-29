@@ -108,7 +108,7 @@ func (m *Manager) nativeBrowserFor(ctx context.Context, agentID string) (*native
 	// Stdio stays on /dev/null. A pipe would stay open in Chrome's detached
 	// crashpad handler and turn every clean stop into a WaitDelay error.
 	browser := &nativeBrowser{stop: stop, done: make(chan struct{})}
-	go func() { browser.err = process.RunWindowed(processCtx, cmd, time.Second); close(browser.done) }()
+	go func() { browser.err = process.Run(processCtx, cmd, time.Second); close(browser.done) }()
 	return m.awaitNativeBrowser(ctx, agentID, browser, portFile)
 }
 

@@ -5,7 +5,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -13,20 +12,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { zstdCompressSync } from "node:zlib";
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type MockInstance,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { NODE_RUNTIME_VERSION } from "../../../../scripts/local-computer-node-distributions.mjs";
 import { rename } from "node:fs/promises";
@@ -69,13 +59,11 @@ import {
   type LocalServerOptions,
 } from "./local-server.js";
 import { localIdentityProof } from "@linger/local-installation/account";
-import { tarCommand } from "@linger/local-installation/archive";
 import * as fsRetry from "@linger/local-installation/fs-retry";
 import { ensureLocalmodelsTool } from "@linger/local-installation/localmodels-tool";
 import * as nativeProcess from "@linger/local-installation/native-process";
 import * as teamhubBinaries from "@linger/local-installation/teamhub-binaries";
 import * as verifiedStamps from "@linger/local-installation/verified-stamps";
-import * as windowsPrivate from "@linger/local-installation/windows-private";
 import type { DesktopConfig } from "./config.js";
 import { EventBus, type ModuleContext } from "./modules.js";
 import {
@@ -88,10 +76,8 @@ import {
 } from "./test-support.js";
 
 // These tests unpack source archives with real tar and run the installer stub
-// in real subprocesses, which can exceed 1s under CI load on any host (and
-// take longer on Windows).
-const isWindowsHost = process.platform === "win32";
-vi.setConfig({ testTimeout: isWindowsHost ? 20_000 : 15_000 });
+// in real subprocesses, which can exceed 1s under CI load on any host.
+vi.setConfig({ testTimeout: 15_000 });
 
 // Fake timers that still advance with real time, for the installer stub's
 // subprocess; AbortSignal.timeout runs on them too, since the native one
@@ -124,11 +110,6 @@ const home = args[args.indexOf("--home") + 1];
 if (args.includes("--user-keys")) {
   const changes = JSON.parse(fs.readFileSync(0, "utf8"));
   fs.writeFileSync(path.join(home, "keys-args.json"), JSON.stringify(args));
-  // As the installer reports a folder the ACL program refused.
-  if (Object.values(changes).includes("refused")) {
-    process.stdout.write(JSON.stringify({ error: "Windows private path validation failed", refusal: { code: "WINDOWS_PRIVATE_PATH_UNSAFE", reason: "UNSAFE_PARENT_ACCESS" } }) + "\n");
-    process.exit(1);
-  }
   if (Object.values(changes).includes("bad")) {
     process.stdout.write(JSON.stringify({ error: "COMPOSIO_API_KEY is not a valid key" }) + "\n");
     process.exit(1);
@@ -283,12 +264,6 @@ if (args.includes("--resume")) {
   process.stdout.write("noise\n" + JSON.stringify({ code, ...outcome, ...(runtime ? { runtime } : {}), ...(runtimeLookupTimings ? { runtimeLookupTimings } : {}) }) + "\n");
   process.exit(code);
 }
-if (fs.existsSync(path.join(home, "start-refused"))) {
-  // As the installer stops when the ACL program refuses its home.
-  process.stdout.write(JSON.stringify({ startFailure: { code: "WINDOWS_PRIVATE_PATH_UNSAFE", reason: "UNSAFE_OWNER" } }) + "\n");
-  process.stderr.write("Installer could not start (WINDOWS_PRIVATE_PATH_UNSAFE): Windows private path validation failed\n");
-  process.exit(1);
-}
 // serve-stderr holds what the serving installer writes to stderr.
 fs.writeFileSync(
   path.join(home, "installer", "server-env.json"),
@@ -322,7 +297,7 @@ const sourceArchive = (root: string, variant?: string) => {
     ),
   );
   const file = path.join(root, "linger.tar.gz");
-  execFileSync(tarCommand(), [
+  execFileSync("tar", [
     "-czf",
     file,
     "-C",
@@ -683,7 +658,7 @@ const macCheckout = (home: string) => {
 describe("LocalServerModule", () => {
   it("is offered only where native source mode runs", () => {
     const { module } = fixture({
-      platform: "win32",
+      platform: "linux",
       arch: "arm64",
       checkout: "/src",
     });
@@ -692,13 +667,6 @@ describe("LocalServerModule", () => {
       phase: "idle",
     });
     expect(fixture({ checkout: "/src" }).module.status().available).toBe(true);
-    expect(
-      fixture({
-        platform: "win32",
-        arch: "x64",
-        checkout: "/src",
-      }).module.status().available,
-    ).toBe(true);
     // Without the source package or a checkout there is nothing to install.
     expect(fixture().module.status().available).toBe(false);
   });
@@ -720,7 +688,7 @@ describe("LocalServerModule", () => {
     });
     expect(hasNativePostgres(directory, "linux-x64", {})).toBe(true);
     // A distribution for another computer does not count.
-    expect(hasNativePostgres(directory, "win32-x64", {})).toBe(false);
+    expect(hasNativePostgres(directory, "darwin-arm64", {})).toBe(false);
     // A developer's own sources replace the distribution's.
     expect(
       hasNativePostgres(directory, "linux-x64", {
@@ -728,24 +696,17 @@ describe("LocalServerModule", () => {
       }),
     ).toBe(false);
     expect(
-      hasNativePostgres(directory, "win32-x64", {
-        LINGER_NATIVE_DEPENDENCIES_JSON: '[{"target":"win32-x64"}]',
+      hasNativePostgres(directory, "darwin-arm64", {
+        LINGER_NATIVE_DEPENDENCIES_JSON: '[{"target":"darwin-arm64"}]',
       }),
     ).toBe(true);
-    // Windows gets Native as soon as its distribution pins PostgreSQL.
-    write({
-      platform: "win32",
-      arch: "x64",
-      nativeSources: [{ target: "win32-x64" }],
-    });
-    expect(hasNativePostgres(directory, "win32-x64", {})).toBe(true);
-    // The Windows build bundles it beside the installer; it must be there.
-    const bundled = { target: "win32-x64", file: "native/postgres.tar.gz" };
-    write({ platform: "win32", arch: "x64", nativeSources: [bundled] });
-    expect(hasNativePostgres(directory, "win32-x64", {})).toBe(false);
+    // A source that names a bundled archive needs it beside the installer.
+    const bundled = { target: "linux-x64", file: "native/postgres.tar.gz" };
+    write({ platform: "linux", arch: "x64", nativeSources: [bundled] });
+    expect(hasNativePostgres(directory, "linux-x64", {})).toBe(false);
     mkdirSync(path.join(directory, "native"));
     writeFileSync(path.join(directory, bundled.file), "archive");
-    expect(hasNativePostgres(directory, "win32-x64", {})).toBe(true);
+    expect(hasNativePostgres(directory, "linux-x64", {})).toBe(true);
     expect(fixture(withCheckout, {}, checkout).module.status().available).toBe(
       true,
     );
@@ -1221,7 +1182,7 @@ describe("LocalServerModule", () => {
     mkdirSync(store, { recursive: true });
     writeFileSync(path.join(store, "index"), "packages");
     const bundleFile = path.join(root, "deps.tar.gz");
-    execFileSync(tarCommand(), [
+    execFileSync("tar", [
       "-czf",
       bundleFile,
       "-C",
@@ -1420,7 +1381,7 @@ describe("LocalServerModule", () => {
                 type: "codex",
                 status: "error",
                 model_count: 0,
-                message: "node.exe not found",
+                message: "node not found",
               },
               {
                 type: "pi",
@@ -1451,7 +1412,7 @@ describe("LocalServerModule", () => {
     });
     await f.host.start();
     await expect(f.module.begin()).rejects.toThrow(
-      "No signed-in AI runtime is reported by this computer. It found Codex: check failed (node.exe not found); Pi: signed in but reports no models.",
+      "No signed-in AI runtime is reported by this computer. It found Codex: check failed (node not found); Pi: signed in but reports no models.",
     );
     expect(polls).toBeGreaterThanOrEqual(1);
     expect(messages).toContain("Waiting for a signed-in AI runtime…");
@@ -1846,13 +1807,7 @@ describe("LocalServerModule", () => {
     writeFileSync(
       path.join(bundle, "runtime.tar.zst"),
       zstdCompressSync(
-        execFileSync(tarCommand(), [
-          "-cf",
-          "-",
-          "-C",
-          path.dirname(tree),
-          "runtime",
-        ]),
+        execFileSync("tar", ["-cf", "-", "-C", path.dirname(tree), "runtime"]),
       ),
     );
     const runtimeSha256 = createHash("sha256")
@@ -1946,7 +1901,7 @@ describe("LocalServerModule", () => {
     writeFileSync(path.join(skeletonRoot, "scripts", "with-local-env.mjs"), "");
 
     const archiveFile = path.join(f.root, "skeleton-linger.tar.gz");
-    execFileSync(tarCommand(), [
+    execFileSync("tar", [
       "-czf",
       archiveFile,
       "-C",
@@ -1983,7 +1938,7 @@ describe("LocalServerModule", () => {
     writeFileSync(
       path.join(runtimeBundle, "runtime.tar.zst"),
       zstdCompressSync(
-        execFileSync(tarCommand(), [
+        execFileSync("tar", [
           "-cf",
           "-",
           "-C",
@@ -2054,167 +2009,85 @@ describe("LocalServerModule", () => {
     );
   });
 
-  it(
-    "copies the services and Node.js a Mac build bundles as folders",
-    async () => {
-      const node = (home: string) =>
-        path.join(home, "desktop", "node", `v${NODE_RUNTIME_VERSION}`);
-      const f = fixture({}, {}, (home) =>
-        rmSync(node(home), { recursive: true, force: true }),
-      );
-      const installer = path.join(f.root, "installer");
-      const archive = sourceArchive(f.root);
-      mkdirSync(path.join(installer, "source"));
-      writeFileSync(
-        path.join(installer, "source", "linger.tar.gz"),
-        archive.bytes,
-      );
-      writeFileSync(
-        path.join(installer, "distribution.json"),
-        JSON.stringify({
-          platform: "darwin",
-          arch: "arm64",
-          nativeSources: [{ target: "darwin-arm64" }],
-        }),
-      );
-      const bundle = path.join(installer, "native", "runtime-darwin-arm64");
-      mkdirSync(path.join(bundle, "runtime", "web"), { recursive: true });
-      mkdirSync(path.join(bundle, "node", "bin"), { recursive: true });
-      const files = JSON.stringify({
+  it("copies the services and Node.js a Mac build bundles as folders", async () => {
+    const node = (home: string) =>
+      path.join(home, "desktop", "node", `v${NODE_RUNTIME_VERSION}`);
+    const f = fixture({}, {}, (home) =>
+      rmSync(node(home), { recursive: true, force: true }),
+    );
+    const installer = path.join(f.root, "installer");
+    const archive = sourceArchive(f.root);
+    mkdirSync(path.join(installer, "source"));
+    writeFileSync(
+      path.join(installer, "source", "linger.tar.gz"),
+      archive.bytes,
+    );
+    writeFileSync(
+      path.join(installer, "distribution.json"),
+      JSON.stringify({
+        platform: "darwin",
+        arch: "arm64",
+        nativeSources: [{ target: "darwin-arm64" }],
+      }),
+    );
+    const bundle = path.join(installer, "native", "runtime-darwin-arm64");
+    mkdirSync(path.join(bundle, "runtime", "web"), { recursive: true });
+    mkdirSync(path.join(bundle, "node", "bin"), { recursive: true });
+    const files = JSON.stringify({
+      target: "darwin-arm64",
+      sourceCommit: "a".repeat(40),
+      sourceArchiveSha256: archive.sha256,
+      files: {},
+    });
+    writeFileSync(path.join(bundle, "runtime", "files.json"), files);
+    writeFileSync(path.join(bundle, "runtime", "web", "static-host.mjs"), "");
+    // The signed binary; here the Node.js running the tests.
+    fixtureNode(path.join(bundle, "node", "bin", "node"));
+    const sha256 = (data: string | Buffer) =>
+      createHash("sha256").update(data).digest("hex");
+    writeFileSync(
+      path.join(bundle, "manifest.json"),
+      JSON.stringify({
         target: "darwin-arm64",
         sourceCommit: "a".repeat(40),
         sourceArchiveSha256: archive.sha256,
-        files: {},
-      });
-      writeFileSync(path.join(bundle, "runtime", "files.json"), files);
-      writeFileSync(path.join(bundle, "runtime", "web", "static-host.mjs"), "");
-      // The signed binary; here the Node.js running the tests.
-      fixtureNode(path.join(bundle, "node", "bin", "node"));
-      const sha256 = (data: string | Buffer) =>
-        createHash("sha256").update(data).digest("hex");
-      writeFileSync(
-        path.join(bundle, "manifest.json"),
-        JSON.stringify({
-          target: "darwin-arm64",
-          sourceCommit: "a".repeat(40),
-          sourceArchiveSha256: archive.sha256,
-          layout: "directory",
-          directory: { file: "runtime/files.json", sha256: sha256(files) },
-          node: {
-            version: NODE_RUNTIME_VERSION,
-            file: "node/bin/node",
-            sha256: sha256(readFileSync(process.execPath)),
-          },
-        }),
-      );
-      await new LocalServerModule({
-        home: f.home,
-        version: APP_VERSION,
-        installerDirectory: installer,
-        platform: "darwin",
-        arch: "arm64",
-        freeBytes: 1,
-        sourceArchive: { file: "source/linger.tar.gz", sha256: archive.sha256 },
-        signIn: f.signIn,
-      })
-        .begin()
-        .catch(() => undefined);
-      expect(sha256(readFileSync(path.join(node(f.home), "bin", "node")))).toBe(
-        sha256(readFileSync(process.execPath)),
-      );
-      const args = installerArgs(f.home);
-      const offline = path.join(
-        args[args.indexOf("--source-repo") + 1]!,
-        ".simplexai-runtime/offline",
-      );
-      expect(readFileSync(path.join(offline, "files.json"), "utf8")).toBe(
-        files,
-      );
-      expect(existsSync(path.join(offline, "web", "static-host.mjs"))).toBe(
-        true,
-      );
-      expect(existsSync(`${offline}.partial`)).toBe(false);
-    },
-    isWindowsHost ? 40_000 : 15_000,
-  );
+        layout: "directory",
+        directory: { file: "runtime/files.json", sha256: sha256(files) },
+        node: {
+          version: NODE_RUNTIME_VERSION,
+          file: "node/bin/node",
+          sha256: sha256(readFileSync(process.execPath)),
+        },
+      }),
+    );
+    await new LocalServerModule({
+      home: f.home,
+      version: APP_VERSION,
+      installerDirectory: installer,
+      platform: "darwin",
+      arch: "arm64",
+      freeBytes: 1,
+      sourceArchive: { file: "source/linger.tar.gz", sha256: archive.sha256 },
+      signIn: f.signIn,
+    })
+      .begin()
+      .catch(() => undefined);
+    expect(sha256(readFileSync(path.join(node(f.home), "bin", "node")))).toBe(
+      sha256(readFileSync(process.execPath)),
+    );
+    const args = installerArgs(f.home);
+    const offline = path.join(
+      args[args.indexOf("--source-repo") + 1]!,
+      ".simplexai-runtime/offline",
+    );
+    expect(readFileSync(path.join(offline, "files.json"), "utf8")).toBe(files);
+    expect(existsSync(path.join(offline, "web", "static-host.mjs"))).toBe(true);
+    expect(existsSync(`${offline}.partial`)).toBe(false);
+  }, 15_000);
 
-  it("reuses the shared Computer tools Node.js on Windows and macOS without network downloads", async () => {
+  it("reuses the shared Computer tools Node.js on macOS without network downloads", async () => {
     const sha256 = (data: string | Buffer) =>
       createHash("sha256").update(data).digest("hex");
-
-    // Windows: copies resources/runtime/bin/node.exe into <home>/desktop/node/v<version>/node.exe.
-    {
-      const nodeDir = (home: string) =>
-        path.join(home, "desktop", "node", `v${NODE_RUNTIME_VERSION}`);
-      const f = fixture({}, {}, (home) =>
-        rmSync(nodeDir(home), { recursive: true, force: true }),
-      );
-      const resources = path.join(f.root, "resources");
-      const installer = path.join(resources, "app", "dist", "installer");
-      mkdirSync(installer, { recursive: true });
-      writeFileSync(path.join(installer, "installer.js"), "process.exit(0);\n");
-      writeFileSync(
-        path.join(installer, "distribution.json"),
-        JSON.stringify({
-          platform: "win32",
-          arch: "x64",
-          nativeSources: [{ target: "win32-x64" }],
-        }),
-      );
-      const sharedNode = path.join(resources, "runtime", "bin", "node.exe");
-      mkdirSync(path.dirname(sharedNode), { recursive: true });
-      const nodeBytes = Buffer.from("MZ-fake-windows-node-binary");
-      writeFileSync(sharedNode, nodeBytes);
-
-      const bundle = path.join(installer, "native", "runtime-win32-x64");
-      mkdirSync(bundle, { recursive: true });
-      writeFileSync(
-        path.join(bundle, "manifest.json"),
-        JSON.stringify({
-          target: "win32-x64",
-          sourceArchiveSha256: "a".repeat(64),
-          layout: "archive",
-          node: {
-            version: NODE_RUNTIME_VERSION,
-            shared: true,
-            binary: "runtime/bin/node.exe",
-            sha256: sha256(nodeBytes),
-            bytes: nodeBytes.length,
-          },
-        }),
-      );
-      const archive = sourceArchive(f.root);
-      mkdirSync(path.join(installer, "source"));
-      writeFileSync(
-        path.join(installer, "source", "linger.tar.gz"),
-        archive.bytes,
-      );
-      const fetchMock = vi.fn(async () => {
-        throw new Error("unexpected network download");
-      }) as unknown as typeof fetch;
-
-      await new LocalServerModule({
-        home: f.home,
-        version: APP_VERSION,
-        installerDirectory: installer,
-        bundledNodePath: sharedNode,
-        platform: "win32",
-        arch: "x64",
-        freeBytes: 1,
-        checkPrivateLocation: async () => {},
-        sourceArchive: { file: "source/linger.tar.gz", sha256: archive.sha256 },
-        signIn: f.signIn,
-        fetch: fetchMock,
-      })
-        .begin()
-        .catch(() => undefined);
-
-      const copied = path.join(nodeDir(f.home), "node.exe");
-      expect(existsSync(copied)).toBe(true);
-      expect(readFileSync(copied)).toEqual(nodeBytes);
-      expect(existsSync(`${nodeDir(f.home)}.partial`)).toBe(false);
-      expect(fetchMock).not.toHaveBeenCalled();
-    }
 
     // macOS: resolves fallback <resources>/runtime/bin/node when bundledNodePath is omitted.
     {
@@ -2311,28 +2184,28 @@ describe("LocalServerModule", () => {
       writeFileSync(
         path.join(installer, "distribution.json"),
         JSON.stringify({
-          platform: "win32",
-          arch: "x64",
-          nativeSources: [{ target: "win32-x64" }],
+          platform: "darwin",
+          arch: "arm64",
+          nativeSources: [{ target: "darwin-arm64" }],
         }),
       );
-      const sharedNode = path.join(f.root, "shared", "node.exe");
+      const sharedNode = path.join(f.root, "shared", "node");
       if (mode === "tampered") {
         mkdirSync(path.dirname(sharedNode), { recursive: true });
         writeFileSync(sharedNode, "corrupted-bytes");
       }
-      const bundle = path.join(installer, "native", "runtime-win32-x64");
+      const bundle = path.join(installer, "native", "runtime-darwin-arm64");
       mkdirSync(bundle, { recursive: true });
       writeFileSync(
         path.join(bundle, "manifest.json"),
         JSON.stringify({
-          target: "win32-x64",
+          target: "darwin-arm64",
           sourceArchiveSha256: "a".repeat(64),
           layout: "archive",
           node: {
             version: NODE_RUNTIME_VERSION,
             shared: true,
-            binary: "runtime/bin/node.exe",
+            binary: "runtime/bin/node",
             sha256: "f".repeat(64),
             bytes: 123,
           },
@@ -2356,10 +2229,9 @@ describe("LocalServerModule", () => {
         version: APP_VERSION,
         installerDirectory: installer,
         bundledNodePath: sharedNode,
-        platform: "win32",
-        arch: "x64",
+        platform: "darwin",
+        arch: "arm64",
         freeBytes: 1,
-        checkPrivateLocation: async () => {},
         sourceArchive: { file: "source/linger.tar.gz", sha256: archive.sha256 },
         signIn: f.signIn,
         fetch: fetchMock,
@@ -2374,7 +2246,7 @@ describe("LocalServerModule", () => {
       await host.stop("quit");
 
       expect(fetchedUrls.some((url) => url.includes("node-v"))).toBe(true);
-      expect(existsSync(path.join(nodeDir(f.home), "node.exe"))).toBe(false);
+      expect(existsSync(path.join(nodeDir(f.home), "bin", "node"))).toBe(false);
       expect(existsSync(`${nodeDir(f.home)}.partial`)).toBe(false);
       expect(warn).toHaveBeenCalledWith(
         mode === "missing"
@@ -2624,8 +2496,7 @@ describe("LocalServerModule", () => {
         phase: "installing",
         waiting: "runtime",
       });
-      // The lookup took 104 s on a reporter's Windows computer (#549),
-      // past the 60 s the desktop once allowed it (#385).
+      // A lookup can run well past a minute on a slow computer.
       await vi.advanceTimersByTimeAsync(104_000 - RUNTIME_LOOKUP_HINT_MS);
       finish();
       await done;
@@ -3342,150 +3213,6 @@ describe("LocalServerModule", () => {
     expect(f.signIn).not.toHaveBeenCalled();
     await f.host.stop("quit");
   });
-
-  it("keeps the installer's refusal of a folder with the failure it caused", async () => {
-    const f = fixture(withCheckout, {}, checkout);
-    await f.host.start();
-    try {
-      writeFileSync(path.join(f.home, "start-refused"), "");
-      await expect(f.module.begin()).rejects.toThrow(
-        "The installer stopped while starting. Installer could not start (WINDOWS_PRIVATE_PATH_UNSAFE): Windows private path validation failed",
-      );
-      expect(f.module.status()).toMatchObject({
-        phase: "failed",
-        refusal: {
-          code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-          reason: "UNSAFE_OWNER",
-        },
-      });
-      rmSync(path.join(f.home, "start-refused"));
-      await expect(
-        f.module.begin({ runtime: "claude", keys: { composio: "refused" } }),
-      ).rejects.toThrow("Keys could not be saved");
-      expect(f.module.status().refusal).toEqual({
-        code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-        reason: "UNSAFE_PARENT_ACCESS",
-      });
-      // Another failure does not carry it on.
-      await expect(
-        f.module.begin({ runtime: "claude", keys: { composio: "bad" } }),
-      ).rejects.toThrow("COMPOSIO_API_KEY is not a valid key");
-      expect(f.module.status().phase).toBe("failed");
-      expect(f.module.status().refusal).toBeUndefined();
-    } finally {
-      await f.host.stop("quit");
-    }
-  });
-
-  it("pre-checks both the install home and Computer daemon directory on Windows before unpacking", async () => {
-    const checked: string[] = [];
-    const daemonDir = "C:\\Users\\me\\AppData\\Roaming\\Linger\\computer";
-    const winCheckout = (home: string) => {
-      checkout(home);
-      writeFileSync(
-        path.join(path.dirname(home), "installer", "distribution.json"),
-        JSON.stringify({
-          platform: "win32",
-          arch: "x64",
-          nativeSources: [{ target: "win32-x64" }],
-        }),
-      );
-    };
-    const f = fixture(
-      (home) => ({
-        ...withCheckout(home),
-        platform: "win32",
-        arch: "x64",
-        daemonDirectory: daemonDir,
-        checkPrivateLocation: async (directory) => {
-          checked.push(directory);
-          if (directory === daemonDir) {
-            throw Object.assign(
-              new Error(
-                `Windows private path validation failed: ${daemonDir} is inside a folder other accounts on this computer can rename or replace (ancestor: C:\\Users\\me\\AppData\\Roaming, sid: S-1-5-21-1-2-3-1007).`,
-              ),
-              {
-                code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-                reason: "UNSAFE_PARENT_ACCESS",
-              },
-            );
-          }
-        },
-      }),
-      {},
-      winCheckout,
-    );
-    await f.host.start();
-    try {
-      await expect(f.module.begin()).rejects.toThrow(
-        `Desktop Computer directory validation failed: Windows private path validation failed: ${daemonDir}`,
-      );
-      expect(checked).toEqual([f.home, daemonDir]);
-      expect(f.module.status()).toMatchObject({
-        phase: "failed",
-        step: "prepare",
-      });
-      // Daemon directory refusal must not masquerade as an install-location refusal.
-      expect(f.module.status().refusal).toBeUndefined();
-      // Installer never launched because preflight stopped in prepare.
-      expect(existsSync(path.join(f.home, "installer", "args.json"))).toBe(
-        false,
-      );
-    } finally {
-      await f.host.stop("quit");
-    }
-  });
-
-  it("preserves the Windows private-path refusal when home preflight fails", async () => {
-    const winCheckout = (home: string) => {
-      checkout(home);
-      writeFileSync(
-        path.join(path.dirname(home), "installer", "distribution.json"),
-        JSON.stringify({
-          platform: "win32",
-          arch: "x64",
-          nativeSources: [{ target: "win32-x64" }],
-        }),
-      );
-    };
-    const f = fixture(
-      (home) => ({
-        ...withCheckout(home),
-        platform: "win32",
-        arch: "x64",
-        daemonDirectory: "C:\\Users\\me\\AppData\\Roaming\\Linger\\computer",
-        checkPrivateLocation: async () => {
-          throw Object.assign(
-            new Error(
-              "Windows private path validation failed: home is inside a folder other accounts on this computer can rename or replace (ancestor: C:\\Users\\me, sid: S-1-5-21-1-2-3-1007).",
-            ),
-            {
-              code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-              reason: "UNSAFE_PARENT_ACCESS",
-            },
-          );
-        },
-      }),
-      {},
-      winCheckout,
-    );
-    await f.host.start();
-    try {
-      await expect(f.module.begin()).rejects.toThrow(
-        "Windows private path validation failed",
-      );
-      expect(f.module.status()).toMatchObject({
-        phase: "failed",
-        step: "prepare",
-        refusal: {
-          code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-          reason: "UNSAFE_PARENT_ACCESS",
-        },
-      });
-    } finally {
-      await f.host.stop("quit");
-    }
-  });
 });
 
 describe("LocalServerModule install location", () => {
@@ -3786,7 +3513,7 @@ describe("LocalServerModule install location", () => {
     await f.host.stop("quit");
   });
 
-  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  it.skipIf(process.getuid?.() === 0)(
     "rejects a folder without POSIX write permission",
     async () => {
       const f = fixture({ checkout: "/src" });
@@ -3830,41 +3557,6 @@ describe("LocalServerModule install location", () => {
     expect(await checkLocation("relative", 1)).toBe(
       "Choose a folder on this computer.",
     );
-  });
-
-  it("checks the default Windows data folder before launching the installer", async () => {
-    const f = fixture({
-      checkout: "/src",
-      platform: "win32",
-      freeBytes: Number.MAX_SAFE_INTEGER,
-    });
-    await f.host.start();
-    try {
-      await expect(f.module.begin()).rejects.toThrow(/Needs \d+ GB free/);
-      expect(f.module.status().message).toContain(f.home);
-      expect(existsSync(path.join(f.home, "installer", "args.json"))).toBe(
-        false,
-      );
-    } finally {
-      await f.host.stop("quit");
-    }
-  });
-
-  it("reports an unsafe Windows folder without selecting it", async () => {
-    const f = fixture({
-      platform: "win32",
-      checkPrivateLocation: async () => {
-        throw new Error("This folder has shared access.");
-      },
-    });
-    const picked = path.join(f.root, "shared");
-    await f.module.chooseLocation(picked);
-    expect(f.module.status().location).toEqual({
-      path: f.home,
-      custom: false,
-      error: "This folder has shared access.",
-      rejectedPath: picked,
-    });
   });
 
   it("reads freeDiskBytes read-only without creating missing folders or probe files", async () => {
@@ -3978,12 +3670,8 @@ describe("LocalServerModule install location", () => {
     const GiB = 1024 ** 3;
     const f = fixture({
       checkout: "/src",
-      platform: "win32",
       freeBytes: 1,
       freeDiskBytes: async () => 18 * GiB,
-      checkPrivateLocation: async () => {
-        throw new Error("This folder has shared access.");
-      },
     });
     await f.host.start();
     try {
@@ -3994,12 +3682,13 @@ describe("LocalServerModule install location", () => {
         freeBytes: 18 * GiB,
         minFreeBytes: 1,
       });
-      const picked = path.join(f.root, "shared");
+      // A relative path is not a folder on this computer.
+      const picked = "shared";
       await f.module.chooseLocation(picked);
       expect(f.module.status().location).toEqual({
         path: f.home,
         custom: false,
-        error: "This folder has shared access.",
+        error: "Choose a folder on this computer.",
         rejectedPath: picked,
         freeBytes: 18 * GiB,
         minFreeBytes: 1,
@@ -4085,7 +3774,7 @@ describe("LocalServerModule install location", () => {
     }
   });
 
-  it("checks the default data folder before launching the installer on non-Windows platforms too", async () => {
+  it("checks the default data folder before launching the installer", async () => {
     const f = fixture({
       checkout: "/src",
       platform: "darwin",
@@ -4324,8 +4013,7 @@ describe("LocalServerModule after a restart", () => {
   });
 
   it("syncs the local Runner Gateway URL when node-services moved to a new port on resume", async () => {
-    // Owner-only, as loadInstance requires; plain writes on Windows inherit
-    // the folder's shared DACL.
+    // Owner-only, as loadInstance requires.
     const writeDesktopInstance = async (
       home: string,
       webPort: number,
@@ -4424,33 +4112,22 @@ describe("LocalServerModule after a restart", () => {
   });
 
   it("moves the keys of the unpacked source's .env into the instance's user.env once", async () => {
-    // Windows refuses to store credentials under shared ancestors such as Temp.
-    const parent = realpathSync(homedir());
-    const root = isWindowsHost
-      ? mkdtempSync(path.join(parent, "desktop-acl-test-"))
-      : tempDirectory();
-    const f = fixture(
-      {},
-      enrolled,
-      (home) => {
-        const source = path.join(home, "desktop", "source", "previous");
-        mkdirSync(source, { recursive: true });
-        writeFileSync(
-          path.join(source, ".env"),
-          "SONIOX_API_KEY=soniox\nTEAMHUB_SECRET_ENCRYPTION_KEY=other\n",
-        );
-        writeFileSync(
-          path.join(home, "desktop", "local-server.json"),
-          JSON.stringify({
-            home,
-            repo: source,
-            origin: "http://localhost:3000",
-          }),
-        );
-      },
-      undefined,
-      root,
-    );
+    const f = fixture({}, enrolled, (home) => {
+      const source = path.join(home, "desktop", "source", "previous");
+      mkdirSync(source, { recursive: true });
+      writeFileSync(
+        path.join(source, ".env"),
+        "SONIOX_API_KEY=soniox\nTEAMHUB_SECRET_ENCRYPTION_KEY=other\n",
+      );
+      writeFileSync(
+        path.join(home, "desktop", "local-server.json"),
+        JSON.stringify({
+          home,
+          repo: source,
+          origin: "http://localhost:3000",
+        }),
+      );
+    });
     try {
       await f.host.start();
       await waitForInstaller(() => {
@@ -4467,8 +4144,6 @@ describe("LocalServerModule after a restart", () => {
       expect(user).not.toContain("TEAMHUB_SECRET_ENCRYPTION_KEY");
     } finally {
       await f.host.stop("quit");
-      if (isWindowsHost && path.dirname(realpathSync(root)) === parent)
-        rmSync(root, { recursive: true, force: true, maxRetries: 10 });
     }
   });
 
@@ -4850,12 +4525,9 @@ describe("LocalServerModule after a restart", () => {
       "source",
       archive.sha256.slice(0, 16),
     );
-    let reported = `${current}${path.sep}`;
-    if (!isWindowsHost) {
-      const link = path.join(f.root, "home-link");
-      symlinkSync(f.home, link);
-      reported = `${path.join(link, "desktop", "source", archive.sha256.slice(0, 16))}${path.sep}`;
-    }
+    const link = path.join(f.root, "home-link");
+    symlinkSync(f.home, link);
+    const reported = `${path.join(link, "desktop", "source", archive.sha256.slice(0, 16))}${path.sep}`;
     writeFileSync(path.join(f.home, "resume-serving"), reported);
     await f.host.start();
     await waitForInstaller(() => expect(f.module.status().phase).toBe("ready"));
@@ -5506,7 +5178,7 @@ describe("LocalServerModule after a restart", () => {
     writeFileSync(path.join(pkg, "tool.json"), manifestBody);
     const tgz = path.join(root, "localmodels.tgz");
     execFileSync(
-      tarCommand(),
+      "tar",
       ["-czf", tgz, "-C", path.join(root, "kit"), "package"],
       { env: { ...process.env, COPYFILE_DISABLE: "1" } },
     );
@@ -5815,17 +5487,6 @@ describe("LocalServerModule after a restart", () => {
       },
       enrolled,
       (home) => {
-        if (process.platform === "win32") {
-          fixtureNode(
-            path.join(
-              home,
-              "desktop",
-              "node",
-              `v${NODE_RUNTIME_VERSION}`,
-              "node.exe",
-            ),
-          );
-        }
         const repo = path.join(home, "desktop", "source", repoName);
         unpackedSource(repo);
         mkdirSync(path.join(home, "desktop"), { recursive: true });
@@ -6724,7 +6385,7 @@ describe("LocalServerModule after a restart", () => {
           node: {
             version: "99.4.0",
             shared: true,
-            binary: "runtime/bin/node.exe",
+            binary: "runtime/bin/nodejs",
             sha256: nodeSha,
           },
         },
@@ -7209,8 +6870,7 @@ describe("LocalServerModule after a restart", () => {
 
   it(
     "leaves no staged record behind when the record cannot be moved into place",
-    // A target directory returns EPERM on Windows, consuming the 30 s retry budget.
-    { timeout: isWindowsHost ? 45_000 : 5_000 },
+    { timeout: 5_000 },
     async () => {
       const f = fixture(withCheckout, {}, checkout);
       mkdirSync(path.join(f.home, "desktop", "local-server.json", "x"), {
@@ -7520,10 +7180,10 @@ describe("anotherMeMissing", () => {
       {
         ...online,
         runtimes: [
-          { type: "codex", status: "error", message: "node.exe not found" },
+          { type: "codex", status: "error", message: "node not found" },
         ],
       },
-      "Codex: check failed (node.exe not found)",
+      "Codex: check failed (node not found)",
     ],
     [{ ...online, runtimes: [] }, "codex login"],
   ])("names the reason for %j", (computer, reason) => {
@@ -7584,51 +7244,7 @@ describe("anotherMeMissing", () => {
   });
 });
 
-describe("LocalServerModule on Windows", () => {
-  const locked = () =>
-    Object.assign(new Error("EPERM: operation not permitted, rename"), {
-      code: "EPERM",
-    });
-  // Windows' Node runtime is node.exe at the top of its folder.
-  const windowsNode = (home: string) =>
-    fixtureNode(
-      path.join(
-        home,
-        "desktop",
-        "node",
-        `v${NODE_RUNTIME_VERSION}`,
-        "node.exe",
-      ),
-    );
-
-  it("waits out files held right after unpacking the source", async () => {
-    const archive = sourceArchive(tempDirectory());
-    const file = path.join(tempDirectory(), "linger.tar.gz");
-    writeFileSync(file, archive.bytes);
-    const moves: string[] = [];
-    const f = fixture(
-      {
-        platform: "win32",
-        checkPrivateLocation: async () => {},
-        sourceArchive: { file, sha256: archive.sha256 },
-        rename: async (from, to) => {
-          moves.push(path.basename(to));
-          if (moves.length <= 2) throw locked();
-          await rename(from, to);
-        },
-      },
-      {},
-      windowsNode,
-    );
-    await f.host.start();
-    await f.module.begin();
-    const hash = archive.sha256.slice(0, 16);
-    expect(moves).toEqual([hash, hash, hash]);
-    expect(readdirSync(path.join(f.home, "desktop", "source"))).toEqual([hash]);
-    expect(f.module.status().phase).toBe("ready");
-    await f.host.stop("quit");
-  });
-
+describe("LocalServerModule source folder moves", () => {
   it("replaces a half-done source folder and unpacks under a non-ASCII folder", async () => {
     const archive = sourceArchive(tempDirectory());
     const file = path.join(tempDirectory(), "linger.tar.gz");
@@ -7663,21 +7279,15 @@ describe("LocalServerModule on Windows", () => {
     const file = path.join(tempDirectory(), "linger.tar.gz");
     writeFileSync(file, archive.bytes);
     let moves = 0;
-    const f = fixture(
-      {
-        platform: "win32",
-        checkPrivateLocation: async () => {},
-        sourceArchive: { file, sha256: archive.sha256 },
-        rename: async () => {
-          moves++;
-          throw Object.assign(new Error("EXDEV: cross-device link"), {
-            code: "EXDEV",
-          });
-        },
+    const f = fixture({
+      sourceArchive: { file, sha256: archive.sha256 },
+      rename: async () => {
+        moves++;
+        throw Object.assign(new Error("EXDEV: cross-device link"), {
+          code: "EXDEV",
+        });
       },
-      {},
-      windowsNode,
-    );
+    });
     await f.host.start();
     await expect(f.module.begin()).rejects.toThrow("EXDEV: cross-device link");
     expect(moves).toBe(1);
@@ -7688,17 +7298,6 @@ describe("LocalServerModule on Windows", () => {
 });
 
 describe("LocalServerModule owner account", () => {
-  // The installer tests verify the actual Windows ACL policy. Here the
-  // account reader still uses a real file, and we control the ACL decision.
-  let acl: MockInstance<typeof windowsPrivate.windowsPrivatePath> | undefined;
-  beforeEach(() => {
-    if (process.platform === "win32")
-      acl = vi
-        .spyOn(windowsPrivate, "windowsPrivatePath")
-        .mockResolvedValue(undefined);
-  });
-  afterEach(() => acl?.mockRestore());
-
   const ORIGIN = "http://localhost:3000";
   const enrolled = { serverUrl: ORIGIN, computerId: "cmp_1" };
   const installed =
@@ -7894,10 +7493,7 @@ describe("LocalServerModule owner account", () => {
 
   it("rejects an account file readable by others", async () => {
     const message =
-      process.platform === "win32"
-        ? "Windows private path validation failed: the account file is shared with other accounts."
-        : "The local account file must be private and owned by the current user (chmod 600).";
-    acl?.mockRejectedValueOnce(new Error(message));
+      "The local account file must be private and owned by the current user (chmod 600).";
     const f = fixture({}, enrolled, installed(OWNER, 0o644));
     await f.host.start();
     try {
@@ -8311,13 +7907,12 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
         );
         const teamhubDir = path.join(installer, "native", `teamhub-${target}`);
         mkdirSync(teamhubDir, { recursive: true });
-        const ext = platform === "win32" ? ".exe" : "";
         const binaries: Record<
           string,
           { file: string; sha256: string; bytes: number }
         > = {};
         for (const cmd of ["teamhub", "migrate", "account"]) {
-          const file = `${cmd}${ext}`;
+          const file = cmd;
           const binBytes = Buffer.from(`#!/bin/sh\n# ${cmd}\n`);
           writeFileSync(path.join(teamhubDir, file), binBytes, {
             mode: 0o755,
@@ -8345,22 +7940,16 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
     return { ...f, archive };
   };
 
-  // Match the host's child-process abort semantics (stdin EOF on Windows,
-  // SIGTERM on POSIX) when testing Bifrost pre-fetch cancellation.
+  // A Linux checkout, for testing Bifrost pre-fetch cancellation.
   const hostCheckoutFixture = (
     extra: (home: string) => Partial<LocalServerOptions> = () => ({}),
     api = installerApi(),
-  ) => {
-    const platform: NodeJS.Platform =
-      process.platform === "win32" ? "win32" : "linux";
-    return fixture(
+  ) =>
+    fixture(
       (home) => ({
         ...withCheckout(home),
-        platform,
+        platform: "linux",
         arch: "x64",
-        ...(platform === "win32"
-          ? { checkPrivateLocation: async () => {} }
-          : {}),
         ...extra(home),
       }),
       {},
@@ -8369,26 +7958,14 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
         writeFileSync(
           path.join(path.dirname(home), "installer", "distribution.json"),
           JSON.stringify({
-            platform,
+            platform: "linux",
             arch: "x64",
-            nativeSources: [{ target: `${platform}-x64` }],
+            nativeSources: [{ target: "linux-x64" }],
           }),
         );
-        if (platform === "win32") {
-          fixtureNode(
-            path.join(
-              home,
-              "desktop",
-              "node",
-              `v${NODE_RUNTIME_VERSION}`,
-              "node.exe",
-            ),
-          );
-        }
       },
       api,
     );
-  };
 
   it("silently pre-stages bundled source and native runtime during inspect() and joins on begin() with granular timings", async () => {
     const info = vi.spyOn(silentLog, "info");
@@ -8730,68 +8307,7 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
       await fSub.host.stop("quit");
     }
 
-    // 3. On Windows (no SIGTERM sent), closing stdin cleanly terminates the
-    //    pre-fetch child via --abort-on-stdin-close before installer_job starts.
-    let winExitedBeforeJobCreate = false;
-    const winApi = installerApi();
-    const origWinHandle = winApi.handle;
-    let fWinRoot = "";
-    winApi.handle = async (url, init) => {
-      if (url.pathname === "/api/jobs" && init?.method === "POST") {
-        winExitedBeforeJobCreate = readPrefetchEvents(fWinRoot).some(
-          (e) => e.event === "stdin_end",
-        );
-      }
-      return origWinHandle(url, init);
-    };
-    const fWin = fixture(
-      (home) => ({
-        ...withCheckout(home),
-        platform: "win32",
-        arch: "x64",
-        checkPrivateLocation: async () => {},
-      }),
-      {},
-      (home) => {
-        checkout(home);
-        writeFileSync(
-          path.join(path.dirname(home), "installer", "distribution.json"),
-          JSON.stringify({
-            platform: "win32",
-            arch: "x64",
-            nativeSources: [{ target: "win32-x64" }],
-          }),
-        );
-        const nodeDir = path.join(
-          home,
-          "desktop",
-          "node",
-          `v${NODE_RUNTIME_VERSION}`,
-        );
-        fixtureNode(path.join(nodeDir, "node.exe"));
-      },
-      winApi,
-    );
-    fWinRoot = fWin.root;
-    writeFileSync(path.join(fWin.root, "prefetch-track"), "");
-    writeFileSync(path.join(fWin.root, "prefetch-hang"), "");
-    await fWin.host.start();
-    try {
-      fWin.module.inspect();
-      await waitForInstaller(() =>
-        expect(
-          readPrefetchEvents(fWin.root).some((e) => e.event === "started"),
-        ).toBe(true),
-      );
-      await fWin.module.begin({ runtime: "recommended" });
-      expect(winExitedBeforeJobCreate).toBe(true);
-      expect(
-        readPrefetchEvents(fWin.root).some((e) => e.event === "sigterm"),
-      ).toBe(false);
-    } finally {
-      info.mockRestore();
-      await fWin.host.stop("quit");
-    }
+    info.mockRestore();
   });
 
   it("triggers early prewarmAssets once when services succeed without preloading authenticated window before enroll, and overlaps installer_runtime with sign_in_as", async () => {
@@ -8984,83 +8500,32 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
     }
   });
 
-  it("checks Windows private-path safety before silently pre-staging and writes nothing on refusal", async () => {
-    const warn = vi.spyOn(silentLog, "warn");
-    const root = tempDirectory();
-    const archive = sourceArchive(root);
-    const checkPrivateLocation = vi.fn(async () => {
-      throw Object.assign(new Error("unsafe ancestor ACL"), {
-        code: "WINDOWS_PRIVATE_PATH_UNSAFE",
-        reason: "UNSAFE_PARENT_ACCESS",
-      });
-    });
-    const f = fixture(
-      {
-        platform: "win32",
-        arch: "x64",
-        sourceArchive: { file: "source/linger.tar.gz", sha256: archive.sha256 },
-        checkPrivateLocation,
-      },
-      {},
-      (home) => {
-        const installer = path.join(path.dirname(home), "installer");
-        mkdirSync(path.join(installer, "source"), { recursive: true });
-        writeFileSync(
-          path.join(installer, "source", "linger.tar.gz"),
-          archive.bytes,
-        );
-      },
-      installerApi(),
-      root,
+  it("runChild waits for child close before rejecting when aborted on SIGTERM", async () => {
+    const dir = tempDirectory();
+    const startedFile = path.join(dir, "started");
+    const exitedFile = path.join(dir, "exited");
+    const script = [
+      `const fs = require("node:fs");`,
+      `process.on("SIGTERM", () => {`,
+      `  setTimeout(() => { fs.writeFileSync(${JSON.stringify(exitedFile)}, "1"); process.exit(0); }, 150);`,
+      `});`,
+      `fs.writeFileSync(${JSON.stringify(startedFile)}, "1");`,
+      `setInterval(() => {}, 1000);`,
+    ].join("\n");
+    const controller = new AbortController();
+    const running = runChild(
+      process.execPath,
+      ["-e", script],
+      dir,
+      controller.signal,
     );
-    await f.host.start();
-    try {
-      f.module.inspect();
-      await waitForInstaller(() =>
-        expect(warn).toHaveBeenCalledWith(
-          "local_server.prestage",
-          expect.objectContaining({ status: "failed" }),
-        ),
-      );
-      expect(checkPrivateLocation).toHaveBeenCalledWith(f.home);
-      expect(existsSync(path.join(f.home, "desktop", "source"))).toBe(false);
-      expect(f.module.status().phase).toBe("idle");
-      expect(f.module.status().refusal).toBeUndefined();
-    } finally {
-      warn.mockRestore();
-      await f.host.stop("quit");
-    }
+    await waitForInstaller(() => expect(existsSync(startedFile)).toBe(true));
+    controller.abort(new Error("stop-now"));
+    await expect(running).rejects.toThrow("stop-now");
+    // runChild must NOT have rejected before the child finished its 150ms
+    // cleanup and closed.
+    expect(existsSync(exitedFile)).toBe(true);
   });
-
-  it.skipIf(process.platform === "win32")(
-    "runChild waits for child close before rejecting when aborted on SIGTERM",
-    async () => {
-      const dir = tempDirectory();
-      const startedFile = path.join(dir, "started");
-      const exitedFile = path.join(dir, "exited");
-      const script = [
-        `const fs = require("node:fs");`,
-        `process.on("SIGTERM", () => {`,
-        `  setTimeout(() => { fs.writeFileSync(${JSON.stringify(exitedFile)}, "1"); process.exit(0); }, 150);`,
-        `});`,
-        `fs.writeFileSync(${JSON.stringify(startedFile)}, "1");`,
-        `setInterval(() => {}, 1000);`,
-      ].join("\n");
-      const controller = new AbortController();
-      const running = runChild(
-        process.execPath,
-        ["-e", script],
-        dir,
-        controller.signal,
-      );
-      await waitForInstaller(() => expect(existsSync(startedFile)).toBe(true));
-      controller.abort(new Error("stop-now"));
-      await expect(running).rejects.toThrow("stop-now");
-      // runChild must NOT have rejected before the child finished its 150ms
-      // cleanup and closed.
-      expect(existsSync(exitedFile)).toBe(true);
-    },
-  );
 
   it("removes TEAMHUB_BINARY_DIRECTORY when aborted after installTeamhubBinaries wrote manifest.json and before unquarantine completes", async () => {
     const info = vi.spyOn(silentLog, "info");

@@ -17,13 +17,8 @@ import {
 
 import { lingerHome } from "@linger/local-installation/home";
 
-import { quitRequested } from "./app-window.js";
 import { CredentialStore } from "./computer-credential.js";
-import {
-  ComputerDaemonModule,
-  protectWithDaemon,
-  spawnDaemon,
-} from "./computer-daemon.js";
+import { ComputerDaemonModule, spawnDaemon } from "./computer-daemon.js";
 import { ConfigStore } from "./config.js";
 import { DesktopIpcModule } from "./desktop-ipc.js";
 import { readDevLocalmodelsOverride } from "./dev-localmodels.js";
@@ -51,7 +46,6 @@ import { openWithXdg } from "./open-url.js";
 import { PowerGuardModule, type PowerApi } from "./power-guard.js";
 import { SetupWindowModule } from "./setup-window.js";
 import { loginShellEnvironment, withLoginShell } from "./shell-env.js";
-import { markStartMenuShortcut } from "./start-menu-shortcut.js";
 import { StatusModule } from "./status.js";
 import { SystemPermissions } from "./system-permissions.js";
 import { TrayModule } from "./tray.js";
@@ -89,14 +83,7 @@ else if (app.isPackaged) {
   app.setPath("userData", userData);
 }
 
-// Windows shows notifications only for an app id that a Start menu shortcut
-// carries. The installer makes the shortcut; the app writes the id into it.
-const APP_USER_MODEL_ID = "com.simplexai.linger.desktop.preview";
-if (process.platform === "win32") app.setAppUserModelId(APP_USER_MODEL_ID);
-
-// `--quit` (the uninstaller) asks a running Linger to quit, and starts
-// nothing when none runs.
-if (!app.requestSingleInstanceLock() || quitRequested(process.argv)) {
+if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   registerAppScheme();
@@ -119,20 +106,6 @@ async function main(): Promise<void> {
       legacy: userDataMove.legacy,
       user_data: userDataMove.userData,
       ...(userDataMove.setAside ? { set_aside: userDataMove.setAside } : {}),
-    });
-  if (process.platform === "win32" && app.isPackaged)
-    markStartMenuShortcut({
-      appData: app.getPath("appData"),
-      execPath: process.execPath,
-      appUserModelId: APP_USER_MODEL_ID,
-      env: process.env,
-      readShortcutLink: (shortcut) => shell.readShortcutLink(shortcut),
-      writeShortcutLink: (shortcut, operation, options) =>
-        shell.writeShortcutLink(shortcut, operation, options),
-      onWriteError: (error) =>
-        log.warn("desktop.start_menu_shortcut_failed", {
-          error: error instanceof Error ? error.message : String(error),
-        }),
     });
   const background = process.argv.includes("--background");
   const envServer = parseServerUrl(process.env.LINGER_SERVER_URL ?? "");
@@ -191,18 +164,16 @@ async function main(): Promise<void> {
   };
   const loginShell = resolveLoginShell(log);
   const daemonPath = daemonExecutable();
-  const nodeBinaryName = process.platform === "win32" ? "node.exe" : "node";
   const localServer = new LocalServerModule({
     home,
-    daemonDirectory,
     daemonExecutable: daemonPath,
     version: VERSION,
     inspectEnv: inspectEnv(loginShell),
     macosVersion: () => process.getSystemVersion(),
     installerDirectory: path.join(here, "../installer"),
     bundledNodePath: app.isPackaged
-      ? path.join(process.resourcesPath, "runtime", "bin", nodeBinaryName)
-      : path.join(here, "../computer/runtime/bin", nodeBinaryName),
+      ? path.join(process.resourcesPath, "runtime", "bin", "node")
+      : path.join(here, "../computer/runtime/bin/node"),
     ...(__SOURCE_ARCHIVE__ ? { sourceArchive: __SOURCE_ARCHIVE__ } : {}),
     ...(__SOURCE_DEPENDENCIES__
       ? { sourceDependencies: __SOURCE_DEPENDENCIES__ }
@@ -262,14 +233,12 @@ async function main(): Promise<void> {
   const status = new StatusModule();
   // Set once the bundle was swapped, so quitting relaunches the new version.
   let relaunch = false;
-  // Set once the setup program of an update runs; it starts the new version.
-  let updating = false;
   const updater = new UpdaterModule({
     version: VERSION,
     platform: process.platform,
     arch: process.arch,
     install: app.isPackaged
-      ? updateInstallFor(process.platform, process.execPath, existsSync)
+      ? updateInstallFor(process.platform, process.execPath)
       : undefined,
     downloadDirectory: path.join(userData, "updates"),
     prepareUpdate: (stagedPath, signal) =>
@@ -282,10 +251,6 @@ async function main(): Promise<void> {
     },
     restart: async () => {
       relaunch = true;
-      app.quit();
-    },
-    quit: async () => {
-      updating = true;
       app.quit();
     },
     openExternal: (url) => shell.openExternal(url),
@@ -332,9 +297,6 @@ async function main(): Promise<void> {
     defaultDisplayName,
     env: daemonEnv(loginShell),
     ...(devLocalmodels ? { devLocalmodels } : {}),
-    ...(process.platform === "win32"
-      ? { protect: protectWithDaemon(daemonPath) }
-      : {}),
     ...desktopPermissions,
   });
   const modules: Module[] = [
@@ -390,15 +352,7 @@ async function main(): Promise<void> {
   const host = new ModuleHost(modules, { config, log, bus });
 
   const showApp = (): void => setup.showApp();
-  // The uninstaller, or setup replacing this release, asked to quit.
-  let replacing = false;
-  app.on("second-instance", (_event, argv) => {
-    // Without asking: the uninstaller is removing the app.
-    if (quitRequested(argv)) {
-      replacing = true;
-      app.quit();
-    } else showApp();
-  });
+  app.on("second-instance", showApp);
   app.on("activate", showApp);
   // Closing the window only hides it; the tray keeps the app running.
   app.on("window-all-closed", () => {});
@@ -408,14 +362,10 @@ async function main(): Promise<void> {
     if (quitting) return;
     quitting = true;
     event.preventDefault();
-    // Setup and the uninstaller stop the services and the BYOK gateway
-    // themselves right after --quit; a stop from here would race theirs.
-    void host
-      .stop(relaunch || updating || replacing ? "update" : "quit")
-      .finally(() => {
-        if (relaunch) app.relaunch();
-        app.exit(0);
-      });
+    void host.stop(relaunch ? "update" : "quit").finally(() => {
+      if (relaunch) app.relaunch();
+      app.exit(0);
+    });
   });
 
   // Tasks run in the app, so quitting takes the computer offline; ask first
@@ -461,10 +411,7 @@ async function main(): Promise<void> {
 // builds ship it under resources/computer; development builds it into
 // dist/computer/<platform>-<arch>.
 function daemonExecutable(): string {
-  const name =
-    process.platform === "win32"
-      ? "linger-computer-daemon.exe"
-      : "linger-computer-daemon";
+  const name = "linger-computer-daemon";
   if (process.env.LINGER_COMPUTER_DAEMON)
     return path.resolve(process.env.LINGER_COMPUTER_DAEMON);
   return app.isPackaged

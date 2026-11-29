@@ -21,11 +21,6 @@ export const uninstallerTemplate = [
   "",
 ].join("\n");
 
-export const windowsInstallerTemplate =
-  "$m = '__LINGER_RELEASE_METADATA_BASE64__'\nWrite-Host install\n";
-export const windowsUninstallerTemplate =
-  "$m = '__LINGER_RELEASE_METADATA_BASE64__'\nWrite-Host uninstall\n";
-
 const sha256 = (content: Buffer) =>
   createHash("sha256").update(content).digest("hex");
 
@@ -67,14 +62,6 @@ export async function writeComputerRelease(
   await writeFile(
     path.join(root, "uninstall-linger-computer.sh"),
     uninstallerTemplate,
-  );
-  await writeFile(
-    path.join(root, "linger-computer.ps1"),
-    windowsInstallerTemplate,
-  );
-  await writeFile(
-    path.join(root, "uninstall-linger-computer.ps1"),
-    windowsUninstallerTemplate,
   );
   return { root, target, archives, targets, release };
 }

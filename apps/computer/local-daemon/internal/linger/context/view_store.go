@@ -826,8 +826,7 @@ func (s *ViewStore) validateReadyWorkspace(record ViewRecord) (rebuildReason str
 
 // checkRealDirectoryPath inspects every path component of relative under root.
 // Walking component by component distinguishes a missing directory from a
-// regular-file or symlink intermediate component across platforms, including
-// Windows where statting beneath a regular file yields ERROR_PATH_NOT_FOUND.
+// regular-file or symlink intermediate component.
 func checkRealDirectoryPath(root *os.Root, relative string) (missingErr error, err error) {
 	current := ""
 	for _, component := range strings.Split(filepath.Clean(relative), string(filepath.Separator)) {
@@ -1146,9 +1145,6 @@ func sameRequestOwner(current View, request ViewRequest) bool {
 }
 
 func validateView(view View) error {
-	if err := validatePlatformMappings(view.Mappings); err != nil {
-		return err
-	}
 	if err := validateSharedTaskScope(view); err != nil {
 		return err
 	}
@@ -1170,9 +1166,6 @@ func validateView(view View) error {
 }
 
 func safeJoin(root, relative string) (string, error) {
-	if err := validatePlatformRelativePath(relative); err != nil {
-		return "", err
-	}
 	if relative == "" || filepath.IsAbs(relative) || strings.Contains(relative, "\\") {
 		return "", errors.New("Context path is invalid")
 	}
@@ -1196,7 +1189,7 @@ func removeGeneration(root string) error {
 			return err
 		}
 		if directoryLink(info) {
-			// Never follow a link or junction out of a generation.
+			// Never follow a link out of a generation.
 			if info.IsDir() {
 				return filepath.SkipDir
 			}

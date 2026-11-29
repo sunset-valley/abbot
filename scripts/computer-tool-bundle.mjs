@@ -26,10 +26,9 @@ export {
 } from "../apps/computer/scripts/bundle-computer-tools.mjs";
 export { NODE_RUNTIME_RELEASES } from "./local-computer-node-distributions.mjs";
 
-const windows = (target) => target.startsWith("win32-");
-
-export const nodeRuntimeEntry = (target) =>
-  `runtime/bin/node${windows(target) ? ".exe" : ""}`;
+// Every release target has the same layout, so the target callers pass does
+// not change the entry.
+export const nodeRuntimeEntry = () => "runtime/bin/node";
 
 // The manifest's files and an executable Node.js; returns the files.
 export const validatedComputerToolBundle = async (bundle, target) => {
@@ -37,7 +36,7 @@ export const validatedComputerToolBundle = async (bundle, target) => {
   const node = await stat(path.join(bundle, nodeRuntimeEntry(target))).catch(
     () => null,
   );
-  if (!node?.isFile() || (!windows(target) && !(node.mode & 0o111)))
+  if (!node?.isFile() || !(node.mode & 0o111))
     throw new Error(
       `The Node.js runtime for ${target} is missing or not executable`,
     );
