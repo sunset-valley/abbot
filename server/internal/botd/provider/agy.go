@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -14,7 +13,10 @@ import (
 )
 
 // Agy runs the Antigravity CLI in print mode with stream-json output.
-type Agy struct{}
+type Agy struct {
+	// ExtraArgs are appended to every run (for example --settings).
+	ExtraArgs []string
+}
 
 // Name implements Provider.
 func (Agy) Name() string { return "agy" }
@@ -75,7 +77,7 @@ type agyLine struct {
 func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, error) {
 	bin, err := lookPath("agy")
 	if err != nil {
-		return Result{}, fmt.Errorf("agy is not installed on this computer")
+		return Result{}, errors.New("agy is not installed on this computer")
 	}
 	args := []string{"-p", req.Prompt, "--output-format", "stream-json", "--mode", "accept-edits"}
 	if req.Model != "" {
@@ -84,32 +86,13 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 	if req.Session != "" {
 		args = append(args, "--conversation", req.Session)
 	}
-	cmd := command(ctx, bin, args, req.Dir)
-	stderr := &tailBuffer{n: 4096}
-	cmd.Stderr = stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return Result{}, err
+	for _, d := range req.ExtraDirs {
+		args = append(args, "--add-dir", d)
 	}
-	if err := cmd.Start(); err != nil {
-		return Result{}, err
-	}
-	res, parseErr := parseAgyStream(stdout, emit)
-	waitErr := cmd.Wait()
-	if ctx.Err() != nil {
-		return Result{}, ErrCancelled
-	}
-	if parseErr != nil {
-		return Result{}, parseErr
-	}
-	if res == nil {
-		msg := stderr.String()
-		if msg == "" && waitErr != nil {
-			msg = waitErr.Error()
-		}
-		return Result{}, fmt.Errorf("agy exited without a result: %s", msg)
-	}
-	return *res, nil
+	args = append(args, a.ExtraArgs...)
+	return runStreaming(ctx, bin, args, req.Dir, "agy", func(r io.Reader) (*Result, error) {
+		return parseAgyStream(r, emit)
+	})
 }
 
 // parseAgyStream turns stream-json lines into events and returns the final

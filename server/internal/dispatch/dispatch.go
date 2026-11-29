@@ -23,7 +23,12 @@ const (
 	EventMessageUpdated  = "message.updated"
 	EventTurnTool        = "turn.tool"
 	EventComputerUpdated = "computer.updated"
+	EventFilesChanged    = "files.changed"
 )
+
+// maxHops bounds a chain of agents mentioning agents, so two agents that keep
+// addressing each other stop. An owner message starts a chain at hop 1.
+const maxHops = 5
 
 // Limits on how much history a turn prompt carries.
 const (
@@ -47,7 +52,7 @@ type Dispatcher struct {
 	conns   map[string]Conn  // computer ID -> daemon connection
 	running map[string]*turn // agent|room -> running turn
 	byID    map[string]*turn // turn ID -> running turn
-	pending map[string]bool  // agent|room -> new mention arrived while running
+	pending map[string]int   // agent|room -> hop of a mention that arrived while running
 }
 
 type turn struct {
@@ -59,6 +64,7 @@ type turn struct {
 	messageID  string
 	upToSeq    int64  // last message the prompt included
 	session    string // provider session, once known
+	hop        int    // position in a chain of mentions; 1 for the owner's
 }
 
 // New returns a dispatcher.
@@ -68,7 +74,7 @@ func New(st *store.Store, h *hub.Hub, logger *slog.Logger) *Dispatcher {
 		conns:   map[string]Conn{},
 		running: map[string]*turn{},
 		byID:    map[string]*turn{},
-		pending: map[string]bool{},
+		pending: map[string]int{},
 	}
 }
 
@@ -159,22 +165,28 @@ func (d *Dispatcher) PostOwnerMessage(ctx context.Context, roomID, body string) 
 		return m, err
 	}
 	for _, a := range Mentions(body, agents) {
-		d.request(a.ID, roomID)
+		d.request(a.ID, roomID, 1)
 	}
 	return m, nil
 }
 
 // request runs a turn for the agent in the room now, or right after its
 // running turn there finishes.
-func (d *Dispatcher) request(agentID, roomID string) {
+func (d *Dispatcher) request(agentID, roomID string, hop int) {
+	if hop > maxHops {
+		d.logger.Info("dispatch.hop_limit", "agent_id", agentID, "room_id", roomID)
+		return
+	}
 	k := key(agentID, roomID)
 	d.mu.Lock()
 	if _, busy := d.running[k]; busy {
-		d.pending[k] = true
+		if p := d.pending[k]; p == 0 || hop < p {
+			d.pending[k] = hop
+		}
 		d.mu.Unlock()
 		return
 	}
-	t := &turn{id: ids.New("turn"), key: k, agentID: agentID, roomID: roomID}
+	t := &turn{id: ids.New("turn"), key: k, agentID: agentID, roomID: roomID, hop: hop}
 	d.running[k] = t
 	d.byID[t.id] = t
 	d.mu.Unlock()
@@ -261,6 +273,9 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 		b.WriteString("Each message below is shown as \"name: text\". ")
 		b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
 		b.WriteString("in the language the owner writes in. Other agents can be addressed with @name.\n")
+		b.WriteString("Your working directory holds the room's shared files: read them when relevant, and save documents ")
+		b.WriteString("you produce there so the owner and other agents can use them. Refer to files by their path relative ")
+		b.WriteString("to that directory (for example notes/plan.md), never by absolute path or file:// link.\n")
 		if p := strings.TrimSpace(agent.SystemPrompt); p != "" {
 			b.WriteString("\nYour instructions:\n" + p + "\n")
 		}
@@ -406,10 +421,38 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 	if err := d.store.SaveAgentRoomState(ctx, t.agentID, t.roomID, store.AgentRoomState{ProviderSession: session, LastSeenSeq: t.upToSeq}); err != nil {
 		d.logger.Error("dispatch.state_failed", "turn_id", t.id, "error", err)
 	}
+	if len(m.Files) > 0 {
+		if err := d.store.SetMessageFiles(ctx, t.messageID, m.Files); err == nil {
+			msg.Files = m.Files
+		}
+		d.hub.Publish(hub.Event{Type: EventFilesChanged, Data: map[string]string{"room_id": t.roomID}})
+	}
 	if err == nil {
 		d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: msg})
 	}
 	d.release(t)
+	if err == nil {
+		d.routeAgentMentions(t, msg.Body)
+	}
+}
+
+// routeAgentMentions starts turns for the other agents an agent's reply
+// addresses, one hop further down the chain.
+func (d *Dispatcher) routeAgentMentions(t *turn, body string) {
+	agents, err := d.store.RoomAgents(context.Background(), t.roomID)
+	if err != nil {
+		return
+	}
+	for _, a := range Mentions(body, agents) {
+		if a.ID != t.agentID {
+			d.request(a.ID, t.roomID, t.hop+1)
+		}
+	}
+}
+
+// NotifyFilesChanged tells clients a room's files changed outside a turn.
+func (d *Dispatcher) NotifyFilesChanged(roomID string) {
+	d.hub.Publish(hub.Event{Type: EventFilesChanged, Data: map[string]string{"room_id": roomID}})
 }
 
 // fail ends a turn as failed or cancelled. A provider session that started
@@ -446,10 +489,10 @@ func (d *Dispatcher) release(t *turn) {
 	}
 	delete(d.byID, t.id)
 	delete(d.running, t.key)
-	again := d.pending[t.key]
+	hop := d.pending[t.key]
 	delete(d.pending, t.key)
 	d.mu.Unlock()
-	if again {
-		d.request(t.agentID, t.roomID)
+	if hop > 0 {
+		d.request(t.agentID, t.roomID, hop)
 	}
 }

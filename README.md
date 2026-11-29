@@ -45,4 +45,14 @@ folders in `~/.bot` (override with `BOTD_HOME`).
 - `botd install` / `botd uninstall`: run botd at login as a launchd user agent
   (macOS). `botd status` shows pairing and launchd state.
 
-Supported providers: `agy` (Antigravity CLI, signed in on that computer).
+Providers, each used through its own CLI login on that computer:
+
+| Provider | Runs | Tools |
+| --- | --- | --- |
+| `agy` | `agy -p --output-format stream-json`, resumed with `--conversation` | its own, edits auto-accepted |
+| `claude` | `claude -p --output-format stream-json`, resumed with `--resume` | files, web search and fetch; no shell |
+| `codex` | `codex exec --json`, resumed with `codex exec resume` | workspace-write sandbox (Codex cannot turn its shell off) |
+
+Before each turn botd pulls the room's files into `~/.bot/rooms/<room-id>/`;
+after it, botd uploads what the agent created, changed or deleted. The server
+keeps replaced versions under `data/rooms/<room-id>/revisions/`.

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, type Agent, type Message } from "../api";
 import { Composer } from "../components/Composer";
+import { FilePreview } from "../components/FilePreview";
 import { MessageView } from "../components/MessageView";
+import { RoomFiles } from "../components/RoomFiles";
 import { RoomMembers } from "../components/RoomMembers";
 import { useData } from "../data";
 import { subscribe } from "../events";
@@ -16,6 +18,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [members, setMembers] = useState<Agent[]>([]);
   const [tools, setTools] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -73,10 +76,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
     });
   }, [roomId, load]);
 
-  // Follow new output only while the reader is at the bottom.
+  // Follow new output until the reader scrolls up; scrolling back to the
+  // bottom resumes following. Content growing under an automatic scroll must
+  // not count as the reader leaving the bottom.
+  const lastAutoTop = useRef(0);
   useEffect(() => {
     const el = listRef.current;
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+    if (el && stickToBottom.current) {
+      el.scrollTop = el.scrollHeight;
+      lastAutoTop.current = el.scrollTop;
+    }
   }, [messages, tools]);
 
   async function loadEarlier() {
@@ -132,8 +141,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
             ref={listRef}
             onScroll={(e) => {
               const el = e.currentTarget;
-              stickToBottom.current =
-                el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+              if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
+                stickToBottom.current = true;
+              } else if (el.scrollTop < lastAutoTop.current - 4) {
+                stickToBottom.current = false;
+              }
             }}
           >
             {hasMore && (
@@ -151,7 +163,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
               </p>
             )}
             {messages.map((m) => (
-              <MessageView key={m.id} message={m} tool={tools[m.id]} />
+              <MessageView
+                key={m.id}
+                message={m}
+                tool={tools[m.id]}
+                onOpenFile={setPreview}
+              />
             ))}
           </div>
           {error && <p className="error">{error}</p>}
@@ -163,8 +180,22 @@ export function RoomPage({ roomId }: { roomId: string }) {
             <Composer agents={members} onSend={send} />
           )}
         </div>
-        <RoomMembers roomId={roomId} members={members} onChange={setMembers} />
+        <aside className="side-panel">
+          <RoomMembers
+            roomId={roomId}
+            members={members}
+            onChange={setMembers}
+          />
+          <RoomFiles roomId={roomId} onOpen={setPreview} />
+        </aside>
       </div>
+      {preview && (
+        <FilePreview
+          roomId={roomId}
+          path={preview}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }

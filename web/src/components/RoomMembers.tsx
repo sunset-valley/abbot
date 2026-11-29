@@ -37,7 +37,7 @@ export function RoomMembers({
   }
 
   return (
-    <aside className="members">
+    <section className="members">
       <h3>Agents</h3>
       {members.length === 0 && (
         <p className="muted small">No agents in this room yet.</p>
@@ -96,6 +96,6 @@ export function RoomMembers({
         )
       )}
       {error && <p className="error small">{error}</p>}
-    </aside>
+    </section>
   );
 }

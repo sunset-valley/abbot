@@ -2,6 +2,28 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Message } from "../api";
 
+// roomFileFromHref maps a link in an agent reply to a room file path: a
+// relative link ("notes/plan.md") or a file:// link into the agent's local
+// copy of this room. Other links stay ordinary links.
+export function roomFileFromHref(
+  href: string | undefined,
+  roomId: string,
+): string | null {
+  if (!href) return null;
+  if (href.startsWith("file://")) {
+    const marker = `/rooms/${roomId}/`;
+    const i = href.indexOf(marker);
+    return i >= 0 ? decodeURIComponent(href.slice(i + marker.length)) : null;
+  }
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(href) ||
+    href.startsWith("/") ||
+    href.startsWith("#")
+  )
+    return null;
+  return decodeURIComponent(href.replace(/^\.\//, ""));
+}
+
 function time(iso: string) {
   return new Date(iso).toLocaleTimeString([], {
     hour: "2-digit",
@@ -12,9 +34,11 @@ function time(iso: string) {
 export function MessageView({
   message: m,
   tool,
+  onOpenFile,
 }: {
   message: Message;
   tool?: string;
+  onOpenFile: (path: string) => void;
 }) {
   const isOwner = m.author_kind === "owner";
   return (
@@ -30,7 +54,34 @@ export function MessageView({
       ) : (
         m.body && (
           <div className="body markdown">
-            <Markdown remarkPlugins={[remarkGfm]}>{m.body}</Markdown>
+            <Markdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                a: ({ href, children }) => {
+                  const file = roomFileFromHref(href, m.room_id);
+                  if (file) {
+                    return (
+                      <a
+                        href="#"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenFile(file);
+                        }}
+                      >
+                        {children}
+                      </a>
+                    );
+                  }
+                  return (
+                    <a href={href} target="_blank" rel="noreferrer noopener">
+                      {children}
+                    </a>
+                  );
+                },
+              }}
+            >
+              {m.body}
+            </Markdown>
           </div>
         )
       )}
@@ -46,6 +97,20 @@ export function MessageView({
               Stop
             </button>
           )}
+        </div>
+      )}
+      {m.files.length > 0 && (
+        <div className="file-chips">
+          {m.files.map((f) => (
+            <button
+              key={f}
+              className="chip"
+              onClick={() => onOpenFile(f)}
+              title={`Open ${f}`}
+            >
+              {f}
+            </button>
+          ))}
         </div>
       )}
       {m.status === "failed" && (

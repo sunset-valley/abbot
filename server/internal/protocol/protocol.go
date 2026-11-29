@@ -112,12 +112,14 @@ type TurnTool struct {
 }
 
 // TurnDone reports a successful turn. Text, when set, is the provider's final
-// reply and replaces the streamed text.
+// reply and replaces the streamed text. Files lists room files the turn
+// created, changed or deleted, already uploaded to the server.
 type TurnDone struct {
 	TurnID  string          `json:"turn_id"`
 	Session string          `json:"session,omitempty"`
 	Text    string          `json:"text,omitempty"`
 	Usage   json.RawMessage `json:"usage,omitempty"`
+	Files   []string        `json:"files,omitempty"`
 }
 
 // TurnFailed reports a failed or cancelled turn.

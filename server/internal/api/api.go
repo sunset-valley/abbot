@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
+	"github.com/sunset-valley/abbot/server/internal/files"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/store"
 	"github.com/sunset-valley/abbot/server/internal/version"
@@ -33,6 +34,7 @@ type Options struct {
 	Store         *store.Store
 	Hub           *hub.Hub
 	Dispatcher    *dispatch.Dispatcher
+	Files         *files.Store
 	OwnerPassword string
 	WebDir        string
 	Logger        *slog.Logger
@@ -74,6 +76,8 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("DELETE /api/agents/{id}", s.owner(s.deleteAgent))
 
 	mux.HandleFunc("POST /api/turns/{id}/cancel", s.owner(s.cancelTurn))
+
+	s.registerFileRoutes(mux)
 
 	mux.HandleFunc("POST /api/daemon/pair", s.pair)
 	mux.HandleFunc("GET /api/daemon/connect", s.daemonConnect)

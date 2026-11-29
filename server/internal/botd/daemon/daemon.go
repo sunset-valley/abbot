@@ -20,6 +20,7 @@ import (
 
 	"github.com/sunset-valley/abbot/server/internal/botd/config"
 	"github.com/sunset-valley/abbot/server/internal/botd/provider"
+	"github.com/sunset-valley/abbot/server/internal/botd/workspace"
 	"github.com/sunset-valley/abbot/server/internal/protocol"
 )
 
@@ -216,6 +217,12 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		fail(protocol.CodeProviderError, "could not prepare the room folder: "+err.Error())
 		return
 	}
+	ws := &workspace.Workspace{
+		Client: &workspace.Client{ServerURL: d.Pairing.ServerURL, Token: d.Pairing.Token},
+		RoomID: m.RoomID,
+		Dir:    dir,
+		State:  dir + ".sync.json",
+	}
 	turnCtx, cancel := context.WithCancel(ctx)
 	d.mu.Lock()
 	d.running[m.TurnID] = cancel
@@ -230,6 +237,11 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		}()
 		log := d.Logger.With("turn_id", m.TurnID, "agent", m.Agent.Name, "provider", p.Name())
 		log.Info("botd.turn_started")
+		if err := ws.Pull(turnCtx); err != nil {
+			log.Warn("botd.pull_failed", "error", err)
+			fail(protocol.CodeProviderError, "could not sync the room files: "+err.Error())
+			return
+		}
 		res, err := p.Run(turnCtx, provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Dir: dir}, func(e provider.Event) {
 			switch {
 			case e.Session != "":
@@ -240,6 +252,14 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 				d.send(protocol.TypeTurnText, protocol.TurnText{TurnID: m.TurnID, Delta: e.Text})
 			}
 		})
+		// Upload whatever the agent wrote, even when the turn failed, so work
+		// is never stranded on one computer.
+		pushCtx, pushCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		changed, pushErr := ws.Push(pushCtx)
+		pushCancel()
+		if pushErr != nil {
+			log.Warn("botd.push_failed", "error", pushErr)
+		}
 		switch {
 		case errors.Is(err, provider.ErrCancelled):
 			log.Info("botd.turn_cancelled")
@@ -249,7 +269,7 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			fail(protocol.CodeProviderError, err.Error())
 		default:
 			log.Info("botd.turn_done")
-			d.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: m.TurnID, Session: res.Session, Text: res.Text, Usage: res.Usage})
+			d.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: m.TurnID, Session: res.Session, Text: res.Text, Usage: res.Usage, Files: changed})
 		}
 	}()
 }

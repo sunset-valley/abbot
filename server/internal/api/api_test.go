@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
+	"github.com/sunset-valley/abbot/server/internal/files"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/protocol"
 	"github.com/sunset-valley/abbot/server/internal/store"
@@ -26,10 +27,11 @@ import (
 const testPassword = "secret"
 
 type env struct {
-	t      *testing.T
-	srv    *httptest.Server
-	client *http.Client
-	store  *store.Store
+	t         *testing.T
+	srv       *httptest.Server
+	client    *http.Client
+	store     *store.Store
+	lastToken string // token of the most recently paired computer
 }
 
 func newEnv(t *testing.T, webDir string) *env {
@@ -42,7 +44,7 @@ func newEnv(t *testing.T, webDir string) *env {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := hub.New()
 	handler := New(Options{
-		Store: st, Hub: h, Dispatcher: dispatch.New(st, h, logger),
+		Store: st, Hub: h, Dispatcher: dispatch.New(st, h, logger), Files: files.New(t.TempDir()),
 		OwnerPassword: testPassword, WebDir: webDir, Logger: logger,
 	})
 	srv := httptest.NewServer(handler)
@@ -153,6 +155,7 @@ func (e *env) pairAndConnect() (string, *fakeDaemon) {
 		e.t.Fatalf("pair: %v %d", err, res.StatusCode)
 	}
 	json.NewDecoder(res.Body).Decode(&paired)
+	e.lastToken = paired.Token
 
 	// A code is single-use.
 	res, _ = http.Post(e.srv.URL+"/api/daemon/pair", "application/json", bytes.NewReader(b))
@@ -311,5 +314,110 @@ func TestDaemonRejectsBadToken(t *testing.T) {
 	_, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer nope"}}})
 	if err == nil || res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %v %v", err, res)
+	}
+}
+
+// raw sends a non-JSON request with optional bearer token.
+func (e *env) raw(method, path, token string, body string) *http.Response {
+	e.t.Helper()
+	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	client := e.client
+	if token != "" {
+		client = http.DefaultClient
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return res
+}
+
+func TestRoomFiles(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Docs"}, &room)
+	base := "/api/rooms/" + room.ID + "/files"
+
+	if res := e.raw("PUT", base+"/content?path=notes/a.md", "", "# Hi"); res.StatusCode != 200 {
+		t.Fatalf("upload: %d", res.StatusCode)
+	}
+	if res := e.raw("PUT", base+"/content?path=../escape", "", "x"); res.StatusCode != 400 {
+		t.Fatalf("escape path accepted: %d", res.StatusCode)
+	}
+	var list []files.File
+	e.do("GET", base, nil, &list)
+	if len(list) != 1 || list[0].Path != "notes/a.md" || list[0].Size != 4 {
+		t.Fatalf("list: %+v", list)
+	}
+	res := e.raw("GET", base+"/content?path=notes/a.md", "", "")
+	b, _ := io.ReadAll(res.Body)
+	if string(b) != "# Hi" || !strings.Contains(res.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("download: %q csp=%q", b, res.Header.Get("Content-Security-Policy"))
+	}
+
+	// A daemon may touch the room's files only while one of its agents is in it.
+	computerID, _ := e.pairAndConnect()
+	token := e.lastToken
+	if res := e.raw("GET", "/api/daemon/rooms/"+room.ID+"/files", token, ""); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("daemon outside room: %d", res.StatusCode)
+	}
+	var agent store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+agent.ID, nil, nil)
+	if res := e.raw("PUT", "/api/daemon/rooms/"+room.ID+"/files/content?path=out.txt", token, "agent wrote"); res.StatusCode != 200 {
+		t.Fatalf("daemon upload: %d", res.StatusCode)
+	}
+	if res := e.raw("DELETE", base+"/content?path=notes/a.md", "", ""); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete: %d", res.StatusCode)
+	}
+	e.do("GET", base, nil, &list)
+	if len(list) != 1 || list[0].Path != "out.txt" {
+		t.Fatalf("after daemon upload and delete: %+v", list)
+	}
+}
+
+func TestAgentsMentionEachOther(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Duo"}, &room)
+	for _, name := range []string{"Ada", "Bob"} {
+		var a store.Agent
+		e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": name, "provider": "agy"}, &a)
+		e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+a.ID, nil, nil)
+	}
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada ask bob"}, nil)
+
+	// Ada and Bob keep mentioning each other; the chain stops at the hop limit.
+	turns := 0
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, data, err := daemon.conn.Read(ctx)
+		cancel()
+		if err != nil {
+			break
+		}
+		var env protocol.Envelope
+		json.Unmarshal(data, &env)
+		var start protocol.TurnStart
+		json.Unmarshal(env.Data, &start)
+		turns++
+		other := "@bob"
+		if start.Agent.Name == "Bob" {
+			other = "@ada"
+		}
+		daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: other + " your turn", Files: []string{"x.md"}})
+	}
+	if turns != 5 {
+		t.Fatalf("got %d turns, want the 5-hop limit", turns)
+	}
+	msgs := e.waitMessage(room.ID, func(m []store.Message) bool { return len(m) == 6 })
+	if len(msgs[1].Files) != 1 || msgs[1].Files[0] != "x.md" {
+		t.Fatalf("files not recorded: %+v", msgs[1])
 	}
 }

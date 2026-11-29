@@ -25,6 +25,8 @@ type Request struct {
 	Session string // provider session to resume; empty starts a new one
 	Model   string
 	Dir     string // working directory
+	// ExtraDirs are more directories the agent may read (the wiki copy).
+	ExtraDirs []string
 }
 
 // Event is streamed while a turn runs. Exactly one field is set.

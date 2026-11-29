@@ -19,7 +19,8 @@ export type ServerEvent =
         state: string;
       };
     }
-  | { type: "computer.updated"; data: { id: string; online: boolean } };
+  | { type: "computer.updated"; data: { id: string; online: boolean } }
+  | { type: "files.changed"; data: { room_id: string } };
 
 type Listener = (e: ServerEvent) => void;
 
@@ -33,6 +34,7 @@ const types = [
   "message.delta",
   "turn.tool",
   "computer.updated",
+  "files.changed",
 ] as const;
 
 function connect() {

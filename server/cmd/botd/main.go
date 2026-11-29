@@ -199,7 +199,7 @@ func run() error {
 		Pairing:   pairing,
 		Home:      home,
 		Version:   version.Version,
-		Providers: []provider.Provider{provider.Agy{}},
+		Providers: []provider.Provider{provider.Agy{}, provider.Claude{}, provider.Codex{}},
 		Logger:    logger,
 	}
 	logger.Info("botd.started", "version", version.Version, "home", home, "computer_id", pairing.ComputerID)

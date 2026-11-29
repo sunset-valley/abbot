@@ -386,20 +386,45 @@ type Message struct {
 	Status     string    `json:"status"`
 	Error      string    `json:"error,omitempty"`
 	TurnID     string    `json:"turn_id,omitempty"`
+	Files      []string  `json:"files"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), created_at, updated_at`
+const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, created_at, updated_at`
 
 func scanMessage(scan func(...any) error) (Message, error) {
 	var m Message
-	var created, updated string
-	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &created, &updated); err != nil {
+	var files, created, updated string
+	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &created, &updated); err != nil {
 		return Message{}, notFound(err)
 	}
 	m.CreatedAt, m.UpdatedAt = parseTime(created), parseTime(updated)
+	if json.Unmarshal([]byte(files), &m.Files) != nil || m.Files == nil {
+		m.Files = []string{}
+	}
 	return m, nil
+}
+
+// SetMessageFiles records the files a turn changed.
+func (s *Store) SetMessageFiles(ctx context.Context, id string, files []string) error {
+	if files == nil {
+		files = []string{}
+	}
+	b, err := json.Marshal(files)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE messages SET files = ? WHERE id = ?`, string(b), id)
+	return err
+}
+
+// ComputerInRoom reports whether any agent of the computer is in the room;
+// only then may its daemon read and write the room's files.
+func (s *Store) ComputerInRoom(ctx context.Context, computerID, roomID string) (bool, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_agents ra JOIN agents a ON a.id = ra.agent_id WHERE a.computer_id = ? AND ra.room_id = ?`, computerID, roomID).Scan(&n)
+	return n > 0, err
 }
 
 func nullable(s string) any {
@@ -412,6 +437,9 @@ func nullable(s string) any {
 // InsertMessage stores a message and fills in ID, Seq and times.
 func (s *Store) InsertMessage(ctx context.Context, m Message) (Message, error) {
 	m.ID = ids.New("msg")
+	if m.Files == nil {
+		m.Files = []string{}
+	}
 	m.CreatedAt = time.Now().UTC()
 	m.UpdatedAt = m.CreatedAt
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO messages (id, room_id, author_kind, agent_id, author_name, body, status, error, turn_id, created_at, updated_at)

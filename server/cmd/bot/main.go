@@ -18,6 +18,7 @@ import (
 	"github.com/sunset-valley/abbot/server/internal/api"
 	"github.com/sunset-valley/abbot/server/internal/config"
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
+	"github.com/sunset-valley/abbot/server/internal/files"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/store"
 	"github.com/sunset-valley/abbot/server/internal/version"
@@ -137,7 +138,7 @@ func run(logger *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: api.New(api.Options{
-			Store: db, Hub: events, Dispatcher: dispatcher,
+			Store: db, Hub: events, Dispatcher: dispatcher, Files: files.New(cfg.DataDir),
 			OwnerPassword: cfg.OwnerPassword, WebDir: cfg.WebDir, Logger: logger,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

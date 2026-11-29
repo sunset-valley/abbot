@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { mentionQuery } from "./components/Composer";
+import { roomFileFromHref } from "./components/MessageView";
 import { parseRoute } from "./router";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -35,4 +36,15 @@ test("parseRoute", () => {
   expect(parseRoute("/rooms/room_1")).toEqual({ name: "room", id: "room_1" });
   expect(parseRoute("/settings")).toEqual({ name: "settings" });
   expect(parseRoute("/nope")).toEqual({ name: "home" });
+});
+
+test("roomFileFromHref", () => {
+  expect(roomFileFromHref("notes/plan.md", "room_1")).toBe("notes/plan.md");
+  expect(roomFileFromHref("./tea.md", "room_1")).toBe("tea.md");
+  expect(
+    roomFileFromHref("file:///Users/x/.bot/rooms/room_1/a%20b.md", "room_1"),
+  ).toBe("a b.md");
+  expect(roomFileFromHref("file:///etc/passwd", "room_1")).toBeNull();
+  expect(roomFileFromHref("https://example.com/x.md", "room_1")).toBeNull();
+  expect(roomFileFromHref("/api/x", "room_1")).toBeNull();
 });

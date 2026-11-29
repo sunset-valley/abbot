@@ -71,18 +71,8 @@ func (w *wsConn) Send(typ string, data any) error {
 // daemonConnect upgrades an authenticated botd to the WebSocket that carries
 // turns. The token arrives as a bearer header.
 func (s *server) daemonConnect(w http.ResponseWriter, r *http.Request) {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing computer token")
-		return
-	}
-	computer, err := s.Store.ComputerByToken(r.Context(), token)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusUnauthorized, "UNKNOWN_COMPUTER", "the computer token is not valid; pair again")
-		return
-	}
-	if err != nil {
-		writeInternal(w, s.Logger, err)
+	computer, ok := s.daemonComputer(w, r)
+	if !ok {
 		return
 	}
 	c, err := websocket.Accept(w, r, nil)

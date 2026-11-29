@@ -55,8 +55,24 @@ export interface Message {
   status: MessageStatus;
   error?: string;
   turn_id?: string;
+  files: string[];
   created_at: string;
   updated_at: string;
+}
+
+export interface RoomFile {
+  path: string;
+  size: number;
+  sha256: string;
+  modified: string;
+}
+
+export function fileUrl(
+  roomId: string,
+  path: string,
+  download = false,
+): string {
+  return `/api/rooms/${roomId}/files/content?path=${encodeURIComponent(path)}${download ? "&download=1" : ""}`;
 }
 
 export class ApiError extends Error {
@@ -146,6 +162,33 @@ export const api = {
   updateAgent: (id: string, input: AgentInput) =>
     request<Agent>("PATCH", `/api/agents/${id}`, input),
   deleteAgent: (id: string) => request<void>("DELETE", `/api/agents/${id}`),
+
+  files: (roomId: string) =>
+    request<RoomFile[]>("GET", `/api/rooms/${roomId}/files`),
+  uploadFile: async (
+    roomId: string,
+    path: string,
+    body: Blob,
+  ): Promise<RoomFile> => {
+    const res = await fetch(fileUrl(roomId, path), {
+      method: "PUT",
+      body,
+      credentials: "same-origin",
+    });
+    const data: unknown = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = (data as { error?: { code?: string; message?: string } })
+        .error;
+      throw new ApiError(
+        res.status,
+        err?.code ?? "UNKNOWN",
+        err?.message ?? res.statusText,
+      );
+    }
+    return data as RoomFile;
+  },
+  deleteFile: (roomId: string, path: string) =>
+    request<void>("DELETE", fileUrl(roomId, path)),
 
   cancelTurn: (turnId: string) =>
     request<void>("POST", `/api/turns/${turnId}/cancel`),
