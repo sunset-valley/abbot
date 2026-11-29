@@ -134,6 +134,7 @@ export const zhCN: Record<MessageKey, string> = {
   "preview.label": "{name} 的预览",
   "preview.download": "下载",
   "preview.close": "关闭预览",
+  "preview.resize": "调整预览宽度",
   "preview.unsupported": "这种文件无法预览，请下载后打开。",
   "preview.failed": "文件加载失败。",
   "chat.jumpToLatest": "跳到最新",
