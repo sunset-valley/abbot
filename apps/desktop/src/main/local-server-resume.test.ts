@@ -220,7 +220,7 @@ describe("LocalServerModule resume coordination", () => {
     await f.host.stop("quit");
   });
 
-  it("logs valid warm and cold installer resumeTimings and ignores malformed shapes", async () => {
+  it("logs valid warm and cold installer resumeTimings and ignores malformed shapes and unknown stages", async () => {
     const warm = setupResumeFixture(`
       process.stdout.write(JSON.stringify({
         code: 0,
@@ -250,7 +250,6 @@ describe("LocalServerModule resume coordination", () => {
         path: "warm",
         probe_ms: 42,
         total_ms: 185,
-        restore_local_models_ms: 90,
         restore_byok_gateway_ms: 12,
       },
     });
@@ -389,7 +388,6 @@ describe("LocalServerModule resume coordination", () => {
 
     await waitForInstaller(() => expect(f.module.status().phase).toBe("ready"));
     expect(f.showStartFailed).not.toHaveBeenCalled();
-    expect(f.module.status().localModelsDegraded).toBeUndefined();
     expect(
       f.logs.find(
         (entry) => entry.event === "local_server.byok_gateway_unavailable",
@@ -402,88 +400,26 @@ describe("LocalServerModule resume coordination", () => {
     await f.host.stop("quit");
   });
 
-  it("logs degraded local models and still resumes the workspace", async () => {
+  it("ignores the local model details an older installer reports and still resumes", async () => {
     const f = setupResumeFixture(`
-      process.stdout.write(JSON.stringify({ code: 0, details: { origin: "http://localhost:3000", localModelsDegraded: { code: "LOCAL_MODELS_RECOVERY_REQUIRED", message: "The upstream tool could not verify the local stack binding.", reasons: ["binding-unavailable"] } } }) + "\\n");
+      process.stdout.write(JSON.stringify({
+        code: 0,
+        details: {
+          origin: "http://localhost:3000",
+          localModelsDegraded: { code: "LOCAL_MODELS_RECOVERY_REQUIRED", message: "Not verified.", reasons: ["binding-unavailable"] },
+          localModelsRestored: true,
+          restoredLocalModels: ["model-a"],
+        },
+      }) + "\\n");
     `);
+    const runtimeEvents = vi.fn();
+    f.bus.on("computer.runtime", runtimeEvents);
 
     await f.host.start();
 
     await waitForInstaller(() => expect(f.module.status().phase).toBe("ready"));
     expect(f.showStartFailed).not.toHaveBeenCalled();
-    expect(f.module.status().localModelsDegraded).toEqual({
-      code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      message: "The upstream tool could not verify the local stack binding.",
-      reasons: ["binding-unavailable"],
-    });
-    expect(
-      f.logs.find(
-        (entry) => entry.event === "local_server.local_models_unavailable",
-      ),
-    ).toEqual({
-      level: "warn",
-      event: "local_server.local_models_unavailable",
-      fields: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "The upstream tool could not verify the local stack binding.",
-        reasons: ["binding-unavailable"],
-      },
-    });
-    await f.host.stop("quit");
-  });
-
-  it("notifies the Computer Daemon once when resume restores local models with an unchanged runtime environment", async () => {
-    const f = setupResumeFixture(`
-      process.stdout.write(JSON.stringify({
-        code: 0,
-        details: {
-          origin: "http://localhost:3000",
-          localModelsRestored: true,
-          restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
-        },
-      }) + "\\n");
-    `);
-    const runtimeEvents = vi.fn();
-    f.bus.on("computer.runtime", runtimeEvents);
-
-    await f.host.start();
-
-    await waitForInstaller(() => expect(f.module.status().phase).toBe("ready"));
-    expect(runtimeEvents).toHaveBeenCalledTimes(1);
-    expect(
-      f.logs.find(
-        (entry) => entry.event === "local_server.local_models_restored",
-      ),
-    ).toEqual({
-      level: "info",
-      event: "local_server.local_models_restored",
-      fields: { models: ["spark-x2.6-4b:Q4_K_M"] },
-    });
-    await f.host.stop("quit");
-  });
-
-  it("does not emit computer.runtime twice when resume both updates runtimeEnvironment and restores local models", async () => {
-    const f = setupResumeFixture(`
-      process.stdout.write(JSON.stringify({
-        code: 0,
-        details: {
-          origin: "http://localhost:3000",
-          localModelsRestored: true,
-          restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
-        },
-        runtime: {
-          setupChoice: "claude",
-          environment: { LINGER_CLAUDE_PATH: "/mock/claude" },
-        },
-      }) + "\\n");
-    `);
-    const runtimeEvents = vi.fn();
-    f.bus.on("computer.runtime", runtimeEvents);
-
-    await f.host.start();
-
-    await waitForInstaller(() => expect(f.module.status().phase).toBe("ready"));
-    expect(runtimeEvents).toHaveBeenCalledTimes(1);
+    expect(runtimeEvents).not.toHaveBeenCalled();
     await f.host.stop("quit");
   });
 
@@ -1070,41 +1006,6 @@ describe("LocalServerModule resume coordination", () => {
         "http://localhost:3000",
         "http://localhost:3000",
         { reason: "resume_revived" },
-      );
-      await f.host.stop("quit");
-    });
-
-    it("keeps resume_ready on warm resume even when localModelsRestored is true", async () => {
-      const probe = vi.fn(
-        async () => new Response(null, { status: 200 }),
-      ) as typeof fetch;
-      const f = setupResumeFixture(
-        `
-          process.stdout.write(JSON.stringify({
-            code: 0,
-            details: {
-              origin: "http://localhost:3000",
-              localModelsRestored: true,
-              restoredLocalModels: ["model-a"],
-            },
-            resumeTimings: {
-              path: "warm",
-              probeMs: 10,
-              totalMs: 40,
-            },
-          }) + "\\n");
-        `,
-        { fetch: probe },
-      );
-      await f.host.start();
-      await waitForInstaller(() =>
-        expect(f.module.status().phase).toBe("ready"),
-      );
-      expect(f.showStarting).not.toHaveBeenCalled();
-      expect(f.setServer).toHaveBeenCalledWith(
-        "http://localhost:3000",
-        "http://localhost:3000",
-        { reason: "resume_ready" },
       );
       await f.host.stop("quit");
     });

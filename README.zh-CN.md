@@ -61,12 +61,12 @@ printf '%s\n' 'your-password' | docker compose exec -T teamhub \
 
 然后打开 <http://localhost:3000> 登录。
 
-### 在你的电脑上运行模型
+### 连接你的电脑
 
-Compose 容器只运行服务端，模型和 Agent 运行在你连接的电脑上。在那台电脑上运行安装向导：
+Compose 容器只运行服务端，Agent 通过云端运行时运行在你连接的电脑上。在那台电脑上运行安装向导：
 
 ```bash
-# macOS（Apple 芯片）或 Linux
+# macOS 或 Linux
 ./scripts/install/install.sh
 ```
 
@@ -75,8 +75,8 @@ Compose 容器只运行服务端，模型和 Agent 运行在你连接的电脑�
 powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
 ```
 
-它会检查硬件，经你确认后安装本地模型，并把这台电脑连接到服务端。加 `--help` 查看日常命令，
-其他模型配置见 [docs/model-source.md](docs/model-source.md)。
+它会找到或启动你的服务端，然后安装并连接 Computer 及其运行时。加 `--help` 查看日常命令，
+订阅和 BYOK 模型配置见 [docs/model-source.md](docs/model-source.md)。
 
 **从 Linger 迁移：** 数据库和配置不用动。在运行部署的机器上（bot.ihugo.cc 跑在一台 Mac mini 上）
 把代码仓库换成本仓库，重新构建 `web` 服务；其他服务和 Linger 兼容。

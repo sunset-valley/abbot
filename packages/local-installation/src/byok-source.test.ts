@@ -10,11 +10,12 @@ import {
   prepareByokRuntime,
   applyNativeSource,
   readByokEnvironment,
+  restoreByokSource,
   validateByokConfiguration,
 } from "./byok-source.js";
 import { atomicPrivate, privateDirectory } from "./instance.js";
 import type { prepareRuntime } from "./managed-runtimes.js";
-import { restoreByokSource, withLocalModelsLock } from "./local-models.js";
+import { withLocalModelsLock } from "./localmodels-tool.js";
 
 const tempDirs: string[] = [];
 
@@ -293,9 +294,9 @@ describe("BYOK localmodels integration", () => {
     ].join("\n");
     const outcome = await applyNativeSource(
       await makeHome(),
-      "local",
-      "pi",
-      { signal: new AbortController().signal, model: "qwen3.8-27b:UD-Q4_K_M" },
+      "subscription",
+      "codex",
+      { signal: new AbortController().signal },
       {
         localmodels: async (_home, args) => {
           calls.push(args);
@@ -307,15 +308,13 @@ describe("BYOK localmodels integration", () => {
         },
       },
     );
-    expect(calls[0]!.slice(0, 8)).toEqual([
+    expect(calls[0]!.slice(0, 6)).toEqual([
       "source",
       "apply",
       "--mode",
-      "local",
+      "subscription",
       "--runtime",
-      "pi",
-      "--model",
-      "qwen3.8-27b:UD-Q4_K_M",
+      "codex",
     ]);
     expect(outcome).toEqual({
       code: 1,
@@ -921,8 +920,8 @@ describe("source apply timeouts and progress", () => {
     }));
     const outcome = await applyNativeSource(
       await makeHome(),
-      "local",
-      "pi",
+      "subscription",
+      "codex",
       { signal: new AbortController().signal, onEvent },
       { localmodels },
     );
@@ -1027,7 +1026,7 @@ describe("runtime_paths persistence across model-source apply", () => {
 
     const outcome = await applyNativeSource(
       home,
-      "local",
+      "subscription",
       "pi",
       { signal: new AbortController().signal },
       {
@@ -1037,9 +1036,9 @@ describe("runtime_paths persistence across model-source apply", () => {
             path.join(stateDir, "model-source.json"),
             JSON.stringify({
               schema: "localmodels.model-source/v1",
-              mode: "local",
+              mode: "subscription",
               runtime: "pi",
-              runtime_model: "localmodels-library/qwen3.8",
+              runtime_model: "pi-default",
               model_label: null,
               gateway_url: "http://127.0.0.1:18480",
               environment: { PI_CODING_AGENT_DIR: "/abs/gateway-pi" },
@@ -1049,7 +1048,7 @@ describe("runtime_paths persistence across model-source apply", () => {
             code: 0,
             stdout: JSON.stringify({
               schema: "localmodels.model-source-status/v1",
-              mode: "local",
+              mode: "subscription",
               runtime: "pi",
               runtime_paths: { claude: claudeFromStdout },
             }),
@@ -1062,9 +1061,9 @@ describe("runtime_paths persistence across model-source apply", () => {
     const persisted = await readModelSourceJson(home);
     expect(persisted).toMatchObject({
       schema: "localmodels.model-source/v1",
-      mode: "local",
+      mode: "subscription",
       runtime: "pi",
-      runtime_model: "localmodels-library/qwen3.8",
+      runtime_model: "pi-default",
       environment: { PI_CODING_AGENT_DIR: "/abs/gateway-pi" },
       runtime_paths: {
         codex: customCodex,

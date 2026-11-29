@@ -84,8 +84,7 @@ const PLATFORMS = {
 export const RUNTIME_PACKAGES = ["@livekit/local-inference"];
 // Packages that are model data rather than code: the installer leaves them
 // out and Node Services downloads them when a feature first needs them
-// (apps/node-services/src/model-packages.ts). Local models install
-// separately as before.
+// (apps/node-services/src/model-packages.ts).
 export const MODEL_PACKAGE_GROUPS = [
   // Silero VAD and the turn detector, embedded in the binding.
   [/^@livekit\/local-inference-/, "voice"],

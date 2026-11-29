@@ -99,7 +99,7 @@ paths:
   /api/setup:
     get:
       operationId: getInstallerSetup
-      summary: Inspect hardware and available runtimes without installing
+      summary: Inspect available runtimes without installing
       responses:
         "200":
           description: Successful response
@@ -334,12 +334,6 @@ paths:
           in: path
           required: true
           schema: *a1
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LocalModelsAuthority"
       responses:
         "202":
           description: Successful response
@@ -794,79 +788,14 @@ components:
           type: integer
           minimum: 1
           maximum: 2147483647
-    LocalModelsAuthority:
-      type: object
-      additionalProperties: false
-      description: Continue the private saved job input, replacing only model approval or explicit review. Omit both for an ordinary retry without spent authority.
-      not:
-        required: [localModelsApproval, localModelsReplan]
-      properties:
-        localModelsApproval:
-          type: string
-          pattern: ^[a-f0-9]{64}$
-        localModelsReplan:
-          type: boolean
-    LocalModelsPlan:
-      type: object
-      additionalProperties: false
-      required:
-        [
-          planId,
-          gpuIndex,
-          gpuName,
-          llm,
-          contextWindow,
-          downloadBytes,
-          diskBytes,
-          memoryBytes,
-          components,
-          warnings,
-        ]
-      properties:
-        planId:
-          type: string
-          pattern: ^[a-f0-9]{64}$
-        gpuIndex:
-          type: integer
-          minimum: 0
-        gpuName: *a1
-        llm: *a1
-        contextWindow:
-          type: integer
-          minimum: 0
-        downloadBytes:
-          type: integer
-          minimum: 0
-        diskBytes:
-          type: integer
-          minimum: 0
-        memoryBytes:
-          type: integer
-          minimum: 0
-        components:
-          type: array
-          items: *a1
-        warnings:
-          type: array
-          items: *a1
     InstallationInput:
       type: object
       additionalProperties: false
       required:
         - instance
       properties:
-        shareGpu:
-          type: boolean
-          description: Explicit consent to share currently free GPU memory with existing tasks; defaults to false and never stops other processes.
         setupChoice:
           $ref: "#/components/schemas/SetupChoice"
-        localModelsApproval:
-          type: string
-          pattern: ^[a-f0-9]{64}$
-          description: Approve only this saved plan. Must not be combined with localModelsReplan.
-        localModelsReplan:
-          type: boolean
-          description: Explicitly review an updated plan on the previously selected GPU; approval requires a separate request.
         preparation:
           type: string
           enum: [codex, claude, pi]
@@ -907,9 +836,6 @@ components:
         - releaseAvailable
         - accountExists
       properties:
-        shareGpu:
-          type: boolean
-          description: Explicit consent to share currently free GPU memory with existing tasks; defaults to false and never stops other processes.
         setupChoice:
           $ref: "#/components/schemas/SetupChoice"
         runtimeModel:
@@ -1079,9 +1005,6 @@ components:
         - lastSequence
         - stages
       properties:
-        shareGpu:
-          type: boolean
-          description: Explicit consent to share currently free GPU memory with existing tasks; defaults to false and never stops other processes.
         runtime:
           $ref: "#/components/schemas/InstanceRuntime"
           description: Runtime paths from this completed desktop installation, available when polling the live job.
@@ -1126,16 +1049,7 @@ components:
         computer:
           $ref: "#/components/schemas/ComputerStatus"
         knowledge: *a1
-        localModelsPlan:
-          $ref: "#/components/schemas/LocalModelsPlan"
         errorCode: *a1
-        errorCauseCode:
-          type: string
-          description: Structured upstream cause code explaining why a local model plan or deployment step failed.
-        errorReasons:
-          type: array
-          items: *a1
-          description: Structured upstream reason codes explaining why a local model binding or setup step is not ready.
         cancelRequested: *a6
     InstallationEvent:
       type: object
@@ -1230,7 +1144,7 @@ components:
 
     SetupChoice:
       type: string
-      enum: [local-models, codex, claude, pi]
+      enum: [codex, claude, pi]
     InstanceRuntime:
       type: object
       additionalProperties: false
@@ -1247,236 +1161,22 @@ components:
             when it is not the user's default. LINGER_LOCALMODELS_PYTHON,
             LINGER_LOCALMODELS_MODULE_DIR, LINGER_LOCALMODELS_STATE and
             LINGER_LOCALMODELS_BASE_DIR, all four or none, name the
-            localmodels tool the Computer runs for its model library.
+            localmodels tool the Computer runs for its model source and BYOK
+            gateway.
           additionalProperties:
             type: string
-    SetupReason:
-      type: object
-      additionalProperties: false
-      required:
-        - code
-        - message
-      properties:
-        code:
-          type: string
-        message:
-          type: string
-        gpuIndex:
-          type: number
-          description: On gpu-memory-required, the card other programs hold memory on.
-        freeBytes:
-          type: number
-          description: On gpu-memory-required (that card's VRAM) and free-memory-required (RAM), the memory free now.
-        requiredBytes:
-          type: number
-          description: The memory the install needs free, for the same resource as freeBytes.
-        detectedCudaVersion:
-          type: string
-          pattern: '^\d+(?:\.\d+){0,2}$'
-          description: On cuda-driver-update-required, the CUDA version the installed NVIDIA driver reports.
-        requiredCudaVersion:
-          type: string
-          pattern: '^\d+(?:\.\d+){0,2}$'
-          description: On cuda-driver-update-required and cuda-driver-version-unknown, the minimum CUDA version the pinned engine requires.
-        driverVersion:
-          type: string
-          pattern: '^\d+(?:\.\d+){0,2}$'
-          description: On CUDA driver reasons, the installed NVIDIA driver version when known.
-    SetupLocalModelsEstimate:
-      type: object
-      additionalProperties: false
-      required:
-        - downloadBytes
-        - diskBytes
-        - memoryBytes
-        - durationSeconds
-        - assumption
-        - model
-      properties:
-        downloadBytes:
-          type:
-            - number
-            - "null"
-        diskBytes:
-          type:
-            - number
-            - "null"
-        memoryBytes:
-          type:
-            - number
-            - "null"
-        durationSeconds:
-          type:
-            - object
-            - "null"
-          additionalProperties: false
-          required:
-            - min
-            - max
-          properties:
-            min:
-              type: number
-            max:
-              type: number
-        assumption:
-          type: string
-        model:
-          type: string
-    SetupUpgradeGpuApp:
-      type: object
-      additionalProperties: false
-      required:
-        - name
-        - pids
-        - bytes
-      properties:
-        name:
-          type: string
-        pids:
-          type: array
-          items:
-            type: integer
-        bytes:
-          type: number
-    SetupUpgrade:
-      type: object
-      additionalProperties: false
-      description: Upstream stack.upgrade, present when freeing memory unlocks a stronger local model than the currently selected plan.
-      required:
-        - selectedGpuIndex
-        - estimate
-        - reasons
-      properties:
-        modelName:
-          type: string
-        selectedGpuIndex:
-          type:
-            - number
-            - "null"
-        estimate:
-          $ref: "#/components/schemas/SetupLocalModelsEstimate"
-        reasons:
-          type: array
-          items:
-            $ref: "#/components/schemas/SetupReason"
-        gpuApps:
-          type: array
-          items:
-            $ref: "#/components/schemas/SetupUpgradeGpuApp"
     SetupReport:
       type: object
       additionalProperties: false
       required:
-        - hardware
         - choices
-        - localModels
         - runtimes
         - recommendation
       properties:
-        hardware:
-          type: object
-          additionalProperties: false
-          required:
-            - platform
-            - arch
-            - totalMemoryBytes
-            - diskFreeBytes
-            - gpus
-          properties:
-            platform:
-              type: string
-            arch:
-              type: string
-            totalMemoryBytes:
-              type: number
-            diskFreeBytes:
-              type:
-                - number
-                - "null"
-            gpus:
-              type: array
-              items:
-                type: object
-                additionalProperties: false
-                required:
-                  - index
-                  - name
-                  - totalMemoryBytes
-                  - freeMemoryBytes
-                  - busy
-                properties:
-                  index:
-                    type: number
-                  name:
-                    type: string
-                  totalMemoryBytes:
-                    type: number
-                  freeMemoryBytes:
-                    type: number
-                  busy:
-                    type: boolean
         choices:
           type: array
           items:
             $ref: "#/components/schemas/SetupChoice"
-        localModels:
-          type: object
-          additionalProperties: false
-          required:
-            - eligible
-            - state
-            - reasons
-            - selectedGpuIndex
-            - estimate
-          properties:
-            eligible:
-              type: boolean
-            state:
-              type: string
-              enum:
-                - ready
-                - blocked-now
-                - unavailable
-              description: Upstream stack.state. blocked-now means the hardware can run the plan, but installing now would stop until a local blocker clears (such as freeing memory or updating the NVIDIA driver); a tool without stack.state reports memory blocks as basis capacity or reason free-memory-required.
-            hardwareCapable:
-              type:
-                - boolean
-                - "null"
-              description: Upstream stack.hardwareCapable, separate from whether local models can install now; null when the tool cannot read the facts.
-            memory:
-              type: object
-              additionalProperties: false
-              description: Upstream stack.memory, present on a capacity basis; memory free now against what the plan needs.
-              required:
-                - ramAvailableBytes
-                - ramRequiredBytes
-              properties:
-                ramAvailableBytes:
-                  type: number
-                ramRequiredBytes:
-                  type: number
-                vramFreeBytes:
-                  type: number
-                vramRequiredBytes:
-                  type: number
-            reasons:
-              type: array
-              description: Upstream stack.reasons. Clients choose their copy by code and its counts; message is upstream diagnostic text for logs, never shown or matched on.
-              items:
-                $ref: "#/components/schemas/SetupReason"
-            basis:
-              type: string
-              enum:
-                - capacity
-              description: Present when the upstream plan fits this computer's hardware only once other programs release the memory they hold now (reason free-memory-required); installing plans again against the memory free then.
-            selectedGpuIndex:
-              type:
-                - number
-                - "null"
-            estimate:
-              $ref: "#/components/schemas/SetupLocalModelsEstimate"
-            upgrade:
-              $ref: "#/components/schemas/SetupUpgrade"
         runtimes:
           type: array
           items:

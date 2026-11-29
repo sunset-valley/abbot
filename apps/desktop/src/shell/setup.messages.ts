@@ -12,12 +12,10 @@ export const setupMessages = defineMessages("setup", {
   welcomeLeadTeam: "Connect this computer to your team's Linger.",
   modelSource: "How to run",
   modelSourceHint: "Choose how Linger connects to an AI model.",
-  localModel: "Local model",
   subscription: "Account",
   apiKeySource: "API Key",
   byokTooltip:
     "Connect OpenRouter, DeepSeek, OpenAI, Anthropic, or any compatible API using your own key.",
-  localModelToggle: "Run tasks on a local model",
   accountChoice: "Choose account",
   aiRuntime: "AI engine",
   runtimeHint: "Choose which account to sign in with.",
@@ -39,7 +37,6 @@ export const setupMessages = defineMessages("setup", {
   getStarted: "Get Started",
   customize: "Customize",
   useDefaults: "Use the defaults",
-  checkAgain: "Check again",
   teamServer: "Have a team server?",
   connectInstead: "Connect to it instead",
   downloadingTools: "Downloading setup tools…",
@@ -47,46 +44,19 @@ export const setupMessages = defineMessages("setup", {
   findingSetup: "Finding the best setup for this computer",
   recommendedPlan: "Recommended for this computer: {plan}",
   bestRuntime: "Best Harness",
-  localModelPi: "Local model + Pi",
-  cannotCheck: "Couldn't check this computer for a local model.",
-  fitsGpu: "fits {gpu}",
-  fitsComputer: "fits this computer",
-  memoryAmount: "{size} memory",
-  downloadAmount: "{size} download",
-  diskAmount: "{size} disk",
-  memoryWithServices: "{size} memory with its services",
-  heldWhy: "Local model on hold: {reasons}",
+  cannotCheck:
+    "Couldn't check the AI runtimes on this computer; the installer picks one as it installs.",
   keyRemovedOnInstall: "Removed when you install",
   keySaved: "Saved · type to replace",
   apiKey: "API key",
   keysNote: "Applies when the installation runs.",
-  recommendedLocal: "Recommended: Local model on this computer.",
   recommendedSubscription: "Recommended: Sign in with {runtime}.",
   chooseSource: "Choose how your agents connect to a model.",
-  localRecommended: "Recommended for this computer · Runs on Pi via Bifrost",
-  localRuns: "Runs your tasks on this computer via Pi",
-  localOnHold: "Local model on hold",
-  localNotAvailable: "Not available on this computer",
   recommendedRuntime: "Recommended: {runtime}.",
   detectedAndRecommendedRuntime:
     "Detected: {detected} · Recommended: {runtime}.",
   listSep: ", ",
   subscriptionHint: "Sign in with your Claude Code or Codex account.",
-
-  // Featured partner model spotlight (Inkling 2 Mini by Thinking Machines).
-  featuredModelName: "Inkling 2 Mini",
-  featuredPartnerBadge: "Featured · Thinking Machines",
-  featuredModelSpecs:
-    "26.4B Looped MoE · 3.4B active · Vision & Agentic Coding · Apache 2.0",
-  featuredModelSelected: "Selected for Quick Install on this computer.",
-  featuredModelCustomizeNote:
-    "Featured: Inkling 2 Mini by Thinking Machines · Switchable anytime in Settings → Models",
-  featuredModelAriaLabel:
-    "Featured local model: Inkling 2 Mini by Thinking Machines",
-  learnMoreLink: "Learn more ↗",
-  thinkingMachinesLink: "Thinking Machines ↗",
-  openAnnouncement:
-    "Open Thinking Machines Inkling 2 Mini announcement in browser",
 
   // Download progress.
   lessThanMinuteLeft: "less than a minute left",
@@ -96,74 +66,6 @@ export const setupMessages = defineMessages("setup", {
   thisFile: "This file: {amount}",
   amountOf: "{done} of {total}",
   amountLeft: "{size} left",
-
-  // Why a local model is not offered, in the page's words for each reason
-  // code of the localmodels tool.
-  memoryCounts: " ({free} free, {needed} needed)",
-  reasonGpuMemory:
-    "Other programs are using GPU memory{counts}. Close apps using the GPU.",
-  reasonGpuMemoryOf:
-    "Other programs are using GPU {gpu}'s memory{counts}. Close apps using the GPU.",
-  reasonFreeMemory: "Not enough free memory{counts}. Close other apps.",
-  reasonGpuSharing: "Another app is using the GPU.",
-  reasonGpuOwnership:
-    "Couldn't check which apps are using the GPU. Close GPU apps.",
-  reasonGatewayPortInUse:
-    "Another program is using the local model gateway port.",
-  reasonHarnessUnavailable:
-    "The Pi runtime required for local models isn't ready right now. Check your connection or permissions.",
-  reasonFacts: "Linger couldn't read this computer's memory, disk or GPU.",
-  reasonCudaUpdate:
-    "Your NVIDIA driver supports CUDA {has}, but local models require CUDA {needs} or newer. Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-  reasonCudaUpdateDriver:
-    "Your NVIDIA driver supports CUDA {has}, but local models require NVIDIA driver {driver}+ (CUDA {needs}). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-  reasonCudaTooOldNeeds:
-    "Your NVIDIA driver is too old for local models (requires CUDA {needs} or newer). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-  reasonCudaTooOldDriver:
-    "Your NVIDIA driver is too old for local models (requires NVIDIA driver {driver}+ / CUDA {needs}). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-  reasonCudaTooOld:
-    "Your NVIDIA driver is too old for local models. Update your NVIDIA graphics driver, then choose Check again.",
-  installDriverUpdate: "Install driver update",
-  openNvidiaApp: "Open NVIDIA App",
-  openGeForceExperience: "Open GeForce Experience",
-  downloadNvidiaDriver: "Download NVIDIA driver",
-  driverUpdateGuide: "Upgrade guide",
-  driverDownloading: "Downloading NVIDIA driver {version}…",
-  driverDownloadingSize:
-    "Downloading NVIDIA driver {version}… {done} of {total}",
-  driverVerifying: "Verifying NVIDIA digital signature for {version}…",
-  driverInstalling:
-    "Installing NVIDIA driver {version}… Your screen may blink briefly.",
-  driverRebootRequired:
-    "NVIDIA driver {version} installed. Restart Windows to finish, then reopen Linger.",
-  driverInstallComplete:
-    "NVIDIA driver {version} installed. Rechecking your computer…",
-  driverUacCancelled:
-    "Administrator permission was cancelled. Try again or update through NVIDIA App.",
-  driverSignatureInvalid:
-    "Downloaded installer failed NVIDIA signature verification and was deleted.",
-  driverUnsupportedGpu:
-    "Automatic install supports GeForce RTX cards. Use NVIDIA App or the official NVIDIA download instead.",
-  driverInstallFailed:
-    "Automatic driver update didn't finish. Use NVIDIA App or download directly from NVIDIA.",
-  reasonCudaUnknownNeeds:
-    "Linger couldn't read the CUDA version from your NVIDIA driver (requires CUDA {needs} or newer). Update or reinstall your NVIDIA driver, then choose Check again.",
-  reasonCudaUnknown:
-    "Linger couldn't read the CUDA version from your NVIDIA driver. Update or reinstall your NVIDIA driver, then choose Check again.",
-  reasonUnsupported: "Local models don't run on this system.",
-  reasonPlanHeld: "Another app is using the memory it needs. Quit it.",
-  reasonPlanUnavailable: "No local model fits this computer.",
-  reasonHeld: "Not enough free memory. Close other apps.",
-  reasonHeldGeneric: "Temporarily blocked on this computer.",
-  reasonUnavailable: "This computer can't run a local model now.",
-  heldGpu: "On hold: The GPU has {free} free, needs {needed}",
-  heldGpuOf: "On hold: GPU {gpu} has {free} free, needs {needed}",
-  heldMemory: "On hold: {free} of memory free, needs {needed}",
-  heldGatewayPort: "On hold: free the gateway port, then Check again.",
-  heldHarnessUnavailable: "On hold: prepare the Pi runtime, then Check again.",
-  heldCudaDriver: "On hold: update your NVIDIA driver, then Check again.",
-  heldClose: "On hold: close other programs, then Check again.",
-  heldResolve: "On hold: resolve the issue, then Check again.",
 
   // BYOK fields.
   provider: "Provider",

@@ -4,7 +4,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 
 import { INSTANCE_BUSY } from "@linger/local-installation/instance";
-import { withLocalModelsLock } from "@linger/local-installation/local-models";
+import { withLocalModelsLock } from "@linger/local-installation/localmodels-tool";
 
 import { parseInstallerArguments } from "../main.js";
 import { launchInstaller } from "./launch.js";

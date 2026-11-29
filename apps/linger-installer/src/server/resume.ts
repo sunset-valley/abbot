@@ -3,13 +3,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 
 import { loadInstance } from "@linger/local-installation/instance";
-import {
-  localModelsDegradedFromError,
-  localModelsDegradedFromOutcome,
-  restoreByokSource,
-  restoreLocalModels,
-  type LocalModelsDegraded,
-} from "@linger/local-installation/local-models";
+import { restoreByokSource } from "@linger/local-installation/byok-source";
 import { userEnvironmentPending } from "@linger/local-installation/user-environment";
 import type { InstallOutcome } from "@linger/local-installation/events";
 import type { RuntimeDescriptor } from "@linger/local-installation/managed-runtimes";
@@ -21,7 +15,6 @@ import {
 export interface ResumeTimings {
   path: "warm" | "cold";
   probeMs: number;
-  restoreLocalModelsMs?: number;
   restoreByokGatewayMs?: number;
   coldStartMs?: number;
   totalMs: number;
@@ -69,7 +62,6 @@ export async function resumeSourceInstance(
     load = loadInstance,
     engines = ENGINES,
     pending = userEnvironmentPending,
-    restore = restoreLocalModels,
     restoreByok = restoreByokSource,
   } = {},
 ): Promise<InstallOutcome> {
@@ -116,16 +108,11 @@ export async function resumeSourceInstance(
     }
     if (warm) {
       timings.path = "warm";
-      // A quit stops the local models and the Bifrost gateway a BYOK source
-      // runs on, but leaves the services running, so they come back here
-      // rather than with the services.
+      // A quit stops the Bifrost gateway a BYOK source runs on, but leaves
+      // the services running, so it comes back here rather than with them.
       const onEvent = (event: { message?: string }) => {
         if (event.message) options.log(event.message);
       };
-      // Mount a saved BYOK gateway first because `source apply --mode byok`
-      // unloads local models before registering BYOK on Bifrost; restoring any
-      // previously loaded library models afterwards keeps both active, and a
-      // failure in one never blocks restoring the other.
       let byokGateway: Awaited<ReturnType<typeof restoreByok>> | undefined;
       const byokStartedAt = performance.now();
       try {
@@ -139,37 +126,6 @@ export async function resumeSourceInstance(
           Math.round(performance.now() - byokStartedAt),
         );
       }
-      // A local model stack or library model that did not come back is reported,
-      // not a failed resume: the person can still reach the workspace and the
-      // Models page to manage local models or choose another AI runtime.
-      let localModelsDegraded: LocalModelsDegraded | undefined;
-      let localModelsRestored = false;
-      const restoredLocalModels = new Set<string>();
-      const restoreStartedAt = performance.now();
-      try {
-        const restored = await restore(instance, {
-          signal: options.signal,
-          onEvent,
-          onRestored: (models) => {
-            localModelsRestored = true;
-            for (const id of models) restoredLocalModels.add(id);
-          },
-        });
-        if (restored)
-          localModelsDegraded = localModelsDegradedFromOutcome(restored);
-      } catch (error) {
-        if (options.signal.aborted) throw error;
-        localModelsDegraded = localModelsDegradedFromError(error);
-      } finally {
-        timings.restoreLocalModelsMs = Math.max(
-          0,
-          Math.round(performance.now() - restoreStartedAt),
-        );
-      }
-      if (localModelsDegraded)
-        options.log(
-          `${localModelsDegraded.message} (${localModelsDegraded.code}) Linger is opening without local models; open the Models page to manage local models or switch to another AI runtime.\n`,
-        );
       return {
         code: 0,
         state: "ready",
@@ -178,11 +134,6 @@ export async function resumeSourceInstance(
           origin: instance.origin,
           source: instance.source.repo,
           ...(byokGateway ? { byokGateway } : {}),
-          ...(localModelsDegraded ? { localModelsDegraded } : {}),
-          ...(localModelsRestored ? { localModelsRestored: true } : {}),
-          ...(restoredLocalModels.size
-            ? { restoredLocalModels: [...restoredLocalModels] }
-            : {}),
         },
       };
     }
@@ -197,10 +148,6 @@ export async function resumeSourceInstance(
         // A different checkout may pin newer runtimes, so only a resume on the
         // same one may reuse the installed runtime as is.
         ...(sameCheckout ? { resume: true } : {}),
-        // An app update onto a new checkout may find a local model stack it
-        // cannot bring back as saved (for example, one an earlier release
-        // stopped); the person still reaches the workspace and the Models page.
-        degradeLocalModels: true,
         onRuntimeDescriptors: options.onRuntimeDescriptors,
         signal: options.signal,
         onEvent: (event) => {
@@ -233,8 +180,6 @@ export async function resumeSourceInstance(
     timings.totalMs = Math.max(0, Math.round(performance.now() - startedAt));
     options.onTimings?.(timings);
     const parts = [`probe ${timings.probeMs}`];
-    if (timings.restoreLocalModelsMs !== undefined)
-      parts.push(`restoreLocalModels ${timings.restoreLocalModelsMs}`);
     if (timings.restoreByokGatewayMs !== undefined)
       parts.push(`restoreByokGateway ${timings.restoreByokGatewayMs}`);
     if (timings.coldStartMs !== undefined)

@@ -88,8 +88,7 @@ export function App() {
     setEnvironment(env);
     setSetup(report);
     setConfig(cfg);
-    const recommended =
-      report.recommendation === "local-models" ? "pi" : report.recommendation;
+    const recommended = report.recommendation;
     setChoice(latest?.setupChoice ?? cfg.setupChoice ?? recommended);
     if (latest && !latest.preparation) {
       setJob(
@@ -107,7 +106,7 @@ export function App() {
     } else if (plan && !installBlocker(env)) {
       // The desktop client already chose; install with its plan.
       const setupChoice = report.choices.find(
-        (option) => option !== "local-models" && option === plan.setupChoice,
+        (option) => option === plan.setupChoice,
       );
       setChoice(setupChoice ?? recommended);
       setJob(
@@ -384,7 +383,7 @@ export function App() {
                 runtime={job.runtimeAuth.runtime}
                 nativeBrowser={
                   job.runtimeAuth.runtime === "codex" &&
-                  setup?.hardware.platform === "darwin"
+                  environment?.platform === "darwin"
                 }
                 onReady={() => void retry()}
               />

@@ -270,16 +270,6 @@ export class ComputerDaemonModule implements Module {
     return this.#failure;
   }
 
-  // The localmodels --base-dir the daemon runs with, read from the same
-  // environment it launches with; undefined until that environment resolves
-  // or when it names no localmodels tool.
-  localmodelsBaseDirectory(): string | undefined {
-    if (!this.#env || !this.#ctx) return undefined;
-    return localmodelsToolFromEnvironment(
-      this.#launchEnvironment(this.#env, this.#ctx.config.get()),
-    )?.baseDirectory;
-  }
-
   #launchEnvironment(
     env: Readonly<Record<string, string>>,
     config: DesktopConfig,

@@ -1,5 +1,5 @@
 import { expect, test, afterEach, vi } from "vitest";
-import { mkdtemp, rm, readFile, stat } from "node:fs/promises";
+import { mkdtemp, rm, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { JobManager } from "./jobs.js";
@@ -239,15 +239,15 @@ test("a new start replaces a job waiting for the person and checks again", async
       ? {
           state: "action_required",
           code: 4,
-          message: "No local model fits now",
-          details: { code: "LOCAL_MODELS_UNAVAILABLE" },
+          message: "Choose a Harness",
+          details: { code: "SETUP_SELECTION_REQUIRED" },
         }
       : { state: "ready", code: 0, message: "Complete" };
   });
   const first = await jobs.start({ instance: "default" });
   await jobs.wait(first.id);
   expect(jobs.get(first.id)?.state).toBe("waiting_user");
-  // Also after a restart, which keeps a local-model wait as it was.
+  // Also after a restart, which keeps a wait for the person as it was.
   const restarted = new JobManager(dir, async () => {
     runs++;
     return { state: "ready", code: 0, message: "Complete" };
@@ -270,8 +270,8 @@ test("concurrent starts replace a waiting job with one new job", async () => {
       ? {
           state: "action_required",
           code: 4,
-          message: "No local model fits now",
-          details: { code: "LOCAL_MODELS_UNAVAILABLE" },
+          message: "Choose a Harness",
+          details: { code: "SETUP_SELECTION_REQUIRED" },
         }
       : { state: "ready", code: 0, message: "Complete" };
   });
@@ -288,8 +288,8 @@ test("concurrent starts replace a waiting job with one new job", async () => {
   expect(jobs.get(a.id)?.state).toBe("succeeded");
 });
 
-// A run that keeps working on the first choice until it is stopped, as the
-// local model download does, and finishes any later one.
+// A run that keeps working on the first choice until it is stopped, as a
+// runtime download does, and finishes any later one.
 function switchingRun() {
   const runs: Array<string | undefined> = [];
   const signals: AbortSignal[] = [];
@@ -308,8 +308,8 @@ function switchingRun() {
         stage: "runtime",
         state: "running",
         message:
-          input.setupChoice === "local-models"
-            ? "Downloading the local model…"
+          input.setupChoice === "pi"
+            ? "Installing Pi…"
             : "Installing the runtime…",
         progress: { completed: 232, total: 16_100, unit: "bytes" },
       });
@@ -329,55 +329,55 @@ function switchingRun() {
   return { run, runs, signals, startedAfterFirstEnded };
 }
 
-test("choosing a subscription stops the local model job instead of following it", async () => {
+test("choosing another runtime stops the running job instead of following it", async () => {
   const fake = switchingRun();
   const { jobs } = await setup(fake.run);
-  const local = await jobs.start({
+  const pi = await jobs.start({
     instance: "default",
-    setupChoice: "local-models",
+    setupChoice: "pi",
   });
   await new Promise((resolve) => setTimeout(resolve, 10));
-  expect(jobs.get(local.id)?.message).toBe("Downloading the local model…");
+  expect(jobs.get(pi.id)?.message).toBe("Installing Pi…");
   // The same choice again, or a start that names none, follows the running
   // job.
   expect(
-    (await jobs.start({ instance: "default", setupChoice: "local-models" })).id,
-  ).toBe(local.id);
-  expect((await jobs.start({ instance: "default" })).id).toBe(local.id);
+    (await jobs.start({ instance: "default", setupChoice: "pi" })).id,
+  ).toBe(pi.id);
+  expect((await jobs.start({ instance: "default" })).id).toBe(pi.id);
   // The person quits part way, reopens and picks the subscription.
   const [codex, again] = await Promise.all([
     jobs.start({ instance: "default", setupChoice: "codex" }),
     jobs.start({ instance: "default", setupChoice: "codex" }),
   ]);
-  expect(codex.id).not.toBe(local.id);
+  expect(codex.id).not.toBe(pi.id);
   expect(codex.setupChoice).toBe("codex");
   expect(again.id).toBe(codex.id);
   await jobs.wait(codex.id);
   expect(fake.signals[0]?.aborted).toBe(true);
-  expect(jobs.get(local.id)?.state).toBe("canceled");
+  expect(jobs.get(pi.id)?.state).toBe("canceled");
   expect(jobs.get(codex.id)?.state).toBe("succeeded");
-  // The subscription ran once, after the local model work had ended, and no
-  // later run was for the local model.
-  expect(fake.runs).toEqual(["local-models", "codex"]);
+  // The subscription ran once, after the first job had ended, and no
+  // later run was for Pi.
+  expect(fake.runs).toEqual(["pi", "codex"]);
   expect(fake.startedAfterFirstEnded).toEqual([true]);
   expect(jobs.list()[0]?.id).toBe(codex.id);
 });
 
-test("choosing the local model after a subscription replaces the subscription job", async () => {
+test("choosing Pi after a subscription replaces the subscription job", async () => {
   const fake = switchingRun();
   const { jobs } = await setup(fake.run);
   const codex = await jobs.start({ instance: "default", setupChoice: "codex" });
   await new Promise((resolve) => setTimeout(resolve, 10));
-  const local = await jobs.start({
+  const pi = await jobs.start({
     instance: "default",
-    setupChoice: "local-models",
+    setupChoice: "pi",
   });
-  expect(local.id).not.toBe(codex.id);
-  expect(local.setupChoice).toBe("local-models");
-  await jobs.wait(local.id);
+  expect(pi.id).not.toBe(codex.id);
+  expect(pi.setupChoice).toBe("pi");
+  await jobs.wait(pi.id);
   expect(jobs.get(codex.id)?.state).toBe("canceled");
-  expect(jobs.get(local.id)?.state).toBe("succeeded");
-  expect(fake.runs).toEqual(["codex", "local-models"]);
+  expect(jobs.get(pi.id)?.state).toBe("succeeded");
+  expect(fake.runs).toEqual(["codex", "pi"]);
   expect(fake.startedAfterFirstEnded).toEqual([true]);
 });
 
@@ -425,32 +425,30 @@ test("a start that replaces a job starting its services answers at once and runs
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(jobs.get(codex.id)?.stage).toBe("services");
   // The person quit while the services were starting, reopened and chose
-  // the local model. The request is answered while the Codex job goes on.
-  const [local, again] = await settled(
+  // Pi. The request is answered while the Codex job goes on.
+  const [pi, again] = await settled(
     Promise.all([
-      jobs.start({ instance: "default", setupChoice: "local-models" }),
-      jobs.start({ instance: "default", setupChoice: "local-models" }),
+      jobs.start({ instance: "default", setupChoice: "pi" }),
+      jobs.start({ instance: "default", setupChoice: "pi" }),
     ]),
   );
-  expect(local.id).not.toBe(codex.id);
-  expect(local).toMatchObject({ state: "queued", setupChoice: "local-models" });
-  expect(again.id).toBe(local.id);
-  expect((await settled(jobs.start({ instance: "default" }))).id).toBe(
-    local.id,
-  );
+  expect(pi.id).not.toBe(codex.id);
+  expect(pi).toMatchObject({ state: "queued", setupChoice: "pi" });
+  expect(again.id).toBe(pi.id);
+  expect((await settled(jobs.start({ instance: "default" }))).id).toBe(pi.id);
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(jobs.get(codex.id)).toMatchObject({
     state: "waiting_user",
     message: "Stopping after the current step.",
   });
-  expect(jobs.get(local.id)?.state).toBe("queued");
+  expect(jobs.get(pi.id)?.state).toBe("queued");
   expect(jobs.busy).toBe(true);
   expect(fake.runs).toEqual(["codex"]);
   fake.finish();
-  await jobs.wait(local.id);
+  await jobs.wait(pi.id);
   expect(jobs.get(codex.id)?.state).toBe("canceled");
-  expect(jobs.get(local.id)?.state).toBe("succeeded");
-  expect(fake.runs).toEqual(["codex", "local-models"]);
+  expect(jobs.get(pi.id)?.state).toBe("succeeded");
+  expect(fake.runs).toEqual(["codex", "pi"]);
   expect(fake.startedAfterFirstEnded).toEqual([true]);
   expect(jobs.busy).toBe(false);
 });
@@ -460,15 +458,15 @@ test("choosing again while a replacement waits still runs after the first job", 
   const { jobs } = await setup(fake.run);
   const codex = await jobs.start({ instance: "default", setupChoice: "codex" });
   await new Promise((resolve) => setTimeout(resolve, 10));
-  const local = await settled(
-    jobs.start({ instance: "default", setupChoice: "local-models" }),
+  const pi = await settled(
+    jobs.start({ instance: "default", setupChoice: "pi" }),
   );
   // Back to the subscription before the Codex job has ended.
   const claude = await settled(
     jobs.start({ instance: "default", setupChoice: "claude" }),
   );
-  expect(claude.id).not.toBe(local.id);
-  expect(jobs.get(local.id)?.state).toBe("canceled");
+  expect(claude.id).not.toBe(pi.id);
+  expect(jobs.get(pi.id)?.state).toBe("canceled");
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(jobs.get(claude.id)?.state).toBe("queued");
   expect(fake.runs).toEqual(["codex"]);
@@ -476,7 +474,7 @@ test("choosing again while a replacement waits still runs after the first job", 
   await jobs.wait(claude.id);
   expect(jobs.get(claude.id)?.state).toBe("succeeded");
   expect(jobs.get(codex.id)?.state).toBe("canceled");
-  // The canceled local model job never ran.
+  // The canceled Pi job never ran.
   expect(fake.runs).toEqual(["codex", "claude"]);
   expect(fake.startedAfterFirstEnded).toEqual([true]);
 });
@@ -486,15 +484,15 @@ test("shutdown stops a replacement that is still waiting before it runs", async 
   const { jobs } = await setup(fake.run);
   const codex = await jobs.start({ instance: "default", setupChoice: "codex" });
   await new Promise((resolve) => setTimeout(resolve, 10));
-  const local = await settled(
-    jobs.start({ instance: "default", setupChoice: "local-models" }),
+  const pi = await settled(
+    jobs.start({ instance: "default", setupChoice: "pi" }),
   );
   const stopped = jobs.shutdown();
   await new Promise((resolve) => setTimeout(resolve, 20));
   fake.finish();
   await settled(stopped);
   expect(jobs.get(codex.id)?.state).toBe("canceled");
-  expect(jobs.get(local.id)?.state).toBe("canceled");
+  expect(jobs.get(pi.id)?.state).toBe("canceled");
   expect(fake.runs).toEqual(["codex"]);
 });
 
@@ -597,153 +595,82 @@ test("a runtime failure stays on the persisted job after checkout cleanup logs",
   });
 });
 
-const localPlan = {
-  planId: "a".repeat(64),
-  gpuIndex: 1,
-  gpuName: "NVIDIA Test",
-  llm: "Qwen",
-  contextWindow: 32768,
-  downloadBytes: 123,
-  diskBytes: 456,
-  memoryBytes: 789,
-  components: ["Qwen", "Pi"],
-  warnings: ["Review resources"],
-};
-test("local model approval survives snapshots and exposes only public plan fields", async () => {
-  const { jobs, dir } = await setup(async () => ({
-    state: "action_required",
-    code: 4,
-    message: "Review plan",
-    details: {
-      code: "LOCAL_MODELS_APPROVAL_REQUIRED",
-      localModelsPlan: {
-        ...localPlan,
-        secret: "hidden",
-        deploy_dir: "/private/models",
+test("a job saved by a release with local models loads without its plan and retries with Pi", async () => {
+  const { dir } = await setup(async () => {});
+  const id = "0b9c7d3e-1f2a-4b5c-8d6e-7f8091a2b3c4";
+  const at = new Date().toISOString();
+  await writeFile(
+    path.join(dir, `${id}.json`),
+    JSON.stringify({
+      job: {
+        id,
+        instance: "default",
+        setupChoice: "local-models",
+        shareGpu: true,
+        state: "failed",
+        createdAt: at,
+        updatedAt: at,
+        lastSequence: 0,
+        stages: [],
+        errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
+        errorCauseCode: "STACK_COMPONENT_FAILED",
+        errorReasons: ["binding-unavailable"],
+        localModelsPlan: { planId: "a".repeat(64) },
       },
-    },
-  }));
-  const job = await jobs.start({ instance: "default" });
-  await jobs.wait(job.id);
-  expect(jobs.get(job.id)).toMatchObject({
-    state: "waiting_user",
-    errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-    localModelsPlan: localPlan,
-  });
-  expect(JSON.stringify(jobs.get(job.id))).not.toContain("/private/models");
-  const restarted = new JobManager(dir, async () => {});
-  await restarted.load();
-  expect(restarted.get(job.id)).toMatchObject({
-    state: "waiting_user",
-    localModelsPlan: localPlan,
-  });
-});
-test("malformed or secret-bearing local plan is never published", async () => {
-  const { jobs } = await setup(async () => ({
-    state: "action_required",
-    code: 4,
-    message: "Review",
-    details: {
-      code: "LOCAL_MODELS_APPROVAL_REQUIRED",
-      localModelsPlan: { ...localPlan, gpuName: "token=private-key" },
-    },
-  }));
-  const job = await jobs.start(input);
-  await jobs.wait(job.id);
-  expect(jobs.get(job.id)).not.toHaveProperty("localModelsPlan");
-  expect(JSON.stringify(jobs.get(job.id))).not.toContain("private-key");
-});
-test("local plan keeps its approval id when a review line carries a URL or path", async () => {
-  const { jobs } = await setup(async () => ({
-    state: "action_required",
-    code: 4,
-    message: "Review",
-    details: {
-      code: "LOCAL_MODELS_APPROVAL_REQUIRED",
-      localModelsPlan: {
-        ...localPlan,
-        components: [...localPlan.components, "/home/user/models"],
-        warnings: [
-          "qwen3.8-27b: Apache-2.0 https://huggingface.co/Qwen/Qwen3.8-27B/blob/main/LICENSE",
-          ...localPlan.warnings,
-        ],
-      },
-    },
-  }));
-  const job = await jobs.start(input);
-  await jobs.wait(job.id);
-  expect(jobs.get(job.id)?.localModelsPlan).toEqual(localPlan);
-  expect(JSON.stringify(jobs.get(job.id))).not.toContain("huggingface");
-});
-test("local model recovery uses an explicit safe code and retries discard spent approval", async () => {
+      events: [],
+    }),
+    { mode: 0o600 },
+  );
+  await writeFile(
+    path.join(dir, `${id}.input.json`),
+    JSON.stringify({
+      instance: "default",
+      setupChoice: "local-models",
+      shareGpu: true,
+      localModelsApproval: "a".repeat(64),
+    }),
+    { mode: 0o600 },
+  );
   const values: unknown[] = [];
-  const { jobs } = await setup(async (value) => {
+  const restarted = new JobManager(dir, async (value) => {
     values.push(value);
-    return {
-      state: "action_required",
-      code: 4,
-      message: "Review updated plan",
-      details: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        causeCode: "STACK_COMPONENT_FAILED",
-        reasons: ["binding-unavailable", "INVALID REASON"],
-      },
-    };
+    return { state: "ready", code: 0, message: "Complete" };
   });
-  const job = await jobs.start({
-    instance: "default",
-    localModelsApproval: localPlan.planId,
-  });
-  await jobs.wait(job.id);
-  expect(jobs.get(job.id)).toMatchObject({
-    state: "waiting_user",
-    errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-    errorCauseCode: "STACK_COMPONENT_FAILED",
-    errorReasons: ["binding-unavailable"],
-  });
-  const retry = await jobs.retry(job.id);
-  await jobs.wait(retry!.id);
-  expect(values[1]).not.toHaveProperty("localModelsApproval");
+  await restarted.load();
+  const saved = restarted.get(id);
+  expect(saved).toMatchObject({ setupChoice: "pi", state: "failed" });
+  for (const key of [
+    "shareGpu",
+    "errorCauseCode",
+    "errorReasons",
+    "localModelsPlan",
+  ])
+    expect(saved).not.toHaveProperty(key);
+  const retry = await restarted.retry(id);
+  await restarted.wait(retry!.id);
+  expect(values).toEqual([{ instance: "default", setupChoice: "pi" }]);
 });
-test("drops invalid causeCode values from public job snapshots", async () => {
-  const { jobs } = await setup(async () => ({
-    state: "action_required",
-    code: 4,
-    message: "Planner stopped",
-    details: {
-      code: "LOCAL_MODELS_UNAVAILABLE",
-      causeCode: "not valid /path",
-    },
-  }));
-  const job = await jobs.start({ instance: "default" });
-  await jobs.wait(job.id);
-  expect(jobs.get(job.id)).toMatchObject({
-    state: "waiting_user",
-    errorCode: "LOCAL_MODELS_UNAVAILABLE",
-  });
-  expect(jobs.get(job.id)?.errorCauseCode).toBeUndefined();
-});
-test("local model runtime byte and component progress replays after manager reload", async () => {
+test("runtime byte and component progress replays after manager reload", async () => {
   const { jobs, dir } = await setup(async (_input, _signal, emit) => {
     emit({
       kind: "stage",
       stage: "runtime",
       state: "running",
-      message: "Downloading local models",
+      message: "Downloading the runtime",
       progress: { completed: 50, total: 100, unit: "bytes" },
     });
     emit({
       kind: "stage",
       stage: "runtime",
       state: "running",
-      message: "Verifying local models",
+      message: "Verifying the runtime",
       progress: { completed: 2, total: 7, unit: "components" },
     });
     return {
       code: 4,
       state: "action_required",
-      message: "Review",
-      details: { code: "LOCAL_MODELS_RECOVERY_REQUIRED" },
+      message: "Choose a Harness",
+      details: { code: "SETUP_SELECTION_REQUIRED" },
     };
   });
   const job = await jobs.start({ instance: "default" });
@@ -761,61 +688,40 @@ test("local model runtime byte and component progress replays after manager relo
   ]);
 });
 
-test("model continuation after manager reload preserves private advanced settings and replaces only authority", async () => {
+test("a retry after manager reload preserves private advanced settings", async () => {
   const original = {
     ...input,
     email: "private-owner@example.test",
     computerName: "Owner computer",
-    shareGpu: false,
     port: 8099,
     runtimeModel: {
       baseUrl: "https://runtime.example.test/v1",
       model: "runtime-model",
       apiKey: "private-runtime-key",
     },
-    localModelsApproval: "b".repeat(64),
   };
-  const { jobs, dir } = await setup(async () => ({
+  const waiting = {
     state: "action_required",
     code: 4,
-    message: "Review",
-    details: { code: "LOCAL_MODELS_RECOVERY_REQUIRED" },
-  }));
+    message: "Choose a Harness",
+    details: { code: "SETUP_SELECTION_REQUIRED" },
+  };
+  const { jobs, dir } = await setup(async () => waiting);
   const first = await jobs.start(original);
   await jobs.wait(first.id);
-  expect(first).toMatchObject({ shareGpu: false });
   const received: unknown[] = [];
   const restarted = new JobManager(dir, async (value) => {
     received.push(value);
-    return {
-      state: "action_required",
-      code: 4,
-      message: "Review",
-      details: {
-        code: "LOCAL_MODELS_APPROVAL_REQUIRED",
-        localModelsPlan: localPlan,
-      },
-    };
+    return waiting;
   });
   await restarted.load();
-  const reviewed = await restarted.retry(first.id, { localModelsReplan: true });
-  await restarted.wait(reviewed!.id);
-  const settings = { ...original };
-  delete (settings as Partial<typeof original>).localModelsApproval;
-  expect(received[0]).toEqual({ ...settings, localModelsReplan: true });
+  const retried = await restarted.retry(first.id);
+  await restarted.wait(retried!.id);
+  expect(received[0]).toEqual(original);
   expect(restarted.get(first.id)?.state).toBe("canceled");
-  const approved = await restarted.retry(reviewed!.id, {
-    localModelsApproval: localPlan.planId,
-  });
-  await restarted.wait(approved!.id);
-  expect(received[1]).toEqual({
-    ...settings,
-    localModelsApproval: localPlan.planId,
-  });
-  expect(restarted.get(reviewed!.id)?.state).toBe("canceled");
   const publicState =
     JSON.stringify(restarted.list()) +
-    JSON.stringify(restarted.replay(approved!.id, 0));
+    JSON.stringify(restarted.replay(retried!.id, 0));
   for (const secret of [
     original.password,
     original.model.apiKey,
@@ -824,21 +730,16 @@ test("model continuation after manager reload preserves private advanced setting
     expect(publicState).not.toContain(secret);
 });
 
-test("lists the latest successor before its canceled plan across manager reload", async () => {
+test("lists the latest successor before the job it replaced across manager reload", async () => {
   const { jobs, dir } = await setup(async () => ({
     state: "action_required",
     code: 4,
     message: "Review",
-    details: {
-      code: "LOCAL_MODELS_APPROVAL_REQUIRED",
-      localModelsPlan: localPlan,
-    },
+    details: { code: "SETUP_SELECTION_REQUIRED" },
   }));
   const first = await jobs.start({ instance: "default" });
   await jobs.wait(first.id);
-  const successor = await jobs.retry(first.id, {
-    localModelsApproval: localPlan.planId,
-  });
+  const successor = await jobs.retry(first.id);
   await jobs.wait(successor!.id);
   // Equal wall-clock timestamps can occur during immediate continuations. UUID/file order is not chronological.
   for (const [id, state, createdAt] of [
@@ -866,7 +767,7 @@ test("lists the latest successor before its canceled plan across manager reload"
   ]);
 });
 
-test("lists a running successor before its canceled model plan immediately", async () => {
+test("lists a running successor before the job it replaced immediately", async () => {
   let calls = 0;
   const { jobs } = await setup(async (_input, signal) => {
     if (++calls === 1)
@@ -874,10 +775,7 @@ test("lists a running successor before its canceled model plan immediately", asy
         state: "action_required",
         code: 4,
         message: "Review",
-        details: {
-          code: "LOCAL_MODELS_APPROVAL_REQUIRED",
-          localModelsPlan: localPlan,
-        },
+        details: { code: "SETUP_SELECTION_REQUIRED" },
       };
     await new Promise<void>((_resolve, reject) =>
       signal.addEventListener("abort", () => reject(new Error("Stopped")), {
@@ -887,9 +785,7 @@ test("lists a running successor before its canceled model plan immediately", asy
   });
   const first = await jobs.start({ instance: "default" });
   await jobs.wait(first.id);
-  const successor = await jobs.retry(first.id, {
-    localModelsApproval: localPlan.planId,
-  });
+  const successor = await jobs.retry(first.id);
   expect(jobs.list()[0]).toMatchObject({ id: successor!.id, state: "running" });
   await jobs.shutdown();
 });
@@ -1006,7 +902,7 @@ test("a step update without a counter clears the finished download's bytes", asy
       kind: "stage",
       stage: "runtime",
       state: "running",
-      message: "Downloading the local model…",
+      message: "Downloading the runtime…",
       progress: { completed: 5, total: 10, unit: "bytes", bytesPerSecond: 2 },
     });
     emit({

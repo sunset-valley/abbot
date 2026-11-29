@@ -113,13 +113,13 @@ it.each(["codex", "claude", "pi"] as const)(
 );
 
 it.each(["pi", "codex", "claude"] as const)(
-  "binds the local stack gateway for local models served by %s",
+  "binds the controller gateway for BYOK served by %s",
   async (runtime) => {
     const f = await fixture();
     const controller = await localController(f);
     await prepareModelGateway(
       f.instance,
-      { runtime, modelSource: "local" },
+      { runtime, modelSource: "byok" },
       { home: f.home, signal: f.signal },
       { run: f.run },
     );
@@ -135,12 +135,8 @@ it.each(["pi", "codex", "claude"] as const)(
   },
 );
 
-it("reads the stored local-models choice as the local source served by Pi", async () => {
+it("reads a stored runtime choice as that runtime's own source", async () => {
   const { setupSelection } = await import("./setup-plan.js");
-  expect(setupSelection("local-models")).toEqual({
-    runtime: "pi",
-    modelSource: "local",
-  });
   expect(setupSelection("codex")).toEqual({
     runtime: "codex",
     modelSource: "runtime",
@@ -212,13 +208,13 @@ it("continues setup when the earlier gateway cannot be stopped and logs why", as
   );
 });
 
-it("moves an upgraded instance from an earlier gateway to local models", async () => {
+it("moves an upgraded instance from an earlier gateway to BYOK", async () => {
   const f = await fixture();
   await earlierGateway(f);
   const controller = await localController(f);
   await prepareModelGateway(
     f.instance,
-    "local-models",
+    { runtime: "pi", modelSource: "byok" },
     { home: f.home, signal: f.signal },
     { run: f.run },
   );
@@ -228,7 +224,7 @@ it("moves an upgraded instance from an earlier gateway to local models", async (
       await readFile(path.join(f.instance.root, "model-gateway.json"), "utf8"),
     ),
   ).toEqual(controller);
-  // The local stack owns its controller; stop only touches the old gateway.
+  // The controller has its own owner; stop only touches the old gateway.
   await stopModelGateway(f.instance, f.signal, { run: f.run });
   expect(f.run.mock.calls.at(-1)?.[1]).toEqual([
     "gateway",
@@ -244,7 +240,7 @@ it("stops nothing when no owned gateway was recorded", async () => {
   await localController(f);
   await prepareModelGateway(
     f.instance,
-    "local-models",
+    { runtime: "pi", modelSource: "byok" },
     { home: f.home, signal: f.signal },
     { run: f.run },
   );
@@ -252,17 +248,18 @@ it("stops nothing when no owned gateway was recorded", async () => {
   expect(f.run).not.toHaveBeenCalled();
 });
 
-it("refuses local application binding without a verified controller descriptor", async () => {
+it("binds no BYOK gateway without a controller descriptor", async () => {
   const f = await fixture();
-  await expect(
-    prepareModelGateway(
-      f.instance,
-      "local-models",
-      { home: f.home, signal: f.signal },
-      { run: f.run },
-    ),
-  ).rejects.toThrow();
+  await prepareModelGateway(
+    f.instance,
+    { runtime: "pi", modelSource: "byok" },
+    { home: f.home, signal: f.signal },
+    { run: f.run },
+  );
   expect(f.run).not.toHaveBeenCalled();
+  expect(await exists(path.join(f.instance.root, "model-gateway.json"))).toBe(
+    false,
+  );
 });
 
 it("rejects changed local bridge endpoints and control credentials before application startup", async () => {
@@ -280,7 +277,7 @@ it("rejects changed local bridge endpoints and control credentials before applic
     await expect(
       prepareModelGateway(
         f.instance,
-        "local-models",
+        { runtime: "pi", modelSource: "byok" },
         { home: f.home, signal: f.signal },
         { run: f.run },
       ),
@@ -297,7 +294,7 @@ it("rejects changed local bridge endpoints and control credentials before applic
   await expect(
     prepareModelGateway(
       f.instance,
-      "local-models",
+      { runtime: "pi", modelSource: "byok" },
       { home: f.home, signal: f.signal },
       { run: f.run },
     ),

@@ -103,7 +103,7 @@ transcription, Composio, web search, connected-app file transfers), and the
 node-services voice workers tunnel Soniox and xAI through it. Native records the proxy in
 their settings, so a changed or removed system proxy restarts them on the
 next start; without one their settings are unchanged. The installer's own
-commands, LiveKit, the local models and the web server never get it.
+commands, LiveKit, the localmodels tool and the web server never get it.
 
 Adopting a legacy environment keeps nonempty values already set in `user.env`.
 Adoption and saved key updates recognize plain, exported and whitespace-formatted
@@ -159,8 +159,7 @@ discovery, minimum-version verification, and authentication status are owned by
 the Go `local-daemon` via `linger-computer-daemon probe-runtimes --json`
 (`daemon-runtime-probe.ts`, locating the binary through explicit
 `daemonExecutable`, `LINGER_COMPUTER_DAEMON`, or `PATH`), while `localmodels`
-owns hardware/memory evaluation, local-model stack admission/lifecycle, and
-managed harness installation and profile descriptors. When no daemon binary is
+owns managed harness installation and profile descriptors. When no daemon binary is
 available, those entrypoints fall back cleanly to `localmodels` `harness`
 status. `inspectRuntimeDescriptors` (used by `managedRuntimeEnvironment`,
 `readManagedModel`, and Computer enrollment bindings) reads `localmodels`
@@ -303,81 +302,33 @@ follow. Isolating such a home would read its deployments as removed and its
 plan as changed, and the upgraded app could not start.
 
 Setup sets the Computer's model source through `localmodels source apply`
-(`byok-source.ts`): BYOK after the Runtime is ready, a local model after the
-stack is, and a subscription after its Runtime installs, signed in or not.
-The model source is applied only on an explicit setup choice (`setupChoice`,
-`byok`, or a plan approval), which also clears any stale post-stop resume list
-(`<home>/runtime/localmodels/resume-models.json`); a restart or version upgrade
-from the saved choice keeps the saved source (`local`, `subscription`, or
-`byok`) without re-running `source apply --mode subscription` (which would
-unload active local library models during updates) and leaves the Quick Install
-local model stack stopped while `model-source.json` names `byok` or
-`subscription` (omitting `--main-plan` from `prepareFoundationServices`, and
-keeping the active BYOK or subscription runtime for `prepareModelGateway`).
-The installer reads `model-source.json` (`readByokEnvironment`) but never
-writes it. When a deployed local-model stack's binding reports a stopped
-service or gateway (`deployment-unavailable` or `gateway-unavailable`) and its
-saved plan inputs still match, `prepareLocalModels` starts the installed stack
-in place with `localmodels stack up` first (no re-plan against a newer
-`localmodels` kit path, live free memory, or retired catalog models; previous
-kits under `<home>/tools/localmodels/<sha256>` stay on disk so existing
-deployments' launchers remain runnable) and falls back to `stack apply` only
-when `stack up` fails or the binding still needs repair (such as
-`pi-extensions-unavailable`). Structured `localmodels.stack-error/v1`,
-`localmodels.stack-plan-error/v1`, `stack apply` result, and
-`localmodels.stack-up/v1` failures are translated to
-redacted human-readable messages with their `causeCode` in `details.causeCode`,
-and an unreviewable saved plan returns `LOCAL_MODELS_RECOVERY_REQUIRED` with
-`STACK_PLAN_INVALID`. Quit-time and upgrade `stopLocalmodels`
-(`localmodels-tool.ts`) records all active library models (`loaded`, `loading`,
-and non-stopped-download `failed`) into private `<home>/runtime/localmodels/resume-models.json`
-(`linger.localmodels-resume/v1`) before cancelling loads and unloading models
-into `idle`, merging with any remaining pending list from an interrupted
-restore, preserving a pending non-empty list across chained stops (such as
-Windows setup `--stop` after quit), and recording an empty list when downloaded
-models are all intentionally idle. `restoreLocalModels` (`local-models.ts`)
-brings back previously loaded library models on warm resume, cold resume, and
-app updates across every model source mode (`local`, `subscription`, `byok`, or
-unset) from `resume-models.json` and any on-disk `state: "loaded"` library
-records under `<state>/library/models/*.json` (for crash/reboot recovery),
-without switching a `subscription` or `byok` `model-source.json` back to
-`local`, while respecting an explicit empty `resume-models.json` and falling
-back to a saved local `runtime_model` (`localmodels/` or `localmodels-library/`)
-only when no post-stop record exists (such as upgrading from an earlier release)
-without guessing an arbitrary idle model. Each model settles independently
-under the per-home lock (preserving remaining pending models on abort and
-continuing past partial failures), resets non-stopped-download `failed` records
-via `library unload` before loading, reports restored models through
-`onRestored` (surfaced as `details.localModelsRestored` and
-`details.restoredLocalModels`), and returns any failure outcome for resume
-callers to surface in `details.localModelsDegraded` so startup stays usable and
-the person can still reach the Models page. The first start after an app
-update onto a new checkout passes `degradeLocalModels` without `resume` (it
-installs newer runtimes in full) and degrades the same way, so a stack an
-earlier release left stopped, which the new kit cannot bring back as saved,
-never locks the person out. On cold resume, a saved `local`
-source preserves local mode and prepares its runtime instead of letting an older
-`setup-choice.json` overwrite `model-source.json` back to `subscription`.
-Deployments, that check and the quit-time stop share one lock per home
-(`withLocalModelsLock`); the check waits up to 180 s for it, past the stop's
-150 s hard exit, then reports `LOCAL_MODELS_RECOVERY_REQUIRED` (or
-`LOCAL_MODELS_BUSY` when restoring a library model without a stack plan).
-`restoreByokSource` (`local-models.ts`) brings back a saved BYOK source's
-Bifrost gateway on every resume (warm, or a restart from the saved choice,
-which then prepares the saved runtime and no other source) BEFORE restoring
-local library models, because `source apply --mode byok` unloads local models
-before mounting BYOK on Bifrost. Under the same
-lock, waiting as the restore check does, it first snapshots any on-disk
-`state: "loaded"` library records into `resume-models.json` (so crash/reboot
-recovery survives BYOK unloading them to `idle`), then skips a loopback gateway
-whose `/health` answers, otherwise runs `source apply` from the kit's saved
-configuration, so the key never passes through Node. Each re-mount sends
-the kit's one small probe request to the person's endpoint and adds a few
-seconds to a launch after a quit. A failure (`LOCAL_MODELS_BUSY` when the
-lock never frees) is logged and returned as `details.byokGateway`
-(`{ code, message }`) of a successful resume, so Linger still opens; the
-Computer mounts the gateway again before the next Run on it
-(`EnsureGateway` in the Daemon's `internal/localmodels`).
+(`byok-source.ts`): BYOK after the Runtime is ready, and a subscription after
+its Runtime installs, signed in or not. The model source is applied only on an
+explicit setup choice (`setupChoice` or `byok`); a restart or version upgrade
+from the saved choice keeps a saved `subscription` or `byok` source and its
+runtime without re-running `source apply`. A `local` source that a release
+with local models saved gets the chosen runtime's own source instead, and a
+`local-models` choice in `setup-choice.json` is read as `pi`. The installer
+reads `model-source.json` (`readByokEnvironment`) but never writes it.
+Only a `byok` source binds the model gateway (`prepareModelGateway`); every
+other source retires a gateway left from an earlier source.
+Quit-time and upgrade `stopLocalmodels` (`localmodels-tool.ts`) stops the BYOK
+gateway, and still cancels library loads, unloads models and stops the
+foundations and stack, because a home upgraded from a release with local
+models may still run them. It and `restoreByokSource` share one lock per home
+(`withLocalModelsLock`), which the Computer Daemon also probes.
+`restoreByokSource` brings back a saved BYOK source's Bifrost gateway on every
+resume (warm, or a restart from the saved choice, which then prepares the
+saved runtime and no other source). It waits up to 180 s for the lock, past
+the stop's 150 s hard exit, then skips a loopback gateway whose `/health`
+answers, otherwise runs `source apply` from the kit's saved configuration, so
+the key never passes through Node. Each re-mount sends the kit's one small
+probe request to the person's endpoint and adds a few seconds to a launch
+after a quit. A failure (`LOCAL_MODELS_BUSY` when the lock never frees) is
+logged and returned as `details.byokGateway` (`{ code, message }`) of a
+successful resume, so Linger still opens; the Computer mounts the gateway
+again before the next Run on it (`EnsureGateway` in the Daemon's
+`internal/localmodels`).
 
 `runProcess` decodes stdout and stderr as separate UTF-8 streams before
 capture and output callbacks, preserving characters split across pipe reads.
@@ -565,26 +516,24 @@ without adding contract fields. Each wall-clock second counts toward exactly one
 stage on the critical path, so stage durations sum to the total job duration:
 `runtime` runs alongside `release`, `images`, and (on overlapped installs)
 `migrate`, `services`, and `account`, and counts only the wait beyond that
-parallel work, appearing only when the runtime or local-stack branch finishes
-last. LiveKit binds its saved port before `prepareFoundationServices` (before
-the fork on both paths), because the model controller asks the OS for a free
-port. On fresh installs (`!switchingCheckout`, no provisioned account unless a
+parallel work, appearing only when the runtime branch finishes last. LiveKit
+binds its saved port before the fork on both paths, because the BYOK gateway
+may ask the OS for a free port. On fresh installs (`!switchingCheckout`, no provisioned account unless a
 legacy backup was set aside, and no running services) and cold resumes
 (`resume: true`, `!switchingCheckout`, and no running services), `migrate`,
-`services`, and `account` run concurrently with `runtime`,
-`prepareFoundationServices`, and `prepareModelGateway`, holding
+`services`, and `account` run concurrently with `runtime` and
+`prepareModelGateway`, holding
 `services`/`account` `succeeded` events and `saveSourceBinding` until both
 branches succeed and aborting and draining both before rollback on failure; on
 upgrades and live re-runs (`!overlapWithRuntime`), blocking `runtime` checks,
 `migrate`, and `bindLiveKit` run sequentially first, after which
-`prepareFoundationServices` and `prepareModelGateway` run concurrently with
+`prepareModelGateway` runs concurrently with
 `startAndAwaitServices` and `provisionAccount` under the same
 `Promise.allSettled`, abort, and deferred `saveSourceBinding` barrier. On both
-paths, degraded-tolerant runtime recovery (`restoreByokSource`,
-`restoreSavedLocalModel`, and resume `prepareLocalModels`) starts eagerly in
-the background as soon as the blocking runtime check finishes (overlapping
+paths, BYOK gateway recovery (`restoreByokSource`) starts eagerly in the
+background as soon as the blocking runtime check finishes (overlapping
 `release`, `migrate`, and `services` without blocking `migrate` on
-`!overlapWithRuntime`), is awaited before `prepareLocalStackServices`, and is
+`!overlapWithRuntime`), is awaited before `prepareModelGateway`, and is
 aborted and drained alongside `runtime` before rollback on failure. When
 `resume: true`, `prepareRuntime` inspects the selected runtime (or a saved BYOK
 source's runtime) once and skips
@@ -661,14 +610,12 @@ start.
   drive `app://setup/` over CDP. From source there are no bundled TeamHub
   binaries, so the installer prepares Go and compiles TeamHub, and its
   timings are not comparable with a packaged build.
-- `LOCALMODELS_DEBUG=simulate:vram_gb=24` simulates the hardware, but a
-  simulated local model echoes the prompt and fails `stack apply`'s answer
-  check. Exercise a full install through BYOK instead, against the kit's
-  stub endpoint once the installer has unpacked the kit:
+- Exercise a full install through BYOK against the kit's stub endpoint once
+  the installer has unpacked the kit:
   `PYTHONPATH=$K/modules $K/python/bin/python3.12 -P -s -m localmodels.debug_stub_server --bind 127.0.0.1 --port 18950 --model stub-model`
   with `K=$LINGER_HOME/tools/localmodels/<kit hash>`, then enter
   `http://127.0.0.1:18950/v1` and any key in setup. `--stop` leaves the
-  simulated stub servers running; stop them yourself.
+  stub server running; stop it yourself.
 - Scenarios: a fresh install (runtime overlaps services and account in the
   job's stage timings); `--stop` then `--resume` on the same checkout (logs
   `Reusing the installed <runtime> runtime.` and overlaps); `--resume` while

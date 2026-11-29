@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { it, expect } from "vitest";
 import { readSetupChoice, writeSetupChoice } from "./setup-selection.js";
 import type { Instance } from "./instance.js";
+import type { SetupChoice } from "./setup-plan.js";
 it("round trips only the exact selected mode in private instance state", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "setup-choice-"));
   try {
     const instance = { root } as Instance;
     expect(await readSetupChoice(instance)).toBeUndefined();
-    for (const choice of ["local-models", "codex", "claude", "pi"] as const) {
+    for (const choice of ["codex", "claude", "pi"] as const) {
       await writeSetupChoice(instance, choice);
       expect(await readSetupChoice(instance)).toBe(choice);
     }
@@ -24,17 +25,19 @@ it("round trips only the exact selected mode in private instance state", async (
   }
 });
 
-it("GPU sharing consent is explicit, private, and independently reversible", async () => {
-  const { readGpuSharing, writeGpuSharing } =
-    await import("./setup-selection.js");
-  const root = await mkdtemp(path.join(tmpdir(), "gpu-consent-"));
+it("reads a choice saved by a release with local models as Pi", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "setup-choice-"));
   try {
-    const instance = { root } as Instance;
-    expect(await readGpuSharing(instance)).toBeUndefined();
-    await writeGpuSharing(instance, true);
-    expect(await readGpuSharing(instance)).toBe(true);
-    await writeGpuSharing(instance, false);
-    expect(await readGpuSharing(instance)).toBe(false);
+    await writeFile(
+      path.join(root, "setup-choice.json"),
+      JSON.stringify({ choice: "local-models" }),
+      { mode: 0o600 },
+    );
+    expect(await readSetupChoice({ root })).toBe("pi");
+    const retired: string = "local-models";
+    await expect(
+      writeSetupChoice({ root } as Instance, retired as SetupChoice),
+    ).rejects.toThrow("Invalid setup choice");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

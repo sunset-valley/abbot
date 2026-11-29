@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import type { components } from "@linger/wire-contracts/linger-installer/types";
-import { reasonCodeList } from "@linger/local-installation/local-models";
 import { publicComputer } from "./public.js";
 import { privateDirectory, privateRead, privateWrite } from "./storage.js";
 type Input = components["schemas"]["InstallationInput"];
@@ -26,8 +25,8 @@ const sameStep = (a: Event, b: Event) =>
   a.progress?.unit === b.progress?.unit;
 const active = (job: Job) =>
   ["queued", "running", "waiting_user"].includes(job.state);
-// What the person chose to install: a runtime, the local model
-// ("local-models"), or a runtime behind their own key.
+// What the person chose to install: a runtime on its own sign-in, or a
+// runtime behind their own key.
 const choiceOf = (input: Input) =>
   input.byok
     ? `byok:${input.byok.runtime ?? input.setupChoice ?? ""}`
@@ -55,51 +54,22 @@ function validOutcome(value: unknown): value is {
     (result.state === "ready" ? result.code === 0 : result.code !== 0)
   );
 }
-function publicLocalModelsPlan(
-  value: unknown,
-  clean: (text: string) => string,
-): Job["localModelsPlan"] {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const plan = value as Record<string, unknown>;
-  if (typeof plan.planId !== "string" || !/^[a-f0-9]{64}$/.test(plan.planId))
-    return;
+// Jobs saved by a release that offered local models can name that choice and
+// its GPU plan; the saved choice ran Pi, so a retry runs Pi, and the plan
+// fields, which no client reads any more, are dropped.
+function withoutLocalModels<T extends object>(value: T): T {
+  const copy = { ...value } as Record<string, unknown>;
   for (const key of [
-    "gpuIndex",
-    "contextWindow",
-    "downloadBytes",
-    "diskBytes",
-    "memoryBytes",
+    "shareGpu",
+    "localModelsApproval",
+    "localModelsReplan",
+    "localModelsPlan",
+    "errorCauseCode",
+    "errorReasons",
   ])
-    if (!Number.isSafeInteger(plan[key]) || Number(plan[key]) < 0) return;
-  const safe = (value: unknown): value is string =>
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 2000 &&
-    clean(value) === value &&
-    // eslint-disable-next-line no-control-regex -- Public plan text must exclude terminal control bytes.
-    !/[\r\n\x00-\x1f]|(?:^|\s)(?:\/|[A-Z]:\\)|https?:\/\//i.test(value);
-  if (
-    !safe(plan.gpuName) ||
-    !safe(plan.llm) ||
-    !Array.isArray(plan.components) ||
-    !Array.isArray(plan.warnings) ||
-    plan.components.length > 50 ||
-    plan.warnings.length > 50
-  )
-    return;
-  // Tool review text can carry license URLs or paths; omit just those lines so the plan stays approvable.
-  return {
-    planId: plan.planId,
-    gpuIndex: Number(plan.gpuIndex),
-    gpuName: plan.gpuName,
-    llm: plan.llm,
-    contextWindow: Number(plan.contextWindow),
-    downloadBytes: Number(plan.downloadBytes),
-    diskBytes: Number(plan.diskBytes),
-    memoryBytes: Number(plan.memoryBytes),
-    components: plan.components.filter(safe),
-    warnings: plan.warnings.filter(safe),
-  };
+    delete copy[key];
+  if (copy.setupChoice === "local-models") copy.setupChoice = "pi";
+  return copy as T;
 }
 export class JobManager {
   private records = new Map<
@@ -132,15 +102,17 @@ export class JobManager {
         job: Job;
         events: Event[];
       };
-      const input = (await privateRead(
-        path.join(this.directory, `${saved.job.id}.input.json`),
-      )) as Input;
+      saved.job = withoutLocalModels(saved.job);
+      const input = withoutLocalModels(
+        (await privateRead(
+          path.join(this.directory, `${saved.job.id}.input.json`),
+        )) as Input,
+      );
       if (
         active(saved.job) &&
         !(
           saved.job.state === "waiting_user" &&
-          (saved.job.errorCode?.startsWith("LOCAL_MODELS_") ||
-            saved.job.errorCode === "RUNTIME_AUTH_REQUIRED" ||
+          (saved.job.errorCode === "RUNTIME_AUTH_REQUIRED" ||
             saved.job.errorCode === "SETUP_SELECTION_REQUIRED")
         )
       ) {
@@ -312,10 +284,9 @@ export class JobManager {
     // A job that ran to the end and now waits for the person mutates
     // nothing; a new start is their answer, so it replaces that job and
     // checks the computer again instead of returning the stale outcome.
-    // A start that chooses another runtime (or the local model) is the
-    // person's latest choice too: it stops the running job, which keeps the
-    // download of a local model chosen before, and runs once that has ended
-    // and left the instance. A start without a choice follows the running job.
+    // A start that chooses another runtime is the person's latest choice
+    // too: it stops the running job and runs once that has ended and left
+    // the instance. A start without a choice follows the running job.
     // cancel() marks it canceled before its first await and the new record
     // is set in the same step, so a concurrent start gets the new job back.
     const stopping =
@@ -340,7 +311,6 @@ export class JobManager {
       id,
       instance: input.instance,
       ...(input.setupChoice ? { setupChoice: input.setupChoice } : {}),
-      ...(input.shareGpu !== undefined ? { shareGpu: input.shareGpu } : {}),
       ...(input.preparation ? { preparation: input.preparation } : {}),
       state: "queued",
       createdAt: at,
@@ -466,10 +436,7 @@ export class JobManager {
           computer?: Job["computer"];
           knowledge?: string;
           code?: unknown;
-          causeCode?: unknown;
-          reasons?: unknown;
           stage?: unknown;
-          localModelsPlan?: unknown;
           runtime?: unknown;
           loginCommand?: unknown;
           loginInstructions?: unknown;
@@ -483,13 +450,9 @@ export class JobManager {
           if (failedStage) record.job.stage = failedStage.id;
         }
         if (
-          [
-            "RUNTIME_AUTH_REQUIRED",
-            "SETUP_SELECTION_REQUIRED",
-            "LOCAL_MODELS_UNAVAILABLE",
-            "LOCAL_MODELS_APPROVAL_REQUIRED",
-            "LOCAL_MODELS_RECOVERY_REQUIRED",
-          ].includes(String(details.code)) ||
+          ["RUNTIME_AUTH_REQUIRED", "SETUP_SELECTION_REQUIRED"].includes(
+            String(details.code),
+          ) ||
           // Why the runtime could not be installed, in place of INSTALL_FAILED.
           (record.job.state === "failed" &&
             [
@@ -497,23 +460,8 @@ export class JobManager {
               "RUNTIME_ACTION_FAILED",
               "RUNTIME_EXTENSIONS_FAILED",
             ].includes(String(details.code)))
-        ) {
+        )
           record.job.errorCode = String(details.code);
-          if (
-            typeof details.causeCode === "string" &&
-            /^[A-Z][A-Z0-9_]{0,63}$/.test(details.causeCode)
-          )
-            record.job.errorCauseCode = details.causeCode;
-          const reasons = reasonCodeList(details.reasons);
-          if (reasons.length) record.job.errorReasons = reasons;
-          if (details.code === "LOCAL_MODELS_APPROVAL_REQUIRED") {
-            const plan = publicLocalModelsPlan(
-              details.localModelsPlan,
-              (text) => this.redact(record.input, text),
-            );
-            if (plan) record.job.localModelsPlan = plan;
-          }
-        }
         if (
           details.code === "RUNTIME_AUTH_REQUIRED" &&
           ["codex", "claude", "pi"].includes(String(details.runtime)) &&
@@ -601,18 +549,12 @@ export class JobManager {
     }
     return this.get(id);
   }
-  async retry(
-    id: string,
-    authority: components["schemas"]["LocalModelsAuthority"] = {},
-  ) {
+  async retry(id: string) {
     const record = this.records.get(id);
     if (!record) return undefined;
     if (record.executing) return this.get(id);
     if (active(record.job)) await this.cancel(id);
-    const input = { ...record.input };
-    delete input.localModelsApproval;
-    delete input.localModelsReplan;
-    return this.start({ ...input, ...authority });
+    return this.start({ ...record.input });
   }
   async shutdown() {
     const running = [...this.records.values()].filter(

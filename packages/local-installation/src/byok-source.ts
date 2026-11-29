@@ -6,11 +6,13 @@ import {
   validByokPath,
   type ByokProtocol,
 } from "@linger/service-kit/byok-endpoint";
-import { atomicPrivate, readPrivate } from "./instance.js";
+import { sleep } from "@linger/service-kit";
+import { atomicPrivate, INSTANCE_BUSY, readPrivate } from "./instance.js";
 import {
   localmodelsBaseDirectory,
   localmodelsStateDirectory,
   runLocalmodels,
+  withLocalModelsLock,
 } from "./localmodels-tool.js";
 import {
   prepareRuntime,
@@ -774,17 +776,16 @@ export async function prepareByokRuntime(
 }
 
 /**
- * Makes a local-model or subscription setup the Computer's model source, which
- * also ends a BYOK source left from an earlier setup. Returns a failed outcome
- * when localmodels refuses.
+ * Makes a runtime's own subscription the Computer's model source, which also
+ * ends a BYOK source left from an earlier setup. Returns a failed outcome when
+ * localmodels refuses.
  */
 export async function applyNativeSource(
   home: string,
-  mode: "local" | "subscription",
+  mode: "subscription",
   runtime: NativeRuntime,
   options: {
     signal: AbortSignal;
-    model?: string;
     onEvent?: (event: InstallerEvent) => void;
   },
   dependencies: { localmodels?: typeof runLocalmodels } = {},
@@ -796,7 +797,6 @@ export async function applyNativeSource(
     {
       signal: options.signal,
       idleTimeoutMs: SOURCE_APPLY_IDLE_TIMEOUT_MS,
-      ...(options.model ? { model: options.model } : {}),
       ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     },
     dependencies.localmodels ?? runLocalmodels,
@@ -977,4 +977,72 @@ export async function mountSavedByokSource(
       "BYOK_GATEWAY_FAILED",
     message: failure.message,
   };
+}
+
+// A little above the quit-time stop's 150 s hard exit, so a reopen during
+// that stop sees where it left the gateway.
+const LOCK_WAIT_MS = 180_000;
+interface RestoreDependencies {
+  localmodels?: typeof runLocalmodels;
+  fetch?: typeof fetch;
+  // How long a restore waits for another holder of the lock, and how often
+  // it tries again.
+  lockWaitMs?: number;
+  lockRetryMs?: number;
+  withLock?: typeof withLocalModelsLock;
+}
+async function waitForLocalModelsLock<T>(
+  home: string,
+  callback: () => Promise<T>,
+  signal: AbortSignal,
+  dependencies: RestoreDependencies,
+): Promise<{ value: T } | undefined> {
+  const lock = dependencies.withLock ?? withLocalModelsLock;
+  const deadline = Date.now() + (dependencies.lockWaitMs ?? LOCK_WAIT_MS);
+  for (;;) {
+    try {
+      // This loop is the wait; the lock's own short retry adds nothing.
+      return { value: await lock(home, callback, { busyWindowMs: 0 }) };
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== INSTANCE_BUSY) throw error;
+      if (Date.now() >= deadline) return undefined;
+      await sleep(dependencies.lockRetryMs ?? 1000, signal);
+    }
+  }
+}
+
+/**
+ * Brings back the Bifrost gateway of a saved BYOK source, which the
+ * desktop's quit stops. A failure is logged and returned, never thrown:
+ * failing the resume would block the whole local workspace, including the
+ * Models page that switches the source. Returns undefined when there was
+ * nothing to do or the gateway is up.
+ */
+export async function restoreByokSource(
+  home: string,
+  options: { signal: AbortSignal; onEvent: (e: InstallerEvent) => void },
+  dependencies: RestoreDependencies = {},
+): Promise<ByokGatewayFailure | undefined> {
+  const source = await readByokEnvironment(home);
+  if (source?.mode !== "byok") return undefined;
+  // The quit-time stop holds the lock while it takes the gateway down, so a
+  // gateway that answers before it ends is not proof that it stays up.
+  const held = await waitForLocalModelsLock(
+    home,
+    () => mountSavedByokSource(home, source, options, dependencies),
+    options.signal,
+    dependencies,
+  );
+  const failure: ByokGatewayFailure | undefined = held
+    ? held.value
+    : {
+        code: "LOCAL_MODELS_BUSY",
+        message: "Another local model operation is still running.",
+      };
+  if (failure)
+    options.onEvent({
+      kind: "log",
+      message: `${failure.message} (${failure.code}) The Computer mounts the gateway again before the next Run once the endpoint is reachable.`,
+    });
+  return failure;
 }

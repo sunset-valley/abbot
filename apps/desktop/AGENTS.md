@@ -23,7 +23,7 @@ Gateway and runs Agents. The daemon exits with the app.
   auto-restart Electron in an isolated `.linger-runtime/desktop-dev/<profile>`
   directory (`--server http://127.0.0.1:3000` for Web HMR, `--quick-install`
   for local checkout installation, `--localmodels <llm-inference-lab-dir>` for
-  live Python edits without restarts, `--debug simulate|tiny`, `--reset`,
+  live Python edits without restarts, `--debug <spec>`, `--reset`,
   `--skip-daemon`, `--no-watch`, `--dry-run`).
 - `python3 packaging/mac/package.py [--arch arm64|x64]`: build
   `out/Linger-<version>-<arch>.dmg` for Apple silicon and Intel on Linux
@@ -102,10 +102,10 @@ Gateway and runs Agents. The daemon exits with the app.
   `scripts/installs/README.md`) and unpacks the linger source package
   into the install location (the default home, or a folder picked on the
   welcome screen). The selected folder's disk must have enough room for the
-  services (`LOCATION_FREE_BYTES`) plus any local model shown in the install
-  plan: `freeDiskBytes` performs a read-only `statfs` pre-check (refreshed
-  when opening Setup, picking or resetting a folder, rechecking, or refocusing
-  Setup) so the welcome screen warns dynamically by plan, and `checkLocation`
+  services (`LOCATION_FREE_BYTES`): `freeDiskBytes` performs a read-only
+  `statfs` pre-check (refreshed when opening Setup, picking or resetting a
+  folder, rechecking, or refocusing Setup) so the welcome screen warns, and
+  `checkLocation`
   enforces write access and free space on all platforms before unpacking.
   Windows also validates private access when a folder is picked. Tar runs inside the target with relative paths, falling back to
   the pure-Node extractor when `tar.exe` is missing with `ENOENT` on stripped
@@ -115,7 +115,7 @@ Gateway and runs Agents. The daemon exits with the app.
   `dist/installer/installer.js` headless (`--no-open`), which runs every
   service natively. It drives the installer's local API itself (`InstallerApi`):
   the session from `installer/launch.html`, one job for instance `desktop`
-  with the chosen AI runtime and local models, then the job's progress, which
+  with the chosen AI runtime, then the job's progress, which
   the setup page shows as five steps. Each Install or Try Again is a new attempt: its timers and bar
   start over, and the bar never moves back within one. There is no
   installer window. When the job waits for the runtime sign-in (its
@@ -158,8 +158,9 @@ Gateway and runs Agents. The daemon exits with the app.
   `runtime_lookup_timed_out` or, once unreachable for the reconnect window,
   `runtime_lookup_unreachable`; the setup page words both. After 15 seconds
   the status carries `waiting: "runtime"` and the page says what the bar
-  waits on. Desktop also saves the runtime its `setupChoice` runs (`local-models` runs
-  on Pi) as `preferredRuntime`. The daemon config carries that as
+  waits on. Desktop also saves the runtime its `setupChoice` runs as
+  `preferredRuntime` (a home installed with local models reports
+  `local-models`, which counts as Pi). The daemon config carries that as
   `preferred_runtime`, and the daemon marks that runtime's diagnostic
   `preferred`, so TeamHub creates Another Me and the starter Agents on it
   while it is ready instead of on the first ready runtime. Then it signs in
@@ -216,61 +217,25 @@ Gateway and runs Agents. The daemon exits with the app.
   Software Update, then try again."; see
   [Packaging Details](../../docs/desktop-release.md#packaging-details) for
   where the minimum comes from.
-  Quick Install installs the `recommendation` of the localmodels setup
+  Quick Install installs the `recommendation` of the installer's setup
   report (`installer.js --inspect`, run for the selected install location
   as the setup window opens and again when that location changes, including
-  after a failed install). Checks keep their tool cache in the default home,
-  leave alternative locations untouched, and never migrate installations.
-  In the report, `local-models` is the planned model served by Pi, shown with the model,
-  GPU, memory and download (the card's memory is the whole stack's, so
-  "with its services"); otherwise the named runtime, with why there is no
-  local model. The page words each reason by its code and the structured
-  counts or numeric versions it carries (`gpuIndex`, `freeBytes`,
-  `requiredBytes`, `detectedCudaVersion`, `requiredCudaVersion`,
-  `driverVersion`); the tool's message goes only to the main process log
-  (`local_server.inspected`), never to the page. Under Customize the Local
-  model card stays visible once the check ends: disabled, "Not available on
-  this computer", with that reason. For `cuda-driver-update-required` and
-  `cuda-driver-version-unknown`, the page explains the NVIDIA graphics driver
-  requirement (with required driver branch via `@linger/service-kit/nvidia-driver`),
-  offers one-click verified Windows GeForce RTX driver installation
-  (`driver.start-install`, downloading from NVIDIA's allowlisted CDN, verifying
-  NVIDIA Authenticode signature before elevated silent install, and persisting
-  `pendingDriverUpdate` across reboots), NVIDIA App launch on Windows
-  (`driver.open-nvidia-app`), NVIDIA's official download and upgrade guide links
-  (`SETUP_EXTERNAL_URLS`), and Check again (`local.recheck`), and auto-rechecks
-  when installation completes or the setup window regains focus after a driver
-  action.
+  after a failed install), shown as the AI runtime it names, with the
+  runtimes it found marked as detected under Customize. A recommendation
+  this version does not offer is dropped. Checks keep their tool cache in
+  the default home, leave alternative locations untouched, and never
+  migrate installations. The model source is an account (the runtime's own
+  sign-in) or an API key (BYOK).
   Off macOS the page names the system tray, not the menu bar.
-  Under Customize the local model runs only behind Pi: with another runtime
-  it is greyed (`aria-disabled`, still focusable), does not toggle, and says
-  "Local models are only available with the Pi runtime."; choosing another
-  runtime clears it, and choosing Pi offers it again.
-  When the tool reports local models blocked now (`stack.state:
-"blocked-now"`: the model fits the hardware, but other programs hold the
-  memory it needs now; a tool before that field marks it by `basis:
-"capacity"` or reason `free-memory-required`, either one), the install
-  would plan again against the memory free then and stop, so the local model
-  shows on hold and is not offered. `gpu-memory-required` names the GPU and
-  its free against needed memory and says to close programs that use the
-  GPU; `free-memory-required` gives the RAM counts (from the reason, or the
-  tool's `stack.memory` when the reason has none). The page still words
-  `gpu-ownership-unknown`, which localmodels 0.1.0.dev39 reports. Quick Install installs the
-  runtime the installer recommends instead, and Check again
-  (`local.recheck`) runs the check again. A tool before `stack.state` still
-  recommends `local-models` there, so the installer's setup adapter
-  (`packages/local-installation/src/setup-plan.ts`) replaces that pick with
-  an installed runtime (signed-in first), else Codex; that override and the
-  fallbacks go once the pinned tool reports `state`. The page adds no host rule of its own; while
+  The page adds no host rule of its own; while
   the check runs the button waits with a spinner and says what it waits for
   (the first run downloads the localmodels tool, counted by `download`
   event lines before the report), except when the user picks BYOK under
   Customize, which unblocks Install as soon as the BYOK fields are valid while
   keeping late check results from overwriting the choice; Customize marks the
-  recommended runtime and model. While installing, a step that downloads
+  recommended runtime. While installing, a step that downloads
   shows its bytes, what remains and the rate from the installer's byte
-  counter (`localmodels.stack-progress/v1` for the local model and
-  engine); a counter of one file (`partial`) shows only that file. When
+  counter; a counter of one file (`partial`) shows only that file. When
   the check fails the installer picks, or Codex when it cannot inspect the
   computer either. It records the install location, source, origin and engine in
   `desktop/local-server.json` under the default home (written to a temporary
@@ -342,44 +307,23 @@ Gateway and runs Agents. The daemon exits with the app.
   still starts from (`foldersInUse`; when processes cannot be listed, it
   removes nothing) and logs `local_server.source_in_use` instead. An app older than the recorded version
   (a downgrade) leaves the services on their newer source and logs
-  `local_server.source_newer_than_app`. When local models fail to come back on a
-  resume, the installer still brings up the services and reports
-  `details.localModelsDegraded`, which the desktop logs as
-  `local_server.local_models_unavailable` and exposes on
-  `LocalServerStatus.localModelsDegraded` so the person can still reach the
-  workspace and the Models page. If an older installer still fails a resume for
-  the local model, the start failure names the stack's first known binding reason code
-  (`details.reasons`, such as `pi-extensions-unavailable`) in its own words
-  and, by `details.code` and `details.causeCode`, the action that works:
-  Set Up Again for `LOCAL_MODELS_APPROVAL_REQUIRED` and for
-  `LOCAL_MODELS_RECOVERY_REQUIRED` when `details.causeCode` indicates the saved
-  plan cannot be re-applied without replanning (`STACK_REPLAN_FAILED`,
-  `STACK_PLAN_CHANGED`, `STACK_APPROVAL_MISMATCH`, `STACK_PLAN_INVALID`), and
-  Try Again or Set Up Again for transient `LOCAL_MODELS_RECOVERY_REQUIRED`
-  failures (the resume applies the approved plan again). During Quick Install,
-  `LOCAL_MODELS_RECOVERY_REQUIRED` with `binding-unavailable` in
-  `errorReasons` skips blind replanning and surfaces the structured reason copy;
-  transient apply failures (`STACK_COMPONENT_FAILED`, `STACK_APPLY_INTERRUPTED`)
-  after a plan was approved in the same run retry that approved plan once to
-  resume downloads instead of forcing a replan, while other
-  `LOCAL_MODELS_RECOVERY_REQUIRED` causes (including ones without a prior
-  approval in the same run) still replan once, and `LOCAL_MODELS_UNAVAILABLE`
-  selects user guidance by `errorCauseCode` (`HUB_UNREACHABLE`,
-  `DISK_INSUFFICIENT`, `GPU_CONFLICT`, `STACK_PLAN_FAILED`, or memory when
-  `MEMORY_INSUFFICIENT`/absent). While installing or resuming, `LocalServer`
+  `local_server.source_newer_than_app`. A failed resume shows the
+  installer's message; local model details an older installer reports
+  (`details.localModelsDegraded`, `localModelsRestored`, `LOCAL_MODELS_*`
+  codes) are ignored. While installing or resuming,`MEMORY_INSUFFICIENT`/absent). While installing or resuming, `LocalServer`
   emits `local-server.busy` so `PowerGuard` keeps the system from suspending
   mid-download without toggling the saved `preventSleep` preference. A Quick Install that stopped
   before the computer enrolled is not resumed: setup shows again and Install
   finishes it, reusing a finished job only while its origin answers (a stopped
   server gets a new job, which starts the services again). It follows a
   running or finished job only when that job's `setupChoice` is what the
-  person chose now (`local-models` for the local model; any but
-  `local-models` for the installer's pick); otherwise it asks for a new job.
+  person chose now (for the installer's pick, any runtime this version
+  offers, so not the `local-models` job an older installer may still run);
+  otherwise it asks for a new job.
   The installer answers at once with that job `queued` and runs it once it
-  has stopped the earlier one, such as a local model download that kept
-  running after a quit or services still starting; setup polls the queued
-  job like any other, so a subscription chosen since never shows the earlier
-  download. The start failure
+  has stopped the earlier one, such as a download that kept running after a
+  quit or services still starting; setup polls the queued job like any
+  other, so a runtime chosen since never shows the earlier download. The start failure
   page's Set Up Again forgets the record (`local-server.json`), clears the
   active enrollment while keeping per-origin `savedEnrollments` in
   `config.json` (`legacy_data_set_aside` clears `savedEnrollments` as well),
@@ -580,13 +524,7 @@ Gateway and runs Agents. The daemon exits with the app.
   page's messages in the current language and the small runtime in
   `src/shell/messages.html` (`t`, `tSpans`, and `data-t` / `data-t-<attribute>`
   fill-in). Markup carries message names, never English or translated text.
-  The setup page stays sandboxed with `window.open` and navigation blocked;
-  the main process flags checked Inkling 2 Mini models with `featuredInkling`
-  via `@linger/service-kit/featured-models`, preload exposes
-  `featuredAnnouncementUrl`, and external partner links call
-  `setup.run({ op: "external.open", url })`, which accepts only the exact
-  HTTPS URLs listed in `SETUP_EXTERNAL_URLS` (`src/shared/setup.ts`) and opens
-  them through `shell.openExternal`.
+  The setup page stays sandboxed with `window.open` and navigation blocked.
 - `src/i18n`: the shell's languages (English and Simplified Chinese) on the
   shared core `@linger/service-kit/messages`. `language.ts` matches a language
   and formats messages; `locales/zh-CN.json` is the shell's Chinese catalog,
@@ -610,14 +548,7 @@ Gateway and runs Agents. The daemon exits with the app.
   `update` reads the Updater's state (without the release page URL) and runs
   the tray's install and check, for the SPA's account menu; `settings` exposes
   `preventSleep` (`get`, `set`, `onChange`) so Settings › Computers mirrors and
-  stays in sync with the tray's Prevent Sleep toggle; `driverUpdate`
-  (`src/main/driver-updater.ts`, `src/main/windows-driver-platform.ts`) detects
-  and launches NVIDIA App / GeForce Experience on Windows, opens the allowlisted
-  NVIDIA download/guide URLs, and on Windows x64 runs verified one-click GeForce
-  RTX DCH WHQL downloads (allowlisted CDN, Windows Authenticode check, elevated
-  `-s -noreboot -noeula` install, `PowerGuard` sleep block, and `config.json`
-  `pendingDriverUpdate` post-reboot resume) with `getInstallState` /
-  `onInstallState` / `startInstall` / `clearInstallState`; and
+  stays in sync with the tray's Prevent Sleep toggle; and
   `localServer.owned()` reports whether the window points at this app's own
   local installation regardless of startup/resume readiness, so the SPA can hide
   CLI daemon download entry points even during hot start or install-time
@@ -744,24 +675,23 @@ Gateway and runs Agents. The daemon exits with the app.
   retry.
   On Windows the tool cannot prove and end a controller from a kit that has
   no stop command.
-  A quit the person chose (the tray, the app menu, the Dock) does the same
-  for the local models, except the controller, which serves the services
-  that keep running: `LocalServer` starts `installer.js --home <default
-home> --stop-local-models` under `ELECTRON_RUN_AS_NODE`, detached, with
-  its output in `<home>/installer/local-models-stop.log`, and does not wait
-  for it. If the installed kit fails verification, the helper exits with a
-  failure and logs the repair guidance; the app still quits, and no unverified
-  tool runs. It runs only when `desktop/local-server.json` names an
-  installation. The Computer exits with the app, so nothing uses the models
-  until the next launch, whose resume applies the approved plan again even
-  though the services still run, unless the person switched the Computer's
-  model source to a subscription; a BYOK source gets its gateway mounted
-  again instead. A
-  quit for an update or a relaunch, and the `--quit` of setup or the
-  uninstaller, leave local models running: manual setup and the uninstaller
-  stop services and local models themselves right after `--quit`, whereas
-  `/update` leaves them warm for in-place resume unless the wait-expiry
-  fallback or Retry forces `--stop`.
+  A quit the person chose (the tray, the app menu, the Dock) stops what the
+  localmodels tool runs that nothing uses after the quit: the BYOK gateway,
+  and any models and stack a home upgraded from a release with local models
+  still runs. `LocalServer` starts `installer.js --home <default
+home> --stop-local-models` (the mode and the log events keep that name)
+  under `ELECTRON_RUN_AS_NODE`, detached, with its output in
+  `<home>/installer/local-models-stop.log`, and does not wait for it. If the
+  installed kit fails verification, the helper exits with a failure and logs
+  the repair guidance; the app still quits, and no unverified tool runs. It
+  runs only when `desktop/local-server.json` names an installation. The
+  Computer exits with the app, so nothing uses the gateway until the next
+  launch, whose resume mounts a saved BYOK gateway again. A quit for an
+  update or a relaunch, and the `--quit` of setup or the uninstaller, leave
+  it running: manual setup and the uninstaller stop the services and the
+  gateway themselves right after `--quit`, whereas `/update` leaves them warm
+  for in-place resume unless the wait-expiry fallback or Retry forces
+  `--stop`.
 - `src/main/legacy-migration.ts`: on start, stops a bridge an older version
   left running and moves its credential and the Desktop 0.16 daemon identity
   into the daemon layout, so the computer keeps its id.
@@ -801,16 +731,6 @@ home> --stop-local-models` under `ELECTRON_RUN_AS_NODE`, detached, with
   or channel bodies.
 - Every IPC handler checks that the sender frame is on the configured server
   origin and validates input with zod. The SPA cannot change the server URL.
-  `localModelsStorage` (`src/main/local-models-storage.ts`, exposed on
-  `window.lingerDesktop.localModelsStorage`) additionally requires the main
-  window's `mainFrame`. Its root is `<base_dir>/models`, where `base_dir` is
-  the `LINGER_LOCALMODELS_BASE_DIR` of the environment the Computer daemon
-  launches with (`ComputerDaemonModule.localmodelsBaseDirectory()`), never
-  renderer input. It canonicalizes with `realpath` to enforce strict
-  containment, passes only the root itself to `shell.openPath`, reveals every
-  file or directory below it with `shell.showItemInFolder` (a macOS `.app`
-  bundle is never launched), and reports a headless Linux session or a
-  failing `xdg-open` as `OPEN_FAILED`.
 - Keep Electron imports out of files with unit tests; inject Electron APIs.
 
 ## Local Full Stack
@@ -877,12 +797,7 @@ building a package.
   section, which the daemon's model library runs. Every `--resume` reports
   the runtime again; a change updates `runtimeEnvironment` and restarts the
   daemon once its tasks end (`computer.runtime`), so an install from before
-  the daemon knew the tool gains it. When `--resume` reports
-  `details.localModelsRestored` or `details.restoredLocalModels` (reloaded
-  library models or a revived local stack) without changing
-  `runtimeEnvironment`, the desktop logs `local_server.local_models_restored`
-  and emits `computer.runtime` once so an already-running daemon refreshes its
-  library snapshot and Pi model catalog.
+  the daemon knew the tool gains it.
 - `LINGER_BUNDLED_LOCALMODELS_KIT_DIR`: optional packaging-time directory
   holding `<target>.tgz` matching `distribution/<target>.json`'s
   `localmodelsTool` byte size and SHA-256; when set, `build.mjs` and
@@ -897,8 +812,8 @@ building a package.
   `local_models` block directly (preserving custom install state/model paths
   when present, or deriving them under `LINGER_HOME`), so connecting Desktop to
   `pnpm dev` via `LINGER_SERVER_URL` works without Quick Install and Python
-  edits apply on the next call. `LOCALMODELS_DEBUG` (`simulate` or `tiny`) or
-  `~/.config/localmodels/debug.json` enables fast local-model testing in both
+  edits apply on the next call. `LOCALMODELS_DEBUG` or
+  `~/.config/localmodels/debug.json` passes the kit's debug settings in both
   source and packaged builds.
 - Without a display, run with `--ozone-platform=headless --disable-gpu`. The
   tray and native menus are skipped in that mode; use Xvfb to check them.

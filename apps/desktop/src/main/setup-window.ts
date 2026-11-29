@@ -29,8 +29,6 @@ import { offlineMessages } from "../shell/offline.messages.js";
 import setupHtml from "../shell/setup.html";
 import { setupMessages } from "../shell/setup.messages.js";
 import {
-  NVIDIA_DRIVER_DOWNLOAD_URL,
-  NVIDIA_DRIVER_GUIDE_URL,
   SETUP_IPC,
   type SetupCommand,
   type SetupLocalAccount,
@@ -39,7 +37,6 @@ import {
 import { appWindow } from "./app-window.js";
 import { dialogMessages } from "./dialogs.messages.js";
 import type { DiagnosticsModule } from "./diagnostics.js";
-import type { DriverUpdaterHost } from "./driver-updater.js";
 import type { EnrollmentModule } from "./enrollment.js";
 import type { LanguageModule } from "./language.js";
 import type { LocalServerModule } from "./local-server.js";
@@ -68,7 +65,6 @@ export interface SetupWindowOptions {
   };
   // macOS only.
   readonly permissions?: MacPermissions;
-  readonly driverUpdater?: DriverUpdaterHost;
 }
 
 const SETUP_URL = "app://setup/";
@@ -99,9 +95,6 @@ export class SetupWindowModule implements Module {
   #signedIn = false;
   // The runtime's sign-in was waiting on the browser.
   #runtimeSigningIn = false;
-  // Re-check local models when returning from NVIDIA App or a driver download.
-  #driverUpdatePendingRecheck = false;
-  #lastDriverAutoRecheckAt = 0;
   #lastLocationSpaceRefreshAt = 0;
   #permissions: PermissionStatuses | undefined;
   #diagnostics: SetupState["diagnostics"];
@@ -169,12 +162,6 @@ export class SetupWindowModule implements Module {
       () => pages.protocol.unhandle("app"),
       ctx.bus.on("computer.changed", push),
       ctx.bus.on("diagnostics.changed", push),
-      ctx.bus.on("driver-update.changed", () => {
-        push();
-        if (this.#options.driverUpdater?.installState().phase === "completed") {
-          ctx.get<LocalServerModule>("LocalServer").recheck();
-        }
-      }),
       ctx.bus.on("power.changed", push),
       ctx.bus.on("grants.changed", push),
       ctx.bus.on("local-server.changed", onLocal),
@@ -244,11 +231,10 @@ export class SetupWindowModule implements Module {
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     contents.on("will-attach-webview", (event) => event.preventDefault());
     window.once("ready-to-show", () => window.show());
-    // Back from System Settings, a driver updater, or freeing disk space:
-    // show what changed there.
+    // Back from System Settings or freeing disk space: show what changed
+    // there.
     window.on("focus", () => {
       void this.#refreshPermissions().then(() => this.#push());
-      this.#maybeRecheckDriverOnFocus();
       this.#maybeRefreshLocationSpaceOnFocus();
     });
     window.on("closed", () => {
@@ -263,8 +249,8 @@ export class SetupWindowModule implements Module {
     });
     this.#window = window;
     void window.loadURL(SETUP_URL).catch(() => undefined);
-    // Whether this computer can serve a local model, found out while the
-    // page is read; the option appears once it can.
+    // The AI runtimes on this computer and the installer's pick, found out
+    // while the page is read.
     this.#ctx?.get<LocalServerModule>("LocalServer").inspect();
   }
 
@@ -280,39 +266,6 @@ export class SetupWindowModule implements Module {
         if (!windows.setServer(command.serverUrl))
           throw new Error(this.#t(offlineMessages.invalidServer));
         await this.#refreshSignedIn();
-        return;
-      case "external.open":
-        if (
-          command.url === NVIDIA_DRIVER_DOWNLOAD_URL ||
-          command.url === NVIDIA_DRIVER_GUIDE_URL
-        ) {
-          this.#driverUpdatePendingRecheck = true;
-        }
-        await shell.openExternal(command.url);
-        return;
-      case "driver.open-nvidia-app": {
-        this.#driverUpdatePendingRecheck = true;
-        const result = await this.#options.driverUpdater?.openNvidiaApp();
-        if (!result?.ok) {
-          await shell.openExternal(NVIDIA_DRIVER_DOWNLOAD_URL);
-        }
-        return;
-      }
-      case "driver.start-install": {
-        this.#driverUpdatePendingRecheck = true;
-        const local = ctx.get<LocalServerModule>("LocalServer");
-        const models = local.status().localModels;
-        const gpuName = models.state === "checked" ? models.gpu : undefined;
-        await this.#options.driverUpdater?.startInstall({
-          ...(gpuName ? { gpuName } : {}),
-          ...(command.requiredCuda
-            ? { requiredCuda: command.requiredCuda }
-            : {}),
-        });
-        return;
-      }
-      case "driver.clear-state":
-        this.#options.driverUpdater?.clearInstallState();
         return;
       case "local.start": {
         const local = ctx.get<LocalServerModule>("LocalServer");
@@ -334,9 +287,6 @@ export class SetupWindowModule implements Module {
         await ctx
           .get<LocalServerModule>("LocalServer")
           .listByokModels(command.byok);
-        return;
-      case "local.recheck":
-        ctx.get<LocalServerModule>("LocalServer").recheck();
         return;
       case "local.location.pick": {
         const picked = await dialog.showOpenDialog(this.#window!, {
@@ -480,17 +430,6 @@ export class SetupWindowModule implements Module {
         this.#account?.view(),
       ),
       ...(this.#diagnostics ? { diagnostics: this.#diagnostics } : {}),
-      ...(this.#options.driverUpdater
-        ? {
-            driverUpdate: {
-              nvidiaApp: this.#options.driverUpdater.capabilities().nvidiaApp,
-              directInstallSupported:
-                this.#options.driverUpdater.capabilities()
-                  .directInstallSupported,
-              installState: this.#options.driverUpdater.installState(),
-            },
-          }
-        : {}),
       ...(diagnostics.uploadUrl()
         ? { diagnosticsSend: diagnostics.sender.state() }
         : {}),
@@ -519,31 +458,6 @@ export class SetupWindowModule implements Module {
     } catch (error) {
       this.#ctx?.log.warn("setup.permissions_failed", { error: String(error) });
     }
-  }
-
-  #maybeRecheckDriverOnFocus(): void {
-    if (!this.#driverUpdatePendingRecheck) return;
-    const local = this.#ctx?.get<LocalServerModule>("LocalServer");
-    if (!local) return;
-    const models = local.status().localModels;
-    const driverBlocked =
-      models.state === "checked" &&
-      Boolean(models.blockedNow) &&
-      Boolean(
-        models.reasons?.some(
-          (reason) =>
-            reason.code === "cuda-driver-update-required" ||
-            reason.code === "cuda-driver-version-unknown",
-        ),
-      );
-    if (!driverBlocked) {
-      this.#driverUpdatePendingRecheck = false;
-      return;
-    }
-    const now = Date.now();
-    if (now - this.#lastDriverAutoRecheckAt < 3000) return;
-    this.#lastDriverAutoRecheckAt = now;
-    local.recheck();
   }
 
   #maybeRefreshLocationSpaceOnFocus(): void {
@@ -620,7 +534,7 @@ const localServerState = (
     transfer,
     waiting,
     attempt,
-    localModels,
+    inspection,
     location,
     keys,
     signIn,
@@ -646,7 +560,7 @@ const localServerState = (
     ...(transfer ? { transfer } : {}),
     ...(waiting ? { waiting } : {}),
     attempt,
-    localModels,
+    inspection,
     location: {
       ...location,
       path: shown(location.path),

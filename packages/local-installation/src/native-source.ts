@@ -1,4 +1,3 @@
-import { prepareFoundationServices } from "./foundation-services.js";
 import { portFree } from "./ports.js";
 import { prepareModelGateway, stopModelGateway } from "./model-gateway.js";
 import { spawn } from "node:child_process";
@@ -76,26 +75,15 @@ import {
   prepareByokNativeRuntime,
   prepareByokRuntime,
   readByokEnvironment,
+  restoreByokSource,
   type ByokGatewayFailure,
 } from "./byok-source.js";
 import { withLocalmodelsToolCache } from "./localmodels-tool.js";
 import {
   readSetupChoice,
-  writeGpuSharing,
   validateSetupChoice,
   writeSetupChoice,
 } from "./setup-selection.js";
-import {
-  hasPendingLibraryModelsToRestore,
-  isLocalRuntimeModel,
-  localModelsDegradedFromError,
-  localModelsDegradedFromOutcome,
-  prepareLocalModels,
-  restoreByokSource,
-  restoreLocalModels,
-  type LocalModelsDegraded,
-} from "./local-models.js";
-import { clearResumeLocalModels } from "./localmodels-tool.js";
 import { prepareSourceComputer } from "./source-computer.js";
 import { connectComputer, stopComputer } from "./computer.js";
 import { prepareLocalEnrollment } from "./local-enrollment.js";
@@ -431,7 +419,7 @@ interface OccupiedLoopbackPort {
 type LoopbackPortReservation = ReservedLoopbackPort | OccupiedLoopbackPort;
 
 // Holds LiveKit's loopback HTTP port while voice tools extract asynchronously
-// so foundation services and BYOK gateways cannot claim it before LiveKit starts.
+// so the BYOK gateway cannot claim it before LiveKit starts.
 async function reserveLoopbackPort(
   port: number,
 ): Promise<LoopbackPortReservation> {
@@ -967,10 +955,7 @@ async function runNativeSource(
     if (options.byok?.apiKey) secrets.push(options.byok.apiKey);
     if (options.setupChoice) validateSetupChoice(options.setupChoice);
     const choice = options.byok
-      ? (options.byok.runtime ??
-        (options.setupChoice && options.setupChoice !== "local-models"
-          ? options.setupChoice
-          : "claude"))
+      ? (options.byok.runtime ?? options.setupChoice ?? "claude")
       : (options.setupChoice ?? (await readSetupChoice(options)));
     if (!choice)
       return {
@@ -1001,33 +986,19 @@ async function runNativeSource(
     const current = instance;
     return await withInstanceLock(current, async () => {
       const home = path.resolve(current.root, "../..");
-      const explicitLocal =
-        options.setupChoice === "local-models" ||
-        Boolean(options.localModelsApproval) ||
-        Boolean(options.localModelsReplan) ||
-        options.shareGpu !== undefined;
-      if (
-        Boolean(options.byok) ||
-        options.setupChoice !== undefined ||
-        Boolean(options.localModelsApproval)
-      ) {
-        await clearResumeLocalModels(home).catch(() => undefined);
-      }
       // A restart reads the choice from setup-choice.json, which a source
-      // switched since on the Models page does not update, so a saved BYOK,
-      // subscription, or local source keeps its own runtime and model state
-      // instead of resetting or unloading loaded library models.
+      // switched since on the Models page does not update, so a saved BYOK or
+      // subscription source keeps its own runtime. A saved local model source
+      // from a release that offered local models gets the chosen runtime's
+      // own source instead.
       const saved =
-        !options.byok && !options.setupChoice && !explicitLocal
+        !options.byok && !options.setupChoice
           ? await readByokEnvironment(home)
           : undefined;
       const restoredByok = saved?.mode === "byok" ? saved : undefined;
-      const restoredLocal = saved?.mode === "local" ? saved : undefined;
       const restoredSubscription =
         saved?.mode === "subscription" ? saved : undefined;
       await writeSetupChoice(current, choice);
-      if (options.shareGpu !== undefined)
-        await writeGpuSharing(current, options.shareGpu);
       if (options.runtimeModel)
         await configureManagedCodex(
           current.root,
@@ -1088,8 +1059,7 @@ async function runNativeSource(
       // Only defer voice tools on true cold first installs with no voice
       // provider keys: node-services /readyz waits on LiveKit whenever a voice
       // key exists in user.env or Postgres. Reserve LiveKit's port before the
-      // parallel runtime starts so BYOK Bifrost or foundation services cannot
-      // take it, while keeping worker spawn after reclaimEarlierProcesses.
+      // parallel runtime starts so BYOK Bifrost cannot take it, while keeping worker spawn after reclaimEarlierProcesses.
       const canDeferVoice = Boolean(
         configured.liveKit &&
         voicePlan &&
@@ -1125,9 +1095,6 @@ async function runNativeSource(
       let runtimeAborted = false;
       let runtimePending = true;
       let byokGateway: ByokGatewayFailure | undefined;
-      let localModelsDegraded: LocalModelsDegraded | undefined;
-      let localModelsRestored = false;
-      const restoredLocalModels = new Set<string>();
       let runtimeRecovery: Promise<void> | undefined;
       let runtimeRecoveryError: unknown;
       let runtimeRecoveryFailed = false;
@@ -1147,40 +1114,6 @@ async function runNativeSource(
         await runtimeRecovery;
         if (runtimeRecoveryFailed) throw runtimeRecoveryError;
         signal.throwIfAborted();
-      };
-      const resumeLocalModels =
-        Boolean(options.resume || options.degradeLocalModels) &&
-        !options.setupChoice &&
-        !options.localModelsApproval &&
-        !options.localModelsReplan;
-      const logLocalModelsDegraded = (degraded: LocalModelsDegraded) => {
-        emit({
-          kind: "log",
-          stage: "runtime",
-          message: `${degraded.message} (${degraded.code}) Linger is starting without local models; open the Models page to manage local models or switch to another AI runtime.\n`,
-        });
-      };
-      const restoreSavedLocalModel = async () => {
-        try {
-          signal.throwIfAborted();
-          const restored = await restoreLocalModels(current, {
-            signal,
-            onEvent: emit,
-            onRestored: (models) => {
-              localModelsRestored = true;
-              for (const id of models) restoredLocalModels.add(id);
-            },
-          });
-          signal.throwIfAborted();
-          if (restored) {
-            localModelsDegraded = localModelsDegradedFromOutcome(restored);
-            logLocalModelsDegraded(localModelsDegraded);
-          }
-        } catch (error) {
-          if (signal.aborted) throw error;
-          localModelsDegraded = localModelsDegradedFromError(error);
-          logLocalModelsDegraded(localModelsDegraded);
-        }
       };
       const runtime = (async () => {
         try {
@@ -1202,27 +1135,18 @@ async function runNativeSource(
             );
             // A gateway that does not come back leaves the services usable,
             // so start mounting it eagerly in the background without blocking
-            // migrations, then restore any previously loaded library models
-            // afterwards because `source apply --mode byok` unloads local models
-            // before mounting BYOK.
+            // migrations.
             if (!runtimeOutcome) {
               startRuntimeRecovery(async () => {
                 byokGateway = await restoreByokSource(home, {
                   signal,
                   onEvent: emit,
                 });
-                signal.throwIfAborted();
-                if (await hasPendingLibraryModelsToRestore(home))
-                  await restoreSavedLocalModel();
               });
             }
           } else if (options.byok) {
-            const byokRuntime =
-              choice === "local-models"
-                ? (options.byok.runtime ?? "claude")
-                : choice;
             runtimeOutcome = await prepareByokRuntime(
-              { ...options.byok, runtime: byokRuntime },
+              { ...options.byok, runtime: choice },
               {
                 onDescriptor: (descriptor) =>
                   options.onRuntimeDescriptors?.([descriptor]),
@@ -1233,11 +1157,8 @@ async function runNativeSource(
               },
             );
           } else if (restoredSubscription) {
-            // Keep the saved subscription source without re-running
-            // `source apply --mode subscription` (which unloads loaded local
-            // library models during updates and restarts), and restore any
-            // library models that were loaded before stop or crash in the
-            // background without blocking migrations.
+            // Keep the saved subscription source and its runtime without
+            // running `source apply --mode subscription` again.
             runtimeOutcome = await prepareRuntime(
               restoredSubscription.runtime,
               {
@@ -1253,113 +1174,6 @@ async function runNativeSource(
                   options.onRuntimeDescriptors?.([descriptor]),
               },
             );
-            if (
-              runtimeOutcome.code === 0 ||
-              (runtimeOutcome.details as { code?: string } | undefined)
-                ?.code === "RUNTIME_AUTH_REQUIRED"
-            ) {
-              startRuntimeRecovery(async () => {
-                if (await hasPendingLibraryModelsToRestore(home))
-                  await restoreSavedLocalModel();
-              });
-            }
-          } else if (choice === "local-models") {
-            // A restart or app upgrade from the saved setup choice keeps a
-            // model source the person switched to on the Models page (BYOK or
-            // subscription), leaving the local model stack stopped just as
-            // restoreLocalModels does.
-            const switchedAway =
-              !explicitLocal && (saved?.mode ?? "local") !== "local";
-            if (!switchedAway) {
-              const runLocalModelsPrep = async () => {
-                let prepared: InstallOutcome | undefined;
-                try {
-                  prepared = await prepareLocalModels(current, {
-                    shareGpu: options.shareGpu,
-                    signal,
-                    onEvent: emit,
-                    localModelsApproval: options.localModelsApproval,
-                    localModelsReplan: options.localModelsReplan,
-                  });
-                  signal.throwIfAborted();
-                } catch (error) {
-                  if (!resumeLocalModels || signal.aborted) throw error;
-                  localModelsDegraded = localModelsDegradedFromError(error);
-                }
-                if (prepared && resumeLocalModels) {
-                  // Failing a resume for local models would lock the person out
-                  // of the workspace and the Models page that switches runtimes.
-                  localModelsDegraded =
-                    localModelsDegradedFromOutcome(prepared);
-                } else {
-                  runtimeOutcome = prepared;
-                }
-                if (localModelsDegraded) {
-                  logLocalModelsDegraded(localModelsDegraded);
-                }
-                // A person who chose local models just now makes them the
-                // source, replacing one an earlier setup left. A restart reads
-                // the choice from setup-choice.json and passes no approval, so a
-                // source the person switched since on the Models page stays.
-                if (
-                  !runtimeOutcome &&
-                  !localModelsDegraded &&
-                  (options.setupChoice === "local-models" ||
-                    options.localModelsApproval)
-                )
-                  runtimeOutcome = await applyNativeSource(
-                    home,
-                    "local",
-                    "pi",
-                    {
-                      signal,
-                      onEvent: emit,
-                    },
-                  );
-                else if (
-                  !runtimeOutcome &&
-                  !localModelsDegraded &&
-                  !options.localModelsReplan &&
-                  ((restoredLocal &&
-                    isLocalRuntimeModel(restoredLocal.runtimeModel)) ||
-                    (await hasPendingLibraryModelsToRestore(home)))
-                )
-                  await restoreSavedLocalModel();
-              };
-              // Degraded-tolerant resumes convert local-model failures into
-              // warnings rather than aborting migrations, so start them eagerly
-              // in the background without blocking migrations or service startup.
-              if (resumeLocalModels && !explicitLocal) {
-                startRuntimeRecovery(runLocalModelsPrep);
-              } else {
-                await runLocalModelsPrep();
-              }
-            }
-          } else if (restoredLocal) {
-            // Setup originally chose a subscription runtime, then the person
-            // switched to local mode on Settings -> Models. Preserve local mode
-            // and restore the saved local model instead of overwriting
-            // model-source.json back to subscription.
-            runtimeOutcome = await prepareByokNativeRuntime(
-              restoredLocal.runtime,
-              {
-                home,
-                signal,
-                onEvent: emit,
-                ...(options.resume
-                  ? { reuseInstalled: true }
-                  : {
-                      env: await managedRuntimeEnvironment(home, current.root),
-                    }),
-                onDescriptor: (descriptor) =>
-                  options.onRuntimeDescriptors?.([descriptor]),
-              },
-            );
-            if (!runtimeOutcome) {
-              startRuntimeRecovery(async () => {
-                await restoreSavedLocalModel();
-              });
-            }
           } else {
             runtimeOutcome = await prepareRuntime(choice, {
               home,
@@ -1376,40 +1190,12 @@ async function runNativeSource(
               (runtimeOutcome.code === 0 ||
                 (runtimeOutcome.details as { code?: string } | undefined)
                   ?.code === "RUNTIME_AUTH_REQUIRED")
-            ) {
-              if (options.setupChoice !== undefined) {
-                runtimeOutcome =
-                  (await applyNativeSource(home, "subscription", choice, {
-                    signal,
-                    onEvent: emit,
-                  })) ?? runtimeOutcome;
-              } else {
-                const hasPendingLocal =
-                  await hasPendingLibraryModelsToRestore(home);
-                if (!hasPendingLocal) {
-                  runtimeOutcome =
-                    (await applyNativeSource(home, "subscription", choice, {
-                      signal,
-                      onEvent: emit,
-                    })) ?? runtimeOutcome;
-                } else {
-                  startRuntimeRecovery(async () => {
-                    await restoreSavedLocalModel();
-                  });
-                }
-              }
-            } else if (
-              choice === "pi" &&
-              options.setupChoice === undefined &&
-              (runtimeOutcome.code === 0 ||
-                (runtimeOutcome.details as { code?: string } | undefined)
-                  ?.code === "RUNTIME_AUTH_REQUIRED")
-            ) {
-              startRuntimeRecovery(async () => {
-                if (await hasPendingLibraryModelsToRestore(home))
-                  await restoreSavedLocalModel();
-              });
-            }
+            )
+              runtimeOutcome =
+                (await applyNativeSource(home, "subscription", choice, {
+                  signal,
+                  onEvent: emit,
+                })) ?? runtimeOutcome;
           }
           if (
             runtimeOutcome &&
@@ -2123,81 +1909,38 @@ async function runNativeSource(
           (Boolean(options.resume) ||
             (Boolean(options.setupChoice || options.byok) &&
               (!hadProvisionedAccount || Boolean(legacyBackup))));
-        // Without `stageForLogs`, timings log under the current stage.
-        const prepareLocalStackServices = async (
-          stageForLogs?: InstallStage,
-        ) => {
-          const runLocalStack = async () => {
-            const foundationMainPlan =
-              !restoredByok &&
-              !options.byok &&
-              !(!explicitLocal && saved && saved.mode !== "local");
-            await timed(
-              "Preparing foundation services",
-              () =>
-                prepareFoundationServices(current, choice, {
-                  home,
-                  signal,
-                  onEvent: emit,
-                  shareGpu: options.shareGpu,
-                  mainPlan: foundationMainPlan,
-                }),
-              { stage: stageForLogs },
-            );
-            // Binds the local stack's gateway for local models; with a runtime's own
-            // sign-in, retires one an earlier release started.
-            await prepareModelGateway(
-              current,
-              // A restored BYOK or subscription source keeps its own gateway
-              // choice whatever setup-choice.json recorded: a local-models
-              // choice would require the local stack.
-              restoredByok
-                ? { runtime: restoredByok.runtime, modelSource: "byok" }
-                : options.byok
-                  ? {
-                      runtime:
-                        choice === "local-models"
-                          ? (options.byok.runtime ?? "claude")
-                          : choice,
-                      modelSource: "byok",
-                    }
-                  : restoredSubscription
-                    ? restoredSubscription.runtime
-                    : choice,
-              {
-                home,
-                signal,
-                onEvent: emit,
-              },
-            );
-          };
-          if (localModelsDegraded) {
-            try {
-              await runLocalStack();
-            } catch (error) {
-              signal.throwIfAborted();
-              emit({
-                kind: "log",
-                stage: stageForLogs ?? "runtime",
-                message: `Local model gateway preparation skipped during degraded resume: ${error instanceof Error ? error.message : String(error)}\n`,
-              });
-            }
-          } else {
-            await runLocalStack();
-          }
+        const prepareGateway = async () => {
+          signal.throwIfAborted();
+          // With BYOK, binds the gateway; with a runtime's own sign-in,
+          // retires one an earlier release started.
+          await prepareModelGateway(
+            current,
+            // A restored BYOK or subscription source keeps its own gateway
+            // choice whatever setup-choice.json recorded.
+            restoredByok
+              ? { runtime: restoredByok.runtime, modelSource: "byok" }
+              : options.byok
+                ? { runtime: choice, modelSource: "byok" }
+                : restoredSubscription
+                  ? restoredSubscription.runtime
+                  : choice,
+            {
+              home,
+              signal,
+              onEvent: emit,
+            },
+          );
         };
-        const prepareLocalStackWithRecovery = async (
-          stageForLogs?: InstallStage,
-        ) => {
+        const prepareGatewayWithRecovery = async () => {
           await awaitRuntimeRecovery();
-          await prepareLocalStackServices(stageForLogs);
+          await prepareGateway();
         };
         const prepareRuntimeSide = async (stageForLogs?: InstallStage) => {
           await timed("Waiting for runtime preparation", () => runtime, {
             stage: stageForLogs,
           });
           signal.throwIfAborted();
-          await prepareLocalStackWithRecovery(stageForLogs);
+          await prepareGatewayWithRecovery();
         };
         const migrate = (stageForLogs?: InstallStage) =>
           timed(
@@ -2281,8 +2024,8 @@ async function runNativeSource(
         };
         let checks: { service: string; ready: boolean }[];
         if (overlapWithRuntime) {
-          // LiveKit binds before the fork so the runtime branch's foundation
-          // services can never take its port.
+          // LiveKit binds before the fork so the runtime branch's BYOK
+          // gateway can never take its port.
           const ends = await beginServices();
           await bindLiveKit();
           timer.enter("services");
@@ -2318,11 +2061,10 @@ async function runNativeSource(
           const ends = await beginServices();
           await bindLiveKit();
           // LiveKit has bound its port and migrations have succeeded; await any
-          // eager background runtime recovery, then run foundation and gateway
-          // preparation in parallel with service startup and account
-          // verification.
+          // eager background runtime recovery, then run gateway preparation in
+          // parallel with service startup and account verification.
           checks = await runParallelTail(
-            () => prepareLocalStackWithRecovery("runtime"),
+            () => prepareGatewayWithRecovery(),
             async (setStage) => {
               const probed = await startAndAwaitServices(ends);
               setStage("account");
@@ -2389,11 +2131,6 @@ async function runNativeSource(
               },
               businessVerification: "not_run",
               ...(byokGateway ? { byokGateway } : {}),
-              ...(localModelsDegraded ? { localModelsDegraded } : {}),
-              ...(localModelsRestored ? { localModelsRestored: true } : {}),
-              ...(restoredLocalModels.size
-                ? { restoredLocalModels: [...restoredLocalModels] }
-                : {}),
             },
           };
         }
@@ -2437,11 +2174,6 @@ async function runNativeSource(
               computer,
               businessVerification: "not_run",
               ...(byokGateway ? { byokGateway } : {}),
-              ...(localModelsDegraded ? { localModelsDegraded } : {}),
-              ...(localModelsRestored ? { localModelsRestored: true } : {}),
-              ...(restoredLocalModels.size
-                ? { restoredLocalModels: [...restoredLocalModels] }
-                : {}),
               ...(authPending && typeof runtimeOutcome?.details === "object"
                 ? runtimeOutcome.details
                 : {}),

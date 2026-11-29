@@ -76,10 +76,10 @@ const root = (instance: Instance) => path.join(instance.root, "model-gateway");
 const descriptorFile = (instance: Instance) =>
   path.join(instance.root, "model-gateway.json");
 /**
- * Only the local model source needs an application gateway, whichever runtime
- * serves it. A runtime on its own sign-in or API key needs none; a gateway an
- * earlier release started for it is stopped and its descriptor removed. Its
- * private directory is kept.
+ * Only the BYOK model source needs an application gateway, whichever runtime
+ * serves it, and only when a model controller fronts its Bifrost catalog. A
+ * runtime on its own sign-in needs none; a gateway an earlier release started
+ * for it is stopped and its descriptor removed. Its private directory is kept.
  */
 export async function prepareModelGateway(
   instance: Instance,
@@ -92,19 +92,15 @@ export async function prepareModelGateway(
   dependencies: Dependencies = {},
 ): Promise<void> {
   const source = setupSelection(choice).modelSource;
-  if (source !== "local" && source !== "byok")
+  if (source !== "byok")
     return retireModelGateway(instance, options, dependencies);
-  // The SDK controller fronts the approved stack or BYOK Bifrost catalog.
+  // The SDK controller fronts the BYOK Bifrost catalog.
   const raw = await readPrivate(
     path.join(instance.root, "model-services.json"),
   );
-  if (!raw) {
-    if (source === "byok") return;
-    throw new Error("The local stack application gateway is not prepared.");
-  }
+  if (!raw) return;
   const parsed = JSON.parse(raw) as unknown;
   if (
-    source === "byok" &&
     parsed &&
     typeof parsed === "object" &&
     "state" in parsed &&

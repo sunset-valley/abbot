@@ -12,9 +12,6 @@ vi.mock("@linger/local-installation/setup-selection", () => ({
 vi.mock("@linger/local-installation/byok-source", () => ({
   readByokEnvironment: vi.fn(),
 }));
-vi.mock("@linger/local-installation/local-models", () => ({
-  localModelsEnvironment: vi.fn(),
-}));
 vi.mock("@linger/local-installation/managed-codex", () => ({
   managedRuntimeEnvironment: vi.fn(),
 }));
@@ -30,7 +27,6 @@ vi.mock("@linger/local-installation/localmodels-tool", () => ({
 import { loadInstance } from "@linger/local-installation/instance";
 import { readSetupChoice } from "@linger/local-installation/setup-selection";
 import { readByokEnvironment } from "@linger/local-installation/byok-source";
-import { localModelsEnvironment } from "@linger/local-installation/local-models";
 import { managedRuntimeEnvironment } from "@linger/local-installation/managed-codex";
 import { localmodelsComputerTool } from "@linger/local-installation/localmodels-computer";
 import {
@@ -48,7 +44,6 @@ beforeEach(() => {
   } as Instance);
   vi.mocked(readSetupChoice).mockResolvedValue("pi");
   vi.mocked(readByokEnvironment).mockResolvedValue(undefined);
-  vi.mocked(localModelsEnvironment).mockResolvedValue({});
   vi.mocked(managedRuntimeEnvironment).mockResolvedValue({
     LINGER_PI_PATH: "/probed/pi",
   });
@@ -109,7 +104,6 @@ test("reports separate stage timings for a runtime lookup", async () => {
   const choice = deferred<"pi">();
   const byok = deferred<undefined>();
   const runtime = deferred<{ LINGER_PI_PATH: string }>();
-  const localModels = deferred<Record<string, string>>();
   const tool = deferred<undefined>();
 
   vi.mocked(loadInstance).mockImplementationOnce(async () => {
@@ -120,9 +114,6 @@ test("reports separate stage timings for a runtime lookup", async () => {
   vi.mocked(readByokEnvironment).mockImplementationOnce(() => byok.promise);
   vi.mocked(managedRuntimeEnvironment).mockImplementationOnce(
     () => runtime.promise,
-  );
-  vi.mocked(localModelsEnvironment).mockImplementationOnce(
-    () => localModels.promise,
   );
   vi.mocked(localmodelsComputerTool).mockImplementationOnce(
     () => tool.promise as never,
@@ -135,18 +126,14 @@ test("reports separate stage timings for a runtime lookup", async () => {
     expect(readSetupChoice).toHaveBeenCalledTimes(1);
     expect(readByokEnvironment).toHaveBeenCalledTimes(1);
     expect(managedRuntimeEnvironment).toHaveBeenCalledTimes(1);
-    expect(localModelsEnvironment).toHaveBeenCalledTimes(1);
     expect(localmodelsComputerTool).toHaveBeenCalledTimes(1);
   });
 
-  // All 5 lookups started concurrently at clock = 4; settle them at staggered
+  // All 4 lookups started concurrently at clock = 4; settle them at staggered
   // timestamps so per-stage durations exceed wall-clock total.
   clock = 6;
   choice.resolve("pi");
   byok.resolve(undefined);
-  await Promise.resolve();
-  clock = 9;
-  localModels.resolve({});
   await Promise.resolve();
   clock = 11;
   runtime.resolve({ LINGER_PI_PATH: "/probed/pi" });
@@ -156,9 +143,7 @@ test("reports separate stage timings for a runtime lookup", async () => {
 
   await pending;
 
-  expect(timings).toEqual([
-    { config: 8, runtime: 7, localModels: 5, tool: 9, total: 13 },
-  ]);
+  expect(timings).toEqual([{ config: 8, runtime: 7, tool: 9, total: 13 }]);
 });
 
 test("runs independent runtime lookups concurrently after loading the instance", async () => {
@@ -169,7 +154,7 @@ test("runs independent runtime lookups concurrently after loading the instance",
   });
   const barrier = async (name: string) => {
     entered.add(name);
-    if (entered.size === 5) releaseAll();
+    if (entered.size === 4) releaseAll();
     await allEntered;
   };
   vi.mocked(readSetupChoice).mockImplementationOnce(async () => {
@@ -184,19 +169,13 @@ test("runs independent runtime lookups concurrently after loading the instance",
     await barrier("runtime");
     return { LINGER_PI_PATH: "/probed/pi" };
   });
-  vi.mocked(localModelsEnvironment).mockImplementationOnce(async () => {
-    await barrier("localModels");
-    return {};
-  });
   vi.mocked(localmodelsComputerTool).mockImplementationOnce(async () => {
     await barrier("tool");
     return undefined as never;
   });
 
   const result = await instanceRuntime("/home", "local");
-  expect(entered).toEqual(
-    new Set(["setupChoice", "byok", "runtime", "localModels", "tool"]),
-  );
+  expect(entered).toEqual(new Set(["setupChoice", "byok", "runtime", "tool"]));
   expect(result).toEqual({
     setupChoice: "pi",
     environment: { LINGER_PI_PATH: "/probed/pi" },
@@ -220,7 +199,6 @@ test("drains sibling lookups before rejecting and reports settled timings", asyn
   const choice = deferred<"pi">();
   const byok = deferred<undefined>();
   const runtime = deferred<{ LINGER_PI_PATH: string }>();
-  const localModels = deferred<Record<string, string>>();
   const tool = deferred<undefined>();
 
   vi.mocked(loadInstance).mockImplementationOnce(async () => {
@@ -231,9 +209,6 @@ test("drains sibling lookups before rejecting and reports settled timings", asyn
   vi.mocked(readByokEnvironment).mockImplementationOnce(() => byok.promise);
   vi.mocked(managedRuntimeEnvironment).mockImplementationOnce(
     () => runtime.promise,
-  );
-  vi.mocked(localModelsEnvironment).mockImplementationOnce(
-    () => localModels.promise,
   );
   vi.mocked(localmodelsComputerTool).mockImplementationOnce(
     () => tool.promise as never,
@@ -257,7 +232,6 @@ test("drains sibling lookups before rejecting and reports settled timings", asyn
     expect(readSetupChoice).toHaveBeenCalledTimes(1);
     expect(readByokEnvironment).toHaveBeenCalledTimes(1);
     expect(managedRuntimeEnvironment).toHaveBeenCalledTimes(1);
-    expect(localModelsEnvironment).toHaveBeenCalledTimes(1);
     expect(localmodelsComputerTool).toHaveBeenCalledTimes(1);
   });
 
@@ -275,9 +249,6 @@ test("drains sibling lookups before rejecting and reports settled timings", asyn
   clock = 6;
   byok.resolve(undefined);
   await Promise.resolve();
-  clock = 8;
-  localModels.resolve({});
-  await Promise.resolve();
   clock = 10;
   runtime.resolve({ LINGER_PI_PATH: "/probed/pi" });
   await Promise.resolve();
@@ -290,13 +261,11 @@ test("drains sibling lookups before rejecting and reports settled timings", asyn
   const result = await outcome;
   expect(settled).toBe(true);
   expect(result).toEqual({ ok: false, error: firstFailure });
-  expect(timings).toEqual([
-    { config: 9, runtime: 8, localModels: 6, tool: 10, total: 12 },
-  ]);
+  expect(timings).toEqual([{ config: 9, runtime: 8, tool: 10, total: 12 }]);
 });
 
 test("formats runtime lookup timings as one JSON line", () => {
-  const timings = { config: 1, runtime: 2, localModels: 3, tool: 4, total: 10 };
+  const timings = { config: 1, runtime: 2, tool: 4, total: 10 };
   const line = formatRuntimeLookupTimings("desk\ntop", timings);
   expect(line.endsWith("\n")).toBe(true);
   expect(line.slice(0, -1)).not.toContain("\n");

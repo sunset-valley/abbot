@@ -455,7 +455,7 @@ export async function inspectSelectedRuntimeDescriptors(
   dependencies: Pick<RuntimeDependencies, "localmodels"> = {},
 ): Promise<RuntimeDescriptor[]> {
   const choice = await readSetupChoice({ root: instanceRoot });
-  if (!choice || choice === "local-models") return [];
+  if (!choice) return [];
   const rows = await inspectRuntimeDescriptors(
     home,
     { runtime: choice },

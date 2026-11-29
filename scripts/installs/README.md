@@ -1,13 +1,13 @@
 # Install scripts
 
-This directory holds only the entry scripts of the local model stack, plus this
+This directory holds only the entry scripts of the localmodels stack, plus this
 README. Its release pipeline generates the scripts with pinned versions; source,
 tests and release tools stay in their own repository, and the pipeline rewrites
-only its scripts and its marked section below. After updating `stack.sh` and
-`stack.ps1`, run `node scripts/sync-install-stack-pin.mjs --write` so
-`scripts/install/install.sh` and `scripts/install/install.ps1` keep matching
-release pins for standalone use outside a repository checkout (Desktop GitHub
-Releases do not attach those scripts).
+only its scripts and its marked section below. Linger's own installers do
+not run them: `stack.sh` stays as the record of the localmodels release whose
+kit the desktop distributions pin for the model source, BYOK gateway and
+Harness, and `apps/desktop/src/main/distribution.test.ts` checks those pins
+against it.
 
 ## Your own API keys: `user.env`
 
@@ -163,8 +163,8 @@ region and `fallback`, and later downloads start there (unless
 
 A registry or `GOPROXY` the person configured still wins. When a region is
 already forced (`SIMPLEX_REGION`) or cached in `region.json`, the installer
-passes it as `SIMPLEX_REGION` to every `localmodels` child (stack, foundations,
-Harness) and to every native service so none of them probes again. On a cold
+passes it as `SIMPLEX_REGION` to every `localmodels` child (Harness, BYOK
+gateway) and to every native service so none of them probes again. On a cold
 home without a cached region, offline native installs run the probe in the
 background without blocking startup (adopting the result before services start
 if ready, else continuing with `global`), and `localmodels` children receive

@@ -4,27 +4,7 @@ vi.mock("@linger/local-installation/managed-codex", async () => ({
 }));
 vi.mock("@linger/local-installation/setup-plan", () => ({
   inspectSetup: async () => ({
-    hardware: {
-      platform: "linux",
-      arch: "x64",
-      totalMemoryBytes: 1024,
-      diskFreeBytes: null,
-      gpus: [],
-    },
-    choices: ["local-models", "codex", "claude", "pi"],
-    localModels: {
-      eligible: false,
-      reasons: [{ code: "upstream-unavailable", message: "" }],
-      selectedGpuIndex: null,
-      estimate: {
-        model: "",
-        downloadBytes: null,
-        diskBytes: null,
-        memoryBytes: null,
-        durationSeconds: null,
-        assumption: "Unknown",
-      },
-    },
+    choices: ["codex", "claude", "pi"],
     runtimes: [],
     recommendation: "codex",
   }),
@@ -201,15 +181,15 @@ test("HTTP disconnect keeps job alive, duplicate clicks share the same job, shut
   );
 });
 
-test("retry accepts model authority only and retains original private job configuration", async () => {
+test("retry ignores retired local model fields and retains original private job configuration", async () => {
   const received: unknown[] = [];
   const { api } = await setup(async (value) => {
     received.push(value);
     return {
       code: 4,
       state: "action_required",
-      message: "Review",
-      details: { code: "LOCAL_MODELS_RECOVERY_REQUIRED" },
+      message: "Choose a Harness",
+      details: { code: "SETUP_SELECTION_REQUIRED" },
     };
   });
   const original = {
@@ -227,18 +207,17 @@ test("retry accepts model authority only and retains original private job config
   for (const authority of [
     { password: "replacement-secret" },
     { instance: "other" },
-    { localModelsApproval: "bad" },
-    { localModelsReplan: true, localModelsApproval: "a".repeat(64) },
   ])
     expect(
       (await api(`/api/jobs/${first.id}/retry`, "POST", authority)).status,
     ).toBe(400);
+  // A desktop from a release with local models may still send these.
   const response = await api(`/api/jobs/${first.id}/retry`, "POST", {
     localModelsReplan: true,
   });
   expect(response.status).toBe(202);
   await new Promise((resolve) => setTimeout(resolve, 30));
-  expect(received[1]).toEqual({ ...original, localModelsReplan: true });
+  expect(received[1]).toEqual(original);
   expect(JSON.stringify(await response.json())).not.toContain(
     original.password,
   );
@@ -251,8 +230,7 @@ test("setup inspection is authorized, no-store, and never starts an installation
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   const report = await response.json();
-  expect(report.choices).toEqual(["local-models", "codex", "claude", "pi"]);
-  expect(report.hardware.totalMemoryBytes).toBeGreaterThan(0);
+  expect(report.choices).toEqual(["codex", "claude", "pi"]);
   expect(calls()).toBe(0);
 });
 

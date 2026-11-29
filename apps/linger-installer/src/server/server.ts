@@ -15,7 +15,7 @@ import {
   validateByok,
   validateInput,
   validateModel,
-  validateLocalModelsAuthority,
+  validateRetry,
 } from "./validation.js";
 import { checkModel, openLocalTarget } from "./platform.js";
 import {
@@ -336,14 +336,8 @@ export async function startInstallerServer(options: ServerOptions) {
             return;
           }
           if (action === "retry" && method === "POST") {
-            json(
-              res,
-              202,
-              await jobs.retry(
-                id,
-                validateLocalModelsAuthority(await body(req)),
-              ),
-            );
+            validateRetry(await body(req));
+            json(res, 202, await jobs.retry(id));
             return;
           }
           if (action === "events" && method === "GET") {

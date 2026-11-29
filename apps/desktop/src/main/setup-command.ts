@@ -4,7 +4,7 @@ import {
 } from "@linger/service-kit/byok-endpoint";
 import { z } from "zod";
 
-import { SETUP_EXTERNAL_URLS, type SetupCommand } from "../shared/setup.js";
+import type { SetupCommand } from "../shared/setup.js";
 
 // A provider key, or "" to remove the saved one; the installer checks the
 // same shape before saving.
@@ -39,31 +39,14 @@ const byokConfig = z
   })
   .strict();
 
-const externalUrl = z.enum(SETUP_EXTERNAL_URLS);
-
 const setupCommand = z.discriminatedUnion("op", [
   z
     .object({ op: z.literal("server.set"), serverUrl: z.string().max(2048) })
     .strict(),
-  z.object({ op: z.literal("external.open"), url: externalUrl }).strict(),
-  z.object({ op: z.literal("driver.open-nvidia-app") }).strict(),
-  z
-    .object({
-      op: z.literal("driver.start-install"),
-      requiredCuda: z
-        .string()
-        .trim()
-        .regex(/^\d+(?:\.\d+){0,2}$/)
-        .optional(),
-    })
-    .strict(),
-  z.object({ op: z.literal("driver.clear-state") }).strict(),
   z
     .object({
       op: z.literal("local.start"),
-      runtime: z
-        .enum(["recommended", "codex", "claude", "pi", "local"])
-        .optional(),
+      runtime: z.enum(["recommended", "codex", "claude", "pi"]).optional(),
       byok: byokConfig.optional(),
       keys: z
         .object({
@@ -85,7 +68,6 @@ const setupCommand = z.discriminatedUnion("op", [
       byok: z.object(byokEndpointFields).strict(),
     })
     .strict(),
-  z.object({ op: z.literal("local.recheck") }).strict(),
   z.object({ op: z.literal("local.location.pick") }).strict(),
   z.object({ op: z.literal("local.location.reset") }).strict(),
   z

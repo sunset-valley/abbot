@@ -1,7 +1,3 @@
-import { prepareFoundationServices } from "./foundation-services.js";
-vi.mock("./foundation-services.js", () => ({
-  prepareFoundationServices: vi.fn(async () => {}),
-}));
 import { prepareModelGateway, stopModelGateway } from "./model-gateway.js";
 vi.mock("./model-gateway.js", () => ({
   prepareModelGateway: vi.fn(async () => {}),
@@ -66,21 +62,16 @@ import {
 } from "./teamhub-binaries.js";
 import { prepareRuntime, type RuntimeDescriptor } from "./managed-runtimes.js";
 import { managedRuntimeEnvironment } from "./managed-codex.js";
-import { applyNativeSource, prepareByokRuntime } from "./byok-source.js";
+import {
+  applyNativeSource,
+  prepareByokRuntime,
+  restoreByokSource,
+} from "./byok-source.js";
 import {
   atomicPrivate,
   privateDirectory,
   withInstanceLock,
 } from "./instance.js";
-import {
-  prepareLocalModels,
-  restoreByokSource,
-  restoreLocalModels,
-} from "./local-models.js";
-import {
-  readResumeLocalModels,
-  writeResumeLocalModels,
-} from "./localmodels-tool.js";
 import {
   inspectNativeListeners,
   inspectNativeProcess,
@@ -119,13 +110,7 @@ vi.mock("./byok-source.js", async (original) => ({
   ...(await original<typeof import("./byok-source.js")>()),
   applyNativeSource: vi.fn(async () => undefined),
   prepareByokRuntime: vi.fn(),
-}));
-// Deploying local models runs the localmodels tool too.
-vi.mock("./local-models.js", async (original) => ({
-  ...(await original<typeof import("./local-models.js")>()),
-  prepareLocalModels: vi.fn(async () => undefined),
   restoreByokSource: vi.fn(async () => undefined),
-  restoreLocalModels: vi.fn(async () => undefined),
 }));
 vi.mock("./managed-runtimes.js", () => ({
   runtimeVersionFailure: vi.fn(() => undefined),
@@ -313,7 +298,6 @@ test("native services and owner creation continue while selected Runtime authent
     repo: path.relative(process.cwd(), f.repo),
     name: "native-flow",
     setupChoice: "pi",
-    shareGpu: true,
     signal: new AbortController().signal,
     onEvent: (event) => events.push(event.message),
   });
@@ -322,14 +306,6 @@ test("native services and owner creation continue while selected Runtime authent
     expect.anything(),
     "pi",
     expect.objectContaining({ home: f.home }),
-  );
-  expect(prepareFoundationServices).toHaveBeenCalledWith(
-    expect.objectContaining({ root: expect.any(String) }),
-    "pi",
-    expect.objectContaining({
-      shareGpu: true,
-      signal: expect.any(AbortSignal),
-    }),
   );
   expect(
     (result.details as { services: { ready: boolean }[] }).services.every(
@@ -350,61 +326,6 @@ test("native services and owner creation continue while selected Runtime authent
   expect(JSON.stringify(owner?.[1])).not.toContain(owner?.[2]?.input?.trim());
   expect(events.join("\n")).not.toContain(owner?.[2]?.input?.trim());
 });
-test("choosing local models makes them the model source", async () => {
-  const f = await fixture();
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "local-models",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result.code).toBe(0);
-  expect(prepareLocalModels).toHaveBeenCalled();
-  expect(prepareFoundationServices).toHaveBeenCalledWith(
-    expect.anything(),
-    "local-models",
-    expect.objectContaining({ mainPlan: true }),
-  );
-  expect(applyNativeSource).toHaveBeenCalledWith(
-    path.resolve(f.home),
-    "local",
-    "pi",
-    { signal: expect.any(AbortSignal), onEvent: expect.any(Function) },
-  );
-});
-
-test("a restart of local models keeps the model source the person switched to", async () => {
-  const f = await fixture();
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "local-models",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(prepareFoundationServices).mockClear();
-  // A resume after a reboot or an update reads the saved choice.
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result.code).toBe(0);
-  expect(vi.mocked(prepareLocalModels).mock.calls).toHaveLength(2);
-  expect(prepareFoundationServices).toHaveBeenCalledWith(
-    expect.anything(),
-    "local-models",
-    expect.objectContaining({ mainPlan: true }),
-  );
-  expect(applyNativeSource).not.toHaveBeenCalled();
-});
-
 async function saveModelSource(home: string, mode: string, runtime: string) {
   const state = path.join(home, "runtime", "localmodels", "state");
   await privateDirectory(state);
@@ -423,7 +344,7 @@ async function saveModelSource(home: string, mode: string, runtime: string) {
 }
 
 async function restartAfter(
-  setupChoice: "codex" | "local-models",
+  setupChoice: "codex" | "pi",
   source: { mode: string; runtime: string },
   restartRuntime?:
     | Awaited<ReturnType<typeof prepareRuntime>>
@@ -446,12 +367,9 @@ async function restartAfter(
   });
   await saveModelSource(f.home, source.mode, source.runtime);
   vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(prepareFoundationServices).mockClear();
-  vi.mocked(prepareLocalModels).mockClear();
   vi.mocked(prepareRuntime).mockClear();
   vi.mocked(prepareModelGateway).mockClear();
   vi.mocked(restoreByokSource).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
   if (typeof restartRuntime === "function")
     vi.mocked(prepareRuntime).mockImplementation(restartRuntime);
   else if (restartRuntime)
@@ -467,7 +385,7 @@ async function restartAfter(
   return { f, result };
 }
 
-test.each(["codex", "local-models"] as const)(
+test.each(["codex", "pi"] as const)(
   "a restart mounts a BYOK source switched to after choosing %s",
   async (setupChoice) => {
     // BYOK needs no runtime sign-in, so a pending one never holds a resume.
@@ -488,96 +406,10 @@ test.each(["codex", "local-models"] as const)(
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(applyNativeSource).not.toHaveBeenCalled();
-    expect(prepareLocalModels).not.toHaveBeenCalled();
-    expect(prepareFoundationServices).toHaveBeenCalledWith(
-      expect.anything(),
-      setupChoice,
-      expect.objectContaining({ mainPlan: false }),
-    );
     expect(prepareModelGateway).toHaveBeenCalledWith(
       expect.anything(),
       { runtime: "pi", modelSource: "byok" },
       expect.anything(),
-    );
-  },
-);
-
-test.each(["byok", "subscription"] as const)(
-  "upgrading an instance whose model source was switched to %s leaves local models stopped",
-  async (mode) => {
-    const f = await fixture();
-    vi.mocked(prepareRuntime).mockResolvedValue({
-      code: 0,
-      state: "ready",
-      message: "ok",
-    });
-    await installNativeSource({
-      home: f.home,
-      repo: f.repo,
-      name: "native-upgrade-switched",
-      setupChoice: "local-models",
-      signal: new AbortController().signal,
-      onEvent: () => {},
-    });
-    await saveModelSource(f.home, mode, "claude");
-    vi.mocked(prepareFoundationServices).mockClear();
-    vi.mocked(prepareModelGateway).mockClear();
-    vi.mocked(prepareLocalModels).mockClear();
-    vi.mocked(applyNativeSource).mockClear();
-    vi.mocked(restoreByokSource).mockClear();
-    // A version upgrade (--resume on a newer checkout) passes no setupChoice.
-    const upgraded = await installNativeSource({
-      home: f.home,
-      repo: f.repo,
-      name: "native-upgrade-switched",
-      signal: new AbortController().signal,
-      onEvent: () => {},
-    });
-    expect(upgraded.code).toBe(0);
-    expect(prepareLocalModels).not.toHaveBeenCalled();
-    expect(applyNativeSource).not.toHaveBeenCalled();
-    expect(prepareFoundationServices).toHaveBeenCalledWith(
-      expect.anything(),
-      "local-models",
-      expect.objectContaining({ mainPlan: false }),
-    );
-    if (mode === "byok") {
-      expect(restoreByokSource).toHaveBeenCalledTimes(1);
-      expect(prepareModelGateway).toHaveBeenCalledWith(
-        expect.anything(),
-        { runtime: "claude", modelSource: "byok" },
-        expect.anything(),
-      );
-    } else {
-      expect(restoreByokSource).not.toHaveBeenCalled();
-      expect(prepareModelGateway).toHaveBeenCalledWith(
-        expect.anything(),
-        "claude",
-        expect.anything(),
-      );
-    }
-    vi.mocked(prepareFoundationServices).mockClear();
-    // Explicitly choosing local models again via Set Up Again restores them.
-    const explicit = await installNativeSource({
-      home: f.home,
-      repo: f.repo,
-      name: "native-upgrade-switched",
-      setupChoice: "local-models",
-      signal: new AbortController().signal,
-      onEvent: () => {},
-    });
-    expect(explicit.code).toBe(0);
-    expect(prepareLocalModels).toHaveBeenCalledTimes(1);
-    expect(prepareFoundationServices).toHaveBeenCalledWith(
-      expect.anything(),
-      "local-models",
-      expect.objectContaining({ mainPlan: true }),
-    );
-    expect(applyNativeSource).toHaveBeenCalledWith(
-      path.resolve(f.home),
-      "local",
-      "pi",
-      { signal: expect.any(AbortSignal), onEvent: expect.any(Function) },
     );
   },
 );
@@ -665,7 +497,7 @@ test("choosing a subscription again replaces a saved BYOK source", async () => {
   expect(restoreByokSource).not.toHaveBeenCalled();
 });
 
-test("a restart keeps a saved subscription source without re-applying it or unloading local models", async () => {
+test("a restart keeps a saved subscription source without re-applying it", async () => {
   const { result } = await restartAfter("codex", {
     mode: "subscription",
     runtime: "codex",
@@ -673,7 +505,6 @@ test("a restart keeps a saved subscription source without re-applying it or unlo
   expect(result.code).toBe(0);
   expect(applyNativeSource).not.toHaveBeenCalled();
   expect(restoreByokSource).not.toHaveBeenCalled();
-  expect(restoreLocalModels).not.toHaveBeenCalled();
   expect(prepareModelGateway).toHaveBeenCalledWith(
     expect.anything(),
     "codex",
@@ -681,232 +512,27 @@ test("a restart keeps a saved subscription source without re-applying it or unlo
   );
 });
 
-test("a subscription restart or update restores previously loaded library models and reports them", async () => {
-  const f = await fixture();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ok",
+test("a restart moves a local model source an earlier release saved to the chosen runtime's own", async () => {
+  const { f, result } = await restartAfter("codex", {
+    mode: "local",
+    runtime: "pi",
   });
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "claude",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  await saveModelSource(f.home, "subscription", "claude");
-  await writeResumeLocalModels(f.home, ["spark-x2.6-4b:Q4_K_M"]);
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
-  vi.mocked(restoreLocalModels).mockImplementationOnce(async (_inst, opts) => {
-    opts.onRestored?.(["spark-x2.6-4b:Q4_K_M"]);
-    return undefined;
-  });
-
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    externalComputer: true,
-    degradeLocalModels: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsRestored: true,
-      restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
-    },
-  });
-  expect(applyNativeSource).not.toHaveBeenCalled();
-  expect(restoreLocalModels).toHaveBeenCalledTimes(1);
-});
-
-test("a BYOK restart mounts BYOK before restoring previously loaded library models", async () => {
-  const f = await fixture();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ok",
-  });
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "codex",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  await saveModelSource(f.home, "byok", "pi");
-  await writeResumeLocalModels(f.home, ["spark-x2.6-4b:Q4_K_M"]);
-  const order: string[] = [];
-  vi.mocked(restoreByokSource).mockImplementationOnce(async () => {
-    order.push("byok");
-    return undefined;
-  });
-  vi.mocked(restoreLocalModels).mockImplementationOnce(async (_inst, opts) => {
-    order.push("local");
-    opts.onRestored?.(["spark-x2.6-4b:Q4_K_M"]);
-    return undefined;
-  });
-  vi.mocked(applyNativeSource).mockClear();
-
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result).toMatchObject({
-    code: 0,
-    details: {
-      localModelsRestored: true,
-      restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
-    },
-  });
-  expect(order).toEqual(["byok", "local"]);
-  expect(applyNativeSource).not.toHaveBeenCalled();
-});
-
-test("an explicit setup choice clears any stale post-stop local model resume record", async () => {
-  const f = await fixture();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ok",
-  });
-  await writeResumeLocalModels(f.home, ["spark-x2.6-4b:Q4_K_M"]);
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "codex",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(await readResumeLocalModels(f.home)).toBeUndefined();
-});
-
-test("a cold resume in local-models mode restores models from resume-models.json even when model-source.json is absent", async () => {
-  const f = await fixture();
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "local-models",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  await writeResumeLocalModels(f.home, ["spark-x2.6-4b:Q4_K_M"]);
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(prepareLocalModels).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
-  vi.mocked(restoreLocalModels).mockImplementationOnce(async (_inst, opts) => {
-    opts.onRestored?.(["spark-x2.6-4b:Q4_K_M"]);
-    return undefined;
-  });
-
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result).toMatchObject({
-    code: 0,
-    details: {
-      localModelsRestored: true,
-      restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
-    },
-  });
-  expect(prepareLocalModels).toHaveBeenCalledTimes(1);
-  expect(restoreLocalModels).toHaveBeenCalledTimes(1);
-  expect(applyNativeSource).not.toHaveBeenCalled();
-});
-
-test("a legacy subscription restart without model-source.json preserves source apply when idle and avoids unloading when local models are pending", async () => {
-  const f = await fixture();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ok",
-  });
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "codex",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  // No model-source.json on disk and no pending local models: creates
-  // model-source.json via source apply --mode subscription.
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
-  const migrated = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(migrated.code).toBe(0);
+  expect(result.code).toBe(0);
+  expect(vi.mocked(prepareRuntime).mock.calls[0]?.[0]).toBe("codex");
   expect(applyNativeSource).toHaveBeenCalledWith(
     path.resolve(f.home),
     "subscription",
     "codex",
     { signal: expect.any(AbortSignal), onEvent: expect.any(Function) },
   );
-  expect(restoreLocalModels).not.toHaveBeenCalled();
-
-  // With pending local models and still no model-source.json: skips
-  // subscription source apply so active local models are not unloaded.
-  await writeResumeLocalModels(f.home, ["spark-x2.6-4b:Q4_K_M"]);
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
-  const preserved = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(preserved.code).toBe(0);
-  expect(applyNativeSource).not.toHaveBeenCalled();
-  expect(restoreLocalModels).toHaveBeenCalledTimes(1);
-});
-
-test("a restart keeps a saved local source as before", async () => {
-  const { result } = await restartAfter("local-models", {
-    mode: "local",
-    runtime: "pi",
-  });
-  expect(result.code).toBe(0);
-  expect(prepareLocalModels).toHaveBeenCalled();
-  expect(prepareFoundationServices).toHaveBeenCalledWith(
-    expect.anything(),
-    "local-models",
-    expect.objectContaining({ mainPlan: true }),
-  );
   expect(prepareModelGateway).toHaveBeenCalledWith(
     expect.anything(),
-    "local-models",
+    "codex",
     expect.anything(),
   );
-  expect(applyNativeSource).not.toHaveBeenCalled();
-  expect(restoreByokSource).not.toHaveBeenCalled();
-  expect(restoreLocalModels).not.toHaveBeenCalled();
 });
 
-test("a fresh BYOK install omits --main-plan and prepares the BYOK gateway", async () => {
+test("a fresh BYOK install prepares the BYOK gateway", async () => {
   const f = await fixture();
   vi.mocked(prepareByokRuntime).mockResolvedValue({
     code: 0,
@@ -929,268 +555,11 @@ test("a fresh BYOK install omits --main-plan and prepares the BYOK gateway", asy
     onEvent: () => {},
   });
   expect(result.code).toBe(0);
-  expect(prepareFoundationServices).toHaveBeenCalledWith(
-    expect.anything(),
-    "claude",
-    expect.objectContaining({ mainPlan: false }),
-  );
   expect(prepareModelGateway).toHaveBeenCalledWith(
     expect.anything(),
     { runtime: "claude", modelSource: "byok" },
     expect.anything(),
   );
-});
-test("a cold resume restores an adopted stack local model when setup-choice is local-models and setup binding is ready", async () => {
-  const f = await fixture();
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "local-models",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  const planId = "a".repeat(64);
-  const localmodelsRoot = path.join(f.home, "runtime", "localmodels");
-  const state = path.join(localmodelsRoot, "state");
-  await privateDirectory(state);
-  await atomicPrivate(
-    path.join(localmodelsRoot, "plan.json"),
-    JSON.stringify({ schema: "localmodels.stack-plan/v1", plan_id: planId }),
-  );
-  await atomicPrivate(
-    path.join(state, "model-source.json"),
-    JSON.stringify({
-      schema: "localmodels.model-source/v1",
-      mode: "local",
-      runtime: "pi",
-      runtime_model: "localmodels/localmodels-agent",
-      model_label: "Qwen3.8 27B",
-      gateway_url: "http://127.0.0.1:18480",
-      environment: {},
-    }),
-  );
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(prepareLocalModels).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
-  const actualLocalModels =
-    await vi.importActual<typeof import("./local-models.js")>(
-      "./local-models.js",
-    );
-  const localmodelsCalls: string[][] = [];
-  const fakeLocalmodels = vi.fn(async (_home: string, args: string[]) => {
-    localmodelsCalls.push(args);
-    if (args[0] === "setup" && args[1] === "binding") {
-      return {
-        code: 0,
-        stdout: JSON.stringify({
-          schema: "localmodels.stack-binding/v1",
-          planId,
-          ready: true,
-          pi: {
-            executable: "/mock/pi",
-            configFingerprint: "b".repeat(64),
-            environment: { PI_CODING_AGENT_DIR: "/mock/pi-agent" },
-          },
-        }),
-        stderr: "",
-      };
-    }
-    if (args[0] === "library" && args[1] === "status") {
-      return {
-        code: 0,
-        stdout: JSON.stringify({
-          schema: "localmodels.library-status/v1",
-          models: [
-            {
-              id: "qwen3.8-27b:UD-Q4_K_M",
-              state: "idle",
-              pi_model: "localmodels/localmodels-agent",
-            },
-          ],
-        }),
-        stderr: "",
-      };
-    }
-    if (args[0] === "library" && args[1] === "load") {
-      return { code: 0, stdout: "", stderr: "" };
-    }
-    return { code: 0, stdout: "{}", stderr: "" };
-  });
-  vi.mocked(restoreLocalModels).mockImplementationOnce((instance, options) =>
-    actualLocalModels.restoreLocalModels(instance, options, {
-      localmodels: fakeLocalmodels,
-    }),
-  );
-
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result.code).toBe(0);
-  expect(
-    (result.details as { localModelsDegraded?: unknown }).localModelsDegraded,
-  ).toBeUndefined();
-  expect(prepareLocalModels).toHaveBeenCalledTimes(1);
-  expect(restoreLocalModels).toHaveBeenCalledTimes(1);
-  expect(localmodelsCalls.map((args) => `${args[0]} ${args[1]}`)).toEqual([
-    "setup binding",
-    "library status",
-    "library load",
-  ]);
-  expect(localmodelsCalls[2]?.slice(0, 3)).toEqual([
-    "library",
-    "load",
-    "qwen3.8-27b:UD-Q4_K_M",
-  ]);
-  expect(applyNativeSource).toHaveBeenCalledWith(
-    path.resolve(f.home),
-    "local",
-    "pi",
-    expect.objectContaining({
-      model: "qwen3.8-27b:UD-Q4_K_M",
-      signal: expect.any(AbortSignal),
-      onEvent: expect.any(Function),
-    }),
-    expect.objectContaining({ localmodels: fakeLocalmodels }),
-  );
-  expect(restoreByokSource).not.toHaveBeenCalled();
-});
-test("a cold resume with setup-choice local-models does not treat a stale BYOK sentinel runtime_model as a local library model", async () => {
-  const f = await fixture();
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "local-models",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  const state = path.join(f.home, "runtime", "localmodels", "state");
-  await privateDirectory(state);
-  await atomicPrivate(
-    path.join(state, "model-source.json"),
-    JSON.stringify({
-      schema: "localmodels.model-source/v1",
-      mode: "local",
-      runtime: "pi",
-      runtime_model: "localmodels/localmodels-byok",
-      model_label: null,
-      gateway_url: "http://127.0.0.1:18480",
-      environment: {},
-    }),
-  );
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(prepareLocalModels).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
-
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result.code).toBe(0);
-  expect(
-    (result.details as { localModelsDegraded?: unknown }).localModelsDegraded,
-  ).toBeUndefined();
-  expect(prepareLocalModels).toHaveBeenCalledTimes(1);
-  expect(restoreLocalModels).not.toHaveBeenCalled();
-  expect(applyNativeSource).not.toHaveBeenCalled();
-});
-test("a cold resume preserves a saved local model source even when setup-choice is a subscription runtime", async () => {
-  const f = await fixture();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ok",
-  });
-  await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    setupChoice: "codex",
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  const state = path.join(f.home, "runtime", "localmodels", "state");
-  await privateDirectory(state);
-  await atomicPrivate(
-    path.join(state, "model-source.json"),
-    JSON.stringify({
-      schema: "localmodels.model-source/v1",
-      mode: "local",
-      runtime: "pi",
-      runtime_model:
-        "localmodels-library/localmodels-lib-qwen3-8-27b/Qwen3.8-27B-UD-Q4_K_M",
-      model_label: "Qwen3.8 27B",
-      gateway_url: "http://127.0.0.1:18480",
-      environment: {},
-    }),
-  );
-  vi.mocked(applyNativeSource).mockClear();
-  vi.mocked(prepareLocalModels).mockClear();
-  vi.mocked(prepareRuntime).mockClear();
-  vi.mocked(restoreLocalModels).mockClear();
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 4,
-    state: "action_required",
-    message: "sign in later",
-    details: { code: "RUNTIME_AUTH_REQUIRED" },
-  });
-
-  const result = await installNativeSource({
-    home: f.home,
-    repo: f.repo,
-    name: "native-flow",
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(result.code).toBe(0);
-  expect(vi.mocked(prepareRuntime).mock.calls[0]?.[0]).toBe("pi");
-  expect(vi.mocked(prepareRuntime).mock.calls[0]?.[1]?.reuseInstalled).toBe(
-    true,
-  );
-  expect(restoreLocalModels).toHaveBeenCalled();
-  expect(applyNativeSource).not.toHaveBeenCalled();
-  expect(restoreByokSource).not.toHaveBeenCalled();
-});
-
-test("a cold resume degrades a saved local library model failure into localModelsDegraded without blocking startup", async () => {
-  vi.mocked(restoreLocalModels).mockResolvedValueOnce({
-    code: 1,
-    state: "failed",
-    message: "Could not reload local model qwen3.8-27b:UD-Q4_K_M: Out of VRAM.",
-    details: { code: "LOAD_NO_ROOM" },
-  });
-  const { result } = await restartAfter(
-    "codex",
-    {
-      mode: "local",
-      runtime: "pi",
-    },
-    undefined,
-    { resume: true },
-  );
-  expect(result).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsDegraded: {
-        code: "LOAD_NO_ROOM",
-        message:
-          "Could not reload local model qwen3.8-27b:UD-Q4_K_M: Out of VRAM.",
-      },
-    },
-  });
-  expect(applyNativeSource).not.toHaveBeenCalled();
 });
 test("only TeamHub's process gets the server identity key", async () => {
   const f = await fixture();
@@ -1518,7 +887,7 @@ test("a move to a new checkout that fails before the restart leaves the services
     code: 4,
     state: "action_required",
     message: "The upstream stack is not ready.",
-    details: { code: "LOCAL_MODELS_RECOVERY_REQUIRED" },
+    details: { code: "RUNTIME_ACTION_FAILED" },
   });
   vi.mocked(runProcess).mockClear();
   vi.mocked(startNativeProcess).mockClear();
@@ -1772,12 +1141,12 @@ test("abort before pre-stop leaves running node-services and web untouched", asy
     }
     return false;
   });
-  vi.mocked(prepareFoundationServices).mockImplementationOnce(
+  vi.mocked(prepareModelGateway).mockImplementationOnce(
     async (_current, _choice, options) => {
       sharedSignal = options.signal;
       signalReady();
       await onPreStopInspectEntered;
-      throw new Error("foundation failed");
+      throw new Error("gateway failed");
     },
   );
 
@@ -1795,7 +1164,7 @@ test("abort before pre-stop leaves running node-services and web untouched", asy
     state: "failed",
     details: { stage: "runtime" },
   });
-  expect(outcome.message).toContain("foundation failed");
+  expect(outcome.message).toContain("gateway failed");
   expect(stopNativeProcess).not.toHaveBeenCalled();
   expect(startNativeProcess).not.toHaveBeenCalled();
   expect(f.running.has("teamhub")).toBe(true);
@@ -2981,7 +2350,7 @@ for (const keys of [{}, { SONIOX_API_KEY: "soniox-1" }] as Record<
     expect(events).not.toContain("soniox-1");
   });
 
-test("LiveKit holds its port before the model controller chooses one", async () => {
+test("LiveKit holds its port before the model gateway chooses one", async () => {
   const f = await fixture();
   const livekit = net.createServer();
   const modelController = net.createServer();
@@ -3010,10 +2379,10 @@ test("LiveKit holds its port before the model controller chooses one", async () 
     if (!livekit.listening) await listen(livekit, settings.httpPort);
     f.running.add("livekit");
   });
-  vi.mocked(prepareFoundationServices).mockImplementation(async (instance) => {
+  vi.mocked(prepareModelGateway).mockImplementation(async (instance) => {
     if (modelController.listening) return;
     const settings = (await actual.readLiveKitSettings(instance.root))!;
-    // Force the allocation observed on a cold setup: the controller gets
+    // Force the allocation observed on a cold setup: the gateway gets
     // LiveKit's assigned port whenever LiveKit has not bound it yet.
     try {
       await listen(modelController, settings.httpPort);
@@ -3037,7 +2406,7 @@ test("LiveKit holds its port before the model controller chooses one", async () 
     expect(controllerAddress).not.toEqual(livekitAddress);
 
     // On a retry after a later startup failure, roll back only the LiveKit
-    // this run started; keep the controller and reuse the original port.
+    // this run started; keep the gateway and reuse the original port.
     const instanceRoot = path.join(f.home, "instances", "native-flow");
     await stopNativeProcess(instanceRoot, "livekit");
     vi.mocked(prepareModelGateway).mockRejectedValueOnce(
@@ -3056,7 +2425,7 @@ test("LiveKit holds its port before the model controller chooses one", async () 
   }
 });
 
-test("an overlapped setup binds LiveKit before the runtime branch prepares foundation services", async () => {
+test("an overlapped setup binds LiveKit before the runtime branch prepares the model gateway", async () => {
   const f = await fixture();
   const actual = await vi.importActual<typeof import("./native-livekit.js")>(
     "./native-livekit.js",
@@ -3067,14 +2436,14 @@ test("an overlapped setup binds LiveKit before the runtime branch prepares found
     livekit: path.join(f.home, "voice", "livekit-server"),
   });
   const order: string[] = [];
-  // A slow bind gives a racing runtime branch time to reach the controller.
+  // A slow bind gives a racing runtime branch time to reach the gateway.
   vi.mocked(startNativeLiveKit).mockImplementation(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     f.running.add("livekit");
     order.push("livekit bound");
   });
-  vi.mocked(prepareFoundationServices).mockImplementation(async () => {
-    order.push("foundations ensure");
+  vi.mocked(prepareModelGateway).mockImplementation(async () => {
+    order.push("gateway");
   });
   const events: InstallerEvent[] = [];
   vi.mocked(prepareRuntime).mockResolvedValue({
@@ -3091,7 +2460,7 @@ test("an overlapped setup binds LiveKit before the runtime branch prepares found
     onEvent: (event) => events.push(event),
   });
   expect(result.code, result.message).toBe(0);
-  expect(order).toEqual(["livekit bound", "foundations ensure"]);
+  expect(order).toEqual(["livekit bound", "gateway"]);
   const servicesRunning = events.findIndex(
     (event) =>
       event.kind === "stage" &&
@@ -3261,11 +2630,11 @@ test("cold first install defers voice tools extraction, reserves LiveKit HTTP po
   });
 
   let liveKitHttpPort: number | undefined;
-  let portStateDuringFoundation: "free" | "in_use" | undefined;
-  vi.mocked(prepareFoundationServices).mockImplementation(async (instance) => {
+  let portStateDuringGateway: "free" | "in_use" | undefined;
+  vi.mocked(prepareModelGateway).mockImplementation(async (instance) => {
     const liveKitSettings = (await actual.readLiveKitSettings(instance.root))!;
     liveKitHttpPort = liveKitSettings.httpPort;
-    portStateDuringFoundation = await tryBind(liveKitHttpPort);
+    portStateDuringGateway = await tryBind(liveKitHttpPort);
   });
 
   const order: string[] = [];
@@ -3311,7 +2680,7 @@ test("cold first install defers voice tools extraction, reserves LiveKit HTTP po
   expect(startNativeLiveKit).not.toHaveBeenCalled();
   expect(portStateDuringRuntime).toBe("in_use");
   expect(await portStateAtLaunch).toBe("in_use");
-  expect(portStateDuringFoundation).toBe("in_use");
+  expect(portStateDuringGateway).toBe("in_use");
   expect(await portStateAtCommit).toBe("free");
   expect(order).toEqual(["reclaim", "launch", "commit"]);
   expect(commit).toHaveBeenCalledTimes(1);
@@ -3368,9 +2737,9 @@ test("cold install rollback releases LiveKit port reservation and aborts backgro
   });
 
   let reservedPort: number | undefined;
-  vi.mocked(prepareFoundationServices).mockImplementation(async (instance) => {
+  vi.mocked(prepareModelGateway).mockImplementation(async (instance) => {
     reservedPort = (await actual.readLiveKitSettings(instance.root))!.httpPort;
-    throw new Error("foundation failed");
+    throw new Error("gateway failed");
   });
 
   const commit = vi.fn();
@@ -4088,100 +3457,69 @@ test("fresh-install overlap preserves RUNTIME_AUTH_REQUIRED without aborting ser
   );
 });
 
-for (const failingStep of [
-  "prepareFoundationServices",
-  "prepareModelGateway",
-] as const)
-  test(`fresh-install overlap reports runtime when ${failingStep} fails after account starts`, async () => {
-    const f = await fixture();
-    vi.mocked(prepareRuntime).mockResolvedValue({
-      code: 0,
-      state: "ready",
-      message: "ready",
-    });
-    let resolveOwnerStarted!: () => void;
-    const ownerStarted = new Promise<void>((resolve) => {
-      resolveOwnerStarted = resolve;
-    });
-    const baseRun = vi.mocked(runProcess).getMockImplementation()!;
-    vi.mocked(runProcess).mockImplementation(async (command, args, options) => {
-      if (args.includes("owner")) {
-        resolveOwnerStarted();
-        return new Promise((_resolve, reject) => {
-          const abort = () => {
-            try {
-              options?.signal?.throwIfAborted();
-            } catch (error) {
-              reject(error);
-            }
-          };
-          if (options?.signal?.aborted) abort();
-          else options?.signal?.addEventListener("abort", abort);
-        });
-      }
-      return baseRun(command, args, options);
-    });
-    if (failingStep === "prepareFoundationServices") {
-      vi.mocked(prepareFoundationServices).mockImplementation(async () => {
-        await ownerStarted;
-        throw new Error("foundation services failed");
-      });
-    } else {
-      vi.mocked(prepareFoundationServices).mockImplementation(async () => {
-        await ownerStarted;
-      });
-      vi.mocked(prepareModelGateway).mockImplementation(async () => {
-        throw new Error("model gateway failed");
-      });
-    }
-    const events: InstallerEvent[] = [];
-    const failed = await installNativeSource({
-      ...f,
-      name:
-        failingStep === "prepareFoundationServices"
-          ? "native-flow-overlap-foundation"
-          : "native-flow-overlap-gateway",
-      setupChoice: "pi",
-      externalComputer: true,
-      signal: new AbortController().signal,
-      onEvent: (event) => events.push(event),
-    });
-    expect(failed).toMatchObject({
-      code: 1,
-      state: "failed",
-      details: { stage: "runtime" },
-    });
-    expect(failed.message).toContain(
-      failingStep === "prepareFoundationServices"
-        ? "foundation services failed"
-        : "model gateway failed",
-    );
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        kind: "stage",
-        stage: "runtime",
-        state: "failed",
-      }),
-    );
-    expect(events).not.toContainEqual(
-      expect.objectContaining({
-        kind: "stage",
-        stage: "account",
-        state: "failed",
-      }),
-    );
-    if (failingStep === "prepareModelGateway") {
-      expect(events).toContainEqual(
-        expect.objectContaining({
-          kind: "log",
-          stage: "runtime",
-          message: expect.stringContaining(
-            "Preparing foundation services took",
-          ),
-        }),
-      );
-    }
+test("fresh-install overlap reports runtime when prepareModelGateway fails after account starts", async () => {
+  const f = await fixture();
+  vi.mocked(prepareRuntime).mockResolvedValue({
+    code: 0,
+    state: "ready",
+    message: "ready",
   });
+  let resolveOwnerStarted!: () => void;
+  const ownerStarted = new Promise<void>((resolve) => {
+    resolveOwnerStarted = resolve;
+  });
+  const baseRun = vi.mocked(runProcess).getMockImplementation()!;
+  vi.mocked(runProcess).mockImplementation(async (command, args, options) => {
+    if (args.includes("owner")) {
+      resolveOwnerStarted();
+      return new Promise((_resolve, reject) => {
+        const abort = () => {
+          try {
+            options?.signal?.throwIfAborted();
+          } catch (error) {
+            reject(error);
+          }
+        };
+        if (options?.signal?.aborted) abort();
+        else options?.signal?.addEventListener("abort", abort);
+      });
+    }
+    return baseRun(command, args, options);
+  });
+  vi.mocked(prepareModelGateway).mockImplementation(async () => {
+    await ownerStarted;
+    throw new Error("model gateway failed");
+  });
+  const events: InstallerEvent[] = [];
+  const failed = await installNativeSource({
+    ...f,
+    name: "native-flow-overlap-gateway",
+    setupChoice: "pi",
+    externalComputer: true,
+    signal: new AbortController().signal,
+    onEvent: (event) => events.push(event),
+  });
+  expect(failed).toMatchObject({
+    code: 1,
+    state: "failed",
+    details: { stage: "runtime" },
+  });
+  expect(failed.message).toContain("model gateway failed");
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      kind: "stage",
+      stage: "runtime",
+      state: "failed",
+    }),
+  );
+  expect(events).not.toContainEqual(
+    expect.objectContaining({
+      kind: "stage",
+      stage: "account",
+      state: "failed",
+    }),
+  );
+});
 
 test("fresh-install overlap reports account when account provisioning fails", async () => {
   const f = await fixture();
@@ -4558,11 +3896,6 @@ test("checkout switch orders runtime, migrate, and LiveKit, then runs local stac
     order.push("livekit");
   });
 
-  vi.mocked(prepareFoundationServices).mockImplementationOnce(async () => {
-    expect(liveKitBound).toBe(true);
-    order.push("foundation");
-  });
-
   // Bidirectional barrier proves prepareModelGateway and startNativeProcess
   // run concurrently: sequential execution in either order would deadlock.
   let markGatewayEntered!: () => void;
@@ -4579,6 +3912,8 @@ test("checkout switch orders runtime, migrate, and LiveKit, then runs local stac
   });
 
   vi.mocked(prepareModelGateway).mockImplementationOnce(async () => {
+    expect(liveKitBound).toBe(true);
+    order.push("gateway");
     markGatewayEntered();
     await serviceStartEntered;
     await gatewayReleased;
@@ -4645,7 +3980,7 @@ test("checkout switch orders runtime, migrate, and LiveKit, then runs local stac
 
   expect(outcome.code, outcome.message).toBe(0);
   expect(startNativeLiveKit).toHaveBeenCalledTimes(1);
-  expect(order).toEqual(["runtime", "migrate", "livekit", "foundation"]);
+  expect(order).toEqual(["runtime", "migrate", "livekit", "gateway"]);
   expect((await loadInstance({ name, home: f.home }))?.releaseDir).toBe(repoB);
   expect(events).toContainEqual(
     expect.objectContaining({
@@ -4692,7 +4027,6 @@ for (const failureKind of ["throw", "outcome"] as const)
     await cp(f.repo, next, { recursive: true });
 
     vi.mocked(runProcess).mockClear();
-    vi.mocked(prepareFoundationServices).mockClear();
     vi.mocked(prepareModelGateway).mockClear();
     vi.mocked(startNativeProcess).mockClear();
 
@@ -4715,7 +4049,7 @@ for (const failureKind of ["throw", "outcome"] as const)
         code: 4,
         state: "action_required",
         message: "The runtime is not ready.",
-        details: { code: "LOCAL_MODELS_RECOVERY_REQUIRED" },
+        details: { code: "RUNTIME_ACTION_FAILED" },
       };
     });
 
@@ -4742,7 +4076,7 @@ for (const failureKind of ["throw", "outcome"] as const)
         state: "action_required",
         message: "The runtime is not ready.",
         details: {
-          code: "LOCAL_MODELS_RECOVERY_REQUIRED",
+          code: "RUNTIME_ACTION_FAILED",
           stage: "runtime",
         },
       });
@@ -4752,7 +4086,6 @@ for (const failureKind of ["throw", "outcome"] as const)
         .mocked(runProcess)
         .mock.calls.some(([, args]) => args.includes("migrate")),
     ).toBe(false);
-    expect(prepareFoundationServices).not.toHaveBeenCalled();
     expect(prepareModelGateway).not.toHaveBeenCalled();
     expect(startNativeProcess).not.toHaveBeenCalled();
     expect((await loadInstance({ name, home: f.home }))?.releaseDir).toBe(
@@ -4855,7 +4188,7 @@ test("checkout switch gateway failure aborts service startup, drains before roll
 });
 
 for (const failingStage of ["services", "account"] as const)
-  test(`checkout switch ${failingStage} failure aborts local stack branch, drains before rollback, and preserves earlier checkout binding`, async () => {
+  test(`checkout switch ${failingStage} failure aborts gateway branch, drains before rollback, and preserves earlier checkout binding`, async () => {
     const f = await fixture();
     const name = `native-flow-switch-${failingStage}-fail`;
     vi.mocked(prepareRuntime).mockResolvedValue({
@@ -4902,7 +4235,7 @@ for (const failingStage of ["services", "account"] as const)
       });
 
     if (failingStage === "services") {
-      vi.mocked(prepareFoundationServices).mockImplementationOnce(
+      vi.mocked(prepareModelGateway).mockImplementationOnce(
         (_instance, _choice, options) => holdUntilAborted(options.signal),
       );
       const baseStart = vi.mocked(startNativeProcess).getMockImplementation()!;
@@ -4971,95 +4304,6 @@ for (const failingStage of ["services", "account"] as const)
     ).not.toHaveProperty("runtime");
   });
 
-test("checkout switch degraded local-models resume swallows non-abort gateway failure while running in parallel", async () => {
-  const f = await fixture();
-  const name = "native-flow-switch-degraded-local";
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce(undefined);
-  const initial = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "local-models",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(initial.code).toBe(0);
-  const saved = await loadInstance({ name, home: f.home });
-  await stopNativeSource(saved!, new AbortController().signal);
-
-  const next = path.join(f.home, "next");
-  await cp(f.repo, next, { recursive: true });
-  const repoB = await realpath(next);
-
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce({
-    code: 4,
-    state: "action_required",
-    message: "The upstream tool could not verify the local stack binding.",
-    details: {
-      code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      reasons: ["binding-unavailable"],
-    },
-  });
-
-  let markGatewayEntered!: () => void;
-  const gatewayEntered = new Promise<void>((resolve) => {
-    markGatewayEntered = resolve;
-  });
-  let markServiceStartEntered!: () => void;
-  const serviceStartEntered = new Promise<void>((resolve) => {
-    markServiceStartEntered = resolve;
-  });
-  vi.mocked(prepareModelGateway).mockImplementationOnce(async () => {
-    markGatewayEntered();
-    await serviceStartEntered;
-    throw new Error("local model gateway unavailable");
-  });
-  const baseStart = vi.mocked(startNativeProcess).getMockImplementation()!;
-  vi.mocked(startNativeProcess).mockImplementation(async (options) => {
-    markServiceStartEntered();
-    await gatewayEntered;
-    return baseStart(options);
-  });
-
-  const logs: InstallerEvent[] = [];
-  const upgraded = await installNativeSource({
-    ...f,
-    repo: next,
-    name,
-    externalComputer: true,
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: (event) => {
-      if (event.kind === "log") logs.push(event);
-    },
-  });
-
-  expect(upgraded).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "The upstream tool could not verify the local stack binding.",
-        reasons: ["binding-unavailable"],
-      },
-    },
-  });
-  expect((await loadInstance({ name, home: f.home }))?.releaseDir).toBe(repoB);
-  expect(logs).toContainEqual(
-    expect.objectContaining({
-      kind: "log",
-      stage: "runtime",
-      message: expect.stringContaining(
-        "Local model gateway preparation skipped during degraded resume: local model gateway unavailable",
-      ),
-    }),
-  );
-  expect(logs.map((event) => event.message).join("")).toContain(
-    "Linger is starting without local models",
-  );
-});
-
 test("a repeated resume after a successful resume succeeds without provisioning the owner again", async () => {
   const f = await fixture();
   vi.mocked(prepareRuntime).mockResolvedValue({
@@ -5088,167 +4332,6 @@ test("a repeated resume after a successful resume succeeds without provisioning 
   expect(owners()).toBe(afterFirstResume);
 });
 
-test("a cold resume degrades gracefully instead of blocking when local models cannot be verified", async () => {
-  const f = await fixture();
-  const name = "native-flow-local-models-degraded-resume";
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce(undefined);
-  const installed = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "local-models",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(installed.code).toBe(0);
-  const saved = await loadInstance({ name, home: f.home });
-  await stopNativeSource(saved!, new AbortController().signal);
-
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce({
-    code: 4,
-    state: "action_required",
-    message: "The upstream tool could not verify the local stack binding.",
-    details: {
-      code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      reasons: ["binding-unavailable"],
-    },
-  });
-  vi.mocked(prepareModelGateway).mockRejectedValueOnce(
-    new Error("local model gateway unavailable"),
-  );
-  const logs: string[] = [];
-  const resumed = await installNativeSource({
-    ...f,
-    name,
-    externalComputer: true,
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: (event) => {
-      if (event.kind === "log") logs.push(event.message);
-    },
-  });
-  expect(resumed).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "The upstream tool could not verify the local stack binding.",
-        reasons: ["binding-unavailable"],
-      },
-    },
-  });
-  expect(logs.join("")).toContain("Linger is starting without local models");
-});
-
-test("an app update degrades a local model stack an earlier release stopped instead of failing the start", async () => {
-  // A 0.1.6 home that was quit before the update: its deployment is marked
-  // removed in the shared tools directory, so the saved plan cannot come back
-  // and the new kit reports it changed.
-  const f = await fixture();
-  const name = "native-flow-local-models-degraded-update";
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce(undefined);
-  const installed = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "local-models",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(installed.code).toBe(0);
-  const saved = await loadInstance({ name, home: f.home });
-  await stopNativeSource(saved!, new AbortController().signal);
-
-  const changed = {
-    code: 4,
-    state: "action_required" as const,
-    message:
-      "This computer's state or local model runtime changed since the plan was approved (llm, harness).",
-    details: {
-      code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      causeCode: "STACK_PLAN_CHANGED",
-      reasons: ["deployment-unavailable"],
-    },
-  };
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce(changed);
-  vi.mocked(prepareModelGateway).mockRejectedValueOnce(
-    new Error("local model gateway unavailable"),
-  );
-  const updated = await installNativeSource({
-    ...f,
-    name,
-    externalComputer: true,
-    degradeLocalModels: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(updated).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        reasons: ["deployment-unavailable"],
-      },
-    },
-  });
-
-  // Choosing local models again in setup still fails on the same refusal.
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce(changed);
-  const chosen = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "local-models",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(chosen.code).toBe(4);
-});
-
-test("a cold resume degrades gracefully when local model preparation throws", async () => {
-  const f = await fixture();
-  const name = "native-flow-local-models-throw-resume";
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce(undefined);
-  const installed = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "local-models",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(installed.code).toBe(0);
-  const saved = await loadInstance({ name, home: f.home });
-  await stopNativeSource(saved!, new AbortController().signal);
-
-  vi.mocked(prepareLocalModels).mockRejectedValueOnce(
-    new Error("Invalid upstream local model binding."),
-  );
-  vi.mocked(prepareModelGateway).mockRejectedValueOnce(
-    new Error("local model gateway unavailable"),
-  );
-  const resumed = await installNativeSource({
-    ...f,
-    name,
-    externalComputer: true,
-    resume: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(resumed).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "Invalid upstream local model binding.",
-      },
-    },
-  });
-});
-
 test("the system proxy reaches only TeamHub and node-services, and restarts them when it changes", async () => {
   const f = await fixture();
   vi.stubEnv("HTTPS_PROXY", undefined);
@@ -5262,7 +4345,7 @@ test("the system proxy reaches only TeamHub and node-services, and restarts them
       home: f.home,
       repo: f.repo,
       name: "native-flow",
-      setupChoice: "local-models",
+      setupChoice: "pi",
       signal: new AbortController().signal,
       onEvent: () => {},
     });
@@ -5623,7 +4706,6 @@ test("same-checkout cold resume with restored BYOK starts recovery eagerly befor
   });
   expect(initial.code).toBe(0);
   await saveModelSource(f.home, "byok", "pi");
-  await writeResumeLocalModels(f.home, ["spark-x2.6-4b:Q4_K_M"]);
   // Cold same-checkout resume (`!anyServiceRunning`, `!switchingCheckout`)
   // takes the `overlapWithRuntime === true` path.
   f.running.clear();
@@ -5673,20 +4755,15 @@ test("same-checkout cold resume with restored BYOK starts recovery eagerly befor
     restoreEntered();
     await restoreReleased;
     order.push("restore-byok-done");
+    recoveryCompleted = true;
     return {
       code: "BYOK_UNREACHABLE",
       message: "Endpoint did not answer.",
     };
   });
-  vi.mocked(restoreLocalModels).mockImplementationOnce(async (_inst, opts) => {
-    opts.onRestored?.(["spark-x2.6-4b:Q4_K_M"]);
-    recoveryCompleted = true;
-    order.push("restore-local-done");
-    return undefined;
-  });
-  vi.mocked(prepareFoundationServices).mockImplementationOnce(async () => {
+  vi.mocked(prepareModelGateway).mockImplementationOnce(async () => {
     expect(recoveryCompleted).toBe(true);
-    order.push("foundation");
+    order.push("gateway");
   });
 
   const runPromise = installNativeSource({
@@ -5710,8 +4787,6 @@ test("same-checkout cold resume with restored BYOK starts recovery eagerly befor
         code: "BYOK_UNREACHABLE",
         message: "Endpoint did not answer.",
       },
-      localModelsRestored: true,
-      restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
     },
   });
   expect(order.indexOf("restore-byok-entered")).toBeLessThan(
@@ -5720,358 +4795,9 @@ test("same-checkout cold resume with restored BYOK starts recovery eagerly befor
   expect(order.indexOf("restore-byok-entered")).toBeLessThan(
     order.indexOf("livekit"),
   );
-  expect(order.indexOf("restore-local-done")).toBeLessThan(
-    order.indexOf("foundation"),
+  expect(order.indexOf("restore-byok-done")).toBeLessThan(
+    order.indexOf("gateway"),
   );
-});
-
-test("checkout-switching resume with restored BYOK starts recovery eagerly without blocking migrate or services and propagates restored local models", async () => {
-  const f = await fixture();
-  const name = "native-flow-switch-byok-eager";
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  const initial = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "codex",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(initial.code).toBe(0);
-  await saveModelSource(f.home, "byok", "pi");
-  await writeResumeLocalModels(f.home, ["spark-x2.6-4b:Q4_K_M"]);
-
-  const next = path.join(f.home, "next-byok");
-  await cp(f.repo, next, { recursive: true });
-
-  const actualLiveKit = await vi.importActual<
-    typeof import("./native-livekit.js")
-  >("./native-livekit.js");
-  vi.mocked(readLiveKitSettings).mockImplementation(
-    actualLiveKit.readLiveKitSettings,
-  );
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.join(f.home, "voice"),
-    livekit: path.join(f.home, "voice", "livekit-server"),
-  });
-
-  const order: string[] = [];
-  let restoreEntered!: () => void;
-  const onRestoreEntered = new Promise<void>((resolve) => {
-    restoreEntered = resolve;
-  });
-  let releaseRestore!: () => void;
-  const restoreReleased = new Promise<void>((resolve) => {
-    releaseRestore = resolve;
-  });
-  let serviceStartEntered!: () => void;
-  const onServiceStartEntered = new Promise<void>((resolve) => {
-    serviceStartEntered = resolve;
-  });
-  let recoveryCompleted = false;
-
-  const baseRun = vi.mocked(runProcess).getMockImplementation()!;
-  vi.mocked(runProcess).mockImplementation(async (command, args, options) => {
-    if (args.includes("migrate")) {
-      expect(recoveryCompleted).toBe(false);
-      order.push("migrate");
-    }
-    return baseRun(command, args, options);
-  });
-  vi.mocked(startNativeLiveKit).mockImplementationOnce(async () => {
-    f.running.add("livekit");
-    expect(recoveryCompleted).toBe(false);
-    order.push("livekit");
-  });
-  vi.mocked(restoreByokSource).mockImplementationOnce(async () => {
-    order.push("restore-byok-entered");
-    restoreEntered();
-    await onServiceStartEntered;
-    await restoreReleased;
-    return {
-      code: "BYOK_UNREACHABLE",
-      message: "Endpoint did not answer.",
-    };
-  });
-  vi.mocked(restoreLocalModels).mockImplementationOnce(async (_inst, opts) => {
-    opts.onRestored?.(["spark-x2.6-4b:Q4_K_M"]);
-    recoveryCompleted = true;
-    order.push("restore-local-done");
-    return undefined;
-  });
-  vi.mocked(prepareFoundationServices).mockImplementationOnce(async () => {
-    expect(recoveryCompleted).toBe(true);
-    order.push("foundation");
-  });
-  const baseStart = vi.mocked(startNativeProcess).getMockImplementation()!;
-  vi.mocked(startNativeProcess).mockImplementation(async (options) => {
-    serviceStartEntered();
-    await onRestoreEntered;
-    return baseStart(options);
-  });
-
-  let settled = false;
-  const runPromise = installNativeSource({
-    ...f,
-    repo: next,
-    name,
-    externalComputer: true,
-    degradeLocalModels: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  }).then((result) => {
-    settled = true;
-    return result;
-  });
-
-  await onRestoreEntered;
-  await onServiceStartEntered;
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(recoveryCompleted).toBe(false);
-  expect(settled).toBe(false);
-  // saveSourceBinding must wait until background recovery finishes.
-  expect((await loadInstance({ home: f.home, name }))?.source?.repo).toBe(
-    path.resolve(f.repo),
-  );
-  releaseRestore();
-
-  const outcome = await runPromise;
-  expect(outcome).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      byokGateway: {
-        code: "BYOK_UNREACHABLE",
-        message: "Endpoint did not answer.",
-      },
-      localModelsRestored: true,
-      restoredLocalModels: ["spark-x2.6-4b:Q4_K_M"],
-    },
-  });
-  expect(recoveryCompleted).toBe(true);
-  expect((await loadInstance({ home: f.home, name }))?.source?.repo).toBe(
-    path.resolve(next),
-  );
-  expect(order).toEqual([
-    "restore-byok-entered",
-    "migrate",
-    "livekit",
-    "restore-local-done",
-    "foundation",
-  ]);
-});
-
-test("checkout-switching local-models resume starts prepareLocalModels eagerly without blocking migrate or services and preserves degraded warning", async () => {
-  const f = await fixture();
-  const name = "native-flow-switch-local-eager";
-  vi.mocked(prepareLocalModels).mockResolvedValueOnce(undefined);
-  const initial = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "local-models",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(initial.code).toBe(0);
-
-  const next = path.join(f.home, "next-local");
-  await cp(f.repo, next, { recursive: true });
-
-  const actualLiveKit = await vi.importActual<
-    typeof import("./native-livekit.js")
-  >("./native-livekit.js");
-  vi.mocked(readLiveKitSettings).mockImplementation(
-    actualLiveKit.readLiveKitSettings,
-  );
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.join(f.home, "voice"),
-    livekit: path.join(f.home, "voice", "livekit-server"),
-  });
-
-  const order: string[] = [];
-  let localEntered!: () => void;
-  const onLocalEntered = new Promise<void>((resolve) => {
-    localEntered = resolve;
-  });
-  let serviceStartEntered!: () => void;
-  const onServiceStartEntered = new Promise<void>((resolve) => {
-    serviceStartEntered = resolve;
-  });
-  let localFinished = false;
-
-  const baseRun = vi.mocked(runProcess).getMockImplementation()!;
-  vi.mocked(runProcess).mockImplementation(async (command, args, options) => {
-    if (args.includes("migrate")) {
-      expect(localFinished).toBe(false);
-      order.push("migrate");
-    }
-    return baseRun(command, args, options);
-  });
-  vi.mocked(startNativeLiveKit).mockImplementationOnce(async () => {
-    f.running.add("livekit");
-    expect(localFinished).toBe(false);
-    order.push("livekit");
-  });
-  vi.mocked(prepareLocalModels).mockImplementationOnce(async () => {
-    order.push("prepare-local-models");
-    localEntered();
-    await onServiceStartEntered;
-    localFinished = true;
-    throw new Error("Local model stack unreachable.");
-  });
-  const baseStart = vi.mocked(startNativeProcess).getMockImplementation()!;
-  vi.mocked(startNativeProcess).mockImplementation(async (options) => {
-    serviceStartEntered();
-    await onLocalEntered;
-    return baseStart(options);
-  });
-
-  const outcome = await installNativeSource({
-    ...f,
-    repo: next,
-    name,
-    externalComputer: true,
-    degradeLocalModels: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(outcome).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "Local model stack unreachable.",
-      },
-    },
-  });
-  expect(order).toEqual(["prepare-local-models", "migrate", "livekit"]);
-});
-
-test("checkout-switching resume with subscription choice switched to local starts restoreLocalModels eagerly without blocking migrate or services", async () => {
-  const f = await fixture();
-  const name = "native-flow-switch-local-src";
-  vi.mocked(prepareRuntime).mockResolvedValue({
-    code: 0,
-    state: "ready",
-    message: "ready",
-  });
-  const initial = await installNativeSource({
-    ...f,
-    name,
-    setupChoice: "codex",
-    externalComputer: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-  expect(initial.code).toBe(0);
-  await saveModelSource(f.home, "local", "pi");
-
-  const next = path.join(f.home, "next-restored-local");
-  await cp(f.repo, next, { recursive: true });
-
-  const actualLiveKit = await vi.importActual<
-    typeof import("./native-livekit.js")
-  >("./native-livekit.js");
-  vi.mocked(readLiveKitSettings).mockImplementation(
-    actualLiveKit.readLiveKitSettings,
-  );
-  vi.mocked(prepareNativeVoiceTools).mockResolvedValue({
-    bin: path.join(f.home, "voice"),
-    livekit: path.join(f.home, "voice", "livekit-server"),
-  });
-
-  const order: string[] = [];
-  let restoreEntered!: () => void;
-  const onRestoreEntered = new Promise<void>((resolve) => {
-    restoreEntered = resolve;
-  });
-  let releaseRestore!: () => void;
-  const restoreReleased = new Promise<void>((resolve) => {
-    releaseRestore = resolve;
-  });
-  let serviceStartEntered!: () => void;
-  const onServiceStartEntered = new Promise<void>((resolve) => {
-    serviceStartEntered = resolve;
-  });
-  let restoreCompleted = false;
-
-  vi.mocked(prepareRuntime).mockClear();
-  vi.mocked(prepareRuntime).mockImplementationOnce(async () => {
-    order.push("runtime");
-    return { code: 0, state: "ready", message: "ready" };
-  });
-  const baseRun = vi.mocked(runProcess).getMockImplementation()!;
-  vi.mocked(runProcess).mockImplementation(async (command, args, options) => {
-    if (args.includes("migrate")) {
-      expect(restoreCompleted).toBe(false);
-      order.push("migrate");
-    }
-    return baseRun(command, args, options);
-  });
-  vi.mocked(startNativeLiveKit).mockImplementationOnce(async () => {
-    f.running.add("livekit");
-    expect(restoreCompleted).toBe(false);
-    order.push("livekit");
-  });
-  vi.mocked(restoreLocalModels).mockImplementationOnce(async () => {
-    order.push("restore-local");
-    restoreEntered();
-    await onServiceStartEntered;
-    await restoreReleased;
-    restoreCompleted = true;
-    return {
-      code: 1,
-      state: "failed",
-      message: "Saved local model could not reload.",
-    };
-  });
-  const baseStart = vi.mocked(startNativeProcess).getMockImplementation()!;
-  vi.mocked(startNativeProcess).mockImplementation(async (options) => {
-    serviceStartEntered();
-    await onRestoreEntered;
-    return baseStart(options);
-  });
-
-  const runPromise = installNativeSource({
-    ...f,
-    repo: next,
-    name,
-    externalComputer: true,
-    degradeLocalModels: true,
-    signal: new AbortController().signal,
-    onEvent: () => {},
-  });
-
-  await onRestoreEntered;
-  await onServiceStartEntered;
-  expect(restoreCompleted).toBe(false);
-  releaseRestore();
-
-  const outcome = await runPromise;
-  expect(outcome).toMatchObject({
-    code: 0,
-    state: "ready",
-    details: {
-      localModelsDegraded: {
-        code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        message: "Saved local model could not reload.",
-      },
-    },
-  });
-  expect(restoreCompleted).toBe(true);
-  expect(prepareRuntime).toHaveBeenCalledWith(
-    "pi",
-    expect.anything(),
-    expect.anything(),
-  );
-  expect(order).toEqual(["runtime", "restore-local", "migrate", "livekit"]);
 });
 
 test("aborts and drains in-flight runtimeRecovery before rollback when service startup fails", async () => {
@@ -6098,7 +4824,7 @@ test("aborts and drains in-flight runtimeRecovery before rollback when service s
   // Simulate a cold checkout-switching resume so this run starts services and
   // rollback stops them via stopNativeProcess.
   f.running.clear();
-  vi.mocked(prepareFoundationServices).mockClear();
+  vi.mocked(prepareModelGateway).mockClear();
   vi.mocked(stopNativeProcess).mockClear();
 
   const order: string[] = [];
@@ -6161,7 +4887,6 @@ test("aborts and drains in-flight runtimeRecovery before rollback when service s
     repo: next,
     name,
     externalComputer: true,
-    degradeLocalModels: true,
     signal: new AbortController().signal,
     onEvent: () => {},
   }).then((result) => {
@@ -6187,7 +4912,7 @@ test("aborts and drains in-flight runtimeRecovery before rollback when service s
   expect(outcome.message).toContain("teamhub failed to start");
   expect(recoveryDrained).toBe(true);
   expect(rollbackCalled).toBe(true);
-  expect(prepareFoundationServices).not.toHaveBeenCalled();
+  expect(prepareModelGateway).not.toHaveBeenCalled();
   expect(f.running.size).toBe(0);
   expect(order).toEqual([
     "recovery-entered",
@@ -6228,7 +4953,7 @@ test("aborts and drains in-flight runtimeRecovery before rollback when migrate f
     // Clear running processes so postgres is recorded in `started` and stopped
     // during rollback when migrate fails before runParallelTail.
     f.running.clear();
-    vi.mocked(prepareFoundationServices).mockClear();
+    vi.mocked(prepareModelGateway).mockClear();
     vi.mocked(stopNativeProcess).mockClear();
 
     const order: string[] = [];
@@ -6294,7 +5019,6 @@ test("aborts and drains in-flight runtimeRecovery before rollback when migrate f
       repo: next,
       name,
       externalComputer: true,
-      degradeLocalModels: true,
       signal: new AbortController().signal,
       onEvent: () => {},
     }).then((result) => {
@@ -6320,7 +5044,7 @@ test("aborts and drains in-flight runtimeRecovery before rollback when migrate f
     expect(outcome.message).toContain("migration failed");
     expect(recoveryDrained).toBe(true);
     expect(rollbackCalled).toBe(true);
-    expect(prepareFoundationServices).not.toHaveBeenCalled();
+    expect(prepareModelGateway).not.toHaveBeenCalled();
     expect(order).toEqual([
       "recovery-entered",
       "migrate-failed",
@@ -6383,7 +5107,6 @@ test("captures an early runtimeRecovery rejection without unhandledRejection and
       repo: next,
       name,
       externalComputer: true,
-      degradeLocalModels: true,
       signal: new AbortController().signal,
       onEvent: () => {},
     });

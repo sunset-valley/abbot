@@ -159,9 +159,9 @@ it("leaves the desktop on the live lookup when no handoff can be made", async ()
   const assemble = vi.spyOn(handoff, "instanceRuntime");
   try {
     const cases = [
-      // BYOK local models install the claude runtime under another choice.
+      // BYOK can install the claude runtime under another choice.
       {
-        setupChoice: "local-models" as const,
+        setupChoice: "pi" as const,
         descriptor: descriptor("claude"),
         outcome: { code: 0, state: "ready", message: "Ready" },
       },

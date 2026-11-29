@@ -21,16 +21,20 @@ storage failures for retained jobs still propagate.
 A closed native sign-in input reports failure without stopping the installer;
 retry starts a new owned login process.
 A start returns the instance's running or queued job; a job that finished its
-run and waits for the person (`waiting_user`, e.g. `LOCAL_MODELS_UNAVAILABLE`)
-is canceled and replaced, so Try Again checks the computer again. A start that
+run and waits for the person (`waiting_user`, e.g. a runtime that needs
+sign-in) is canceled and replaced, so Try Again checks the computer again. A start that
 names another choice (`setupChoice`, or BYOK for another runtime) than the
-active job's is the person's latest choice: it cancels that job (stopping a
-local model download chosen before, which the manager keeps running after the
-desktop quits) and runs once it has ended. The start answers at once with the
+active job's is the person's latest choice: it cancels that job and runs once
+it has ended. The start answers at once with the
 new `queued` job: the earlier job may be in a step that only stops at its end
 (services, account, computer), which can take minutes, so the new job waits for
 it in the background and shutdown or a cancel stops it before it runs. A start
 without a choice follows the active job.
+Setup choices are `codex`, `claude` and `pi`. Desktops from releases that
+offered local models may still send `shareGpu`, `localModelsApproval` and
+`localModelsReplan` in a start or retry body; they are accepted and dropped,
+while a `local-models` choice is refused as invalid. Saved jobs from those
+releases load with the same fields removed and `local-models` read as `pi`.
 An idle desktop-owned manager steps aside when the desktop relaunches the same
 instance with another checkout. Every installation runs natively from the
 source checkout `--source-repo` names. Start failures print their real cause
@@ -51,7 +55,7 @@ stopped services headless, reusing its saved choices; the desktop client runs it
 after a reboot and reads the outcome from the single JSON line on stdout. Cold
 resumes on the same checkout pass `resume: true` (a resume onto another
 checkout omits it and prepares the runtime in full, sequentially) so an already-installed runtime
-is reused after one status check, runtime/foundation preparation overlaps
+is reused after one status check, runtime and gateway preparation overlaps
 service startup, and inspected runtime descriptors are passed directly to
 `instanceRuntime` without a second status probe. It also restarts running
 services when the instance's `user.env` no longer
@@ -59,39 +63,16 @@ matches the configuration they started with, or when `--source-repo` names
 another checkout than the instance's. An instance follows a new checkout only
 once its services are ready on it: until then `instance.json` keeps naming the
 checkout they run from, the new checkout's migrations run only after blocking
-runtime checks are ready (while degraded-tolerant local-model and BYOK recovery
-starts eagerly in the background alongside `release`, `migrate`, and service
-startup and is awaited before local-stack preparation), and a run that
-stops earlier leaves the running services and their schema as they were. A successful
+runtime checks are ready (while BYOK gateway recovery starts eagerly in the
+background alongside `release`, `migrate`, and service startup), and a run
+that stops earlier leaves the running services and their schema as they were. A successful
 outcome's `details.source` names the checkout the services serve from, and
 `details.origin` the origin they serve at, which the run moves when another
-program took the web port. A local model stack whose saved binding is no longer ready and whose saved plan
-inputs still match starts in place with `stack up` first when the binding
-reports a stopped deployment or gateway (`deployment-unavailable` or
-`gateway-unavailable`), so upgrades across `localmodels` kits or retired
-catalog models keep the installed stack running without re-planning; it falls
-back to applying the approved plan again when `stack up` fails or another
-binding reason (such as `pi-extensions-unavailable` from a Pi an earlier
-localmodels installed without extension support) remains. Only a plan the
-person approved is ever applied, and a stack still not ready ends
-`LOCAL_MODELS_RECOVERY_REQUIRED` with the binding's reason codes in
-`details.reasons` (exposed on jobs as `errorReasons`) and any upstream stack
-guard or plan error code in `details.causeCode` (exposed on jobs as
-`errorCauseCode`). When the services already run, resume mounts a saved BYOK
-gateway first (`restoreByokSource`, since `source apply --mode byok` unloads
-local models before mounting BYOK) and then restores any local stack and
-previously loaded library models (`restoreLocalModels`), reporting any BYOK
-failure in `details.byokGateway`, any local-model failure in
-`details.localModelsDegraded`, and any reloaded models or revived stack in
-`details.localModelsRestored` / `details.restoredLocalModels` without failing
-the resume or letting a failure in one block restoring the other, so the person
-can still reach the workspace and the Models page. Resource-choice mismatches
-omit stale binding reason codes so Quick Install still triggers a replan. Both
-same-version resume and version upgrades from the saved setup choice leave the
-Quick Install stack stopped when `model-source.json` was switched to
-`subscription` or `byok` while still restoring any library models that were
-loaded before quit, crash, reboot, or upgrade stop (without switching
-`model-source.json`).
+program took the web port. When the services already run, resume mounts a
+saved BYOK gateway (`restoreByokSource`) and reports a failure in
+`details.byokGateway` without failing the resume, so the person can still
+reach the workspace. A `model-source.json` that an older release left on
+`local` gets the chosen runtime's own source instead.
 A failed installation records the stage that caused it, even when native
 checkout preparation and runtime setup ran in parallel. A BYOK mount failure
 belongs to runtime and keeps the redacted provider error in the job.
@@ -104,10 +85,10 @@ long for Pi without long paths; `RUNTIME_ACTION_FAILED`;
 `GET /api/instances/{name}/runtime` (runtime and localmodels tool paths), so
 the desktop's Computer follows them. The HTTP lookup writes one JSON line to
 stderr, `{"event":"installer.runtime_lookup_timings","instance",...,"timings"}`,
-whose `timings` holds `config`, `runtime`, `localModels`, `tool` and `total`
+whose `timings` holds `config`, `runtime`, `tool` and `total`
 in ms; the `--resume` outcome carries the same object as
 `runtimeLookupTimings` whenever the lookup ran, plus `resumeTimings`
-(`path`, `probeMs`, optional `restoreLocalModelsMs` / `restoreByokGatewayMs` /
+(`path`, `probeMs`, optional `restoreByokGatewayMs` /
 `coldStartMs`, and `totalMs`), and logs `Resume timings (<path>, ms): ...`
 on stderr. The desktop logs `runtimeLookupTimings` (from both the HTTP lookup
 stderr event and `--resume`) at info as `local_server.installer_runtime_timings`,
@@ -135,17 +116,17 @@ manager the desktop started for that instance (its `/api/stop` cancels a
 running job) and the instance's services, deletes nothing, and prints one
 JSON line with what failed. It needs nothing beside `installer.js`, so
 setup can run it from a copy on an earlier release's `Linger.exe`. It also
-stops what the pinned localmodels kit runs for each home: the model
-library's running loads (cancelled) and loaded models, the model controller, and the stack with its
-gateway (`stopLocalmodels`), forwards `options.log` into `stopNativeSource`,
+stops what the pinned localmodels kit runs for each home: the BYOK gateway,
+plus the model library, model controller and stack a home upgraded from a
+release with local models may still run (`stopLocalmodels`), forwards `options.log` into `stopNativeSource`,
 and logs durations for the `manager`, `services`, and `localmodels` stop stages.
 
 `--stop-local-models` is the desktop's quit: in the default home and the
-location `desktop/local-server.json` names, it cancels the model library's
-running loads, unloads its loaded models and stops the stack with the gateway the localmodels tool
-started, and keeps the services and the model controller running. It
-holds each home's local model lock (`withLocalModelsLock`) while it stops,
-so the next launch's restore waits for it; a home whose lock a deployment
+location `desktop/local-server.json` names, it stops the BYOK gateway the
+localmodels tool started (and any model library loads or stack an upgraded
+home still runs), and keeps the services running. It holds each home's
+local model lock (`withLocalModelsLock`, which the Computer Daemon also
+probes) while it stops, so the next launch's BYOK restore waits for it; a home whose lock a deployment
 holds is skipped with a log line. Taking the lock retries a busy lock for up
 to 2 s, because the Computer Daemon probes it for a moment after it starts. A kit that is present but fails verification
 is a stop failure, so the helper logs the repair guidance, prints a JSON
@@ -182,10 +163,9 @@ instance when they open it. Fresh native installs and same-checkout cold resumes
 overlap `migrate`, `services`, and `account` with `runtime` while holding
 `services`/`account` completion until both branches succeed; upgrades and live
 re-runs keep blocking `runtime` checks and `migrate` sequential first, then
-overlap foundation and gateway preparation with service startup after
-`bindLiveKit()`, while degraded-tolerant local-model/BYOK recovery starts
-eagerly in the background alongside `release`, `migrate`, and `services` on both
-paths and is awaited before local-stack preparation (and drained on abort).
+overlap gateway preparation with service startup after `bindLiveKit()`, while
+BYOK gateway recovery starts eagerly in the background alongside `release`,
+`migrate`, and `services` on both paths (and is drained on abort).
 
 Run `make check-installer`; verify UI process behavior with an isolated
 browser context and retain masked evidence. Never stop a user's existing stack

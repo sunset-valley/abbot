@@ -406,14 +406,12 @@ it("includes resumeTimings in the --resume stdout JSON line alongside runtime fi
   const resumeTimings = {
     path: "warm" as const,
     probeMs: 12,
-    restoreLocalModelsMs: 5,
     restoreByokGatewayMs: 3,
     totalMs: 25,
   };
   const runtimeLookupTimings = {
     config: 1,
     runtime: 2,
-    localModels: 3,
     tool: 4,
     total: 10,
   };

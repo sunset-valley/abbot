@@ -60,31 +60,8 @@ beforeEach(() => {
     const data =
       path === "/api/setup"
         ? {
-            hardware: {
-              platform: "darwin",
-              arch: "arm64",
-              totalMemoryBytes: 16 * 1024 ** 3,
-              diskFreeBytes: 100 * 1024 ** 3,
-              gpus: [],
-            },
-            choices: ["local-models", "codex", "claude", "pi"],
+            choices: ["codex", "claude", "pi"],
             recommendation: "codex",
-            localModels: {
-              eligible: false,
-              reasons: [
-                { code: "linux_required", message: "" },
-                { code: "ram_below_minimum", message: "" },
-              ],
-              selectedGpuIndex: null,
-              estimate: {
-                model: "qwen3.8-27b",
-                downloadBytes: 22 * 1024 ** 3,
-                diskBytes: 60 * 1024 ** 3,
-                memoryBytes: 60 * 1024 ** 3,
-                durationSeconds: { min: 1800, max: 7200 },
-                assumption: "Estimate",
-              },
-            },
             runtimes: ["codex", "claude", "pi"].map((choice) => ({
               choice,
               installed: false,
@@ -414,18 +391,4 @@ it("identifies native source in the same setup flow", async () => {
   render(<App />);
   await screen.findByText(/Source development · Native/);
   expect(screen.queryByRole("button", { name: "Open Docker" })).toBeNull();
-});
-
-it("leaves GPU sharing to the installer default without a checkbox", async () => {
-  render(<App />);
-  await screen.findByRole("radiogroup");
-  expect(screen.queryByRole("checkbox", { name: /GPU/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Install Linger/ }));
-  await waitFor(() => {
-    const call = fetchMock.mock.calls.find(
-      ([url, init]) =>
-        String(url).includes("/api/jobs") && init?.method === "POST",
-    );
-    expect(JSON.parse(String(call?.[1]?.body))).not.toHaveProperty("shareGpu");
-  });
 });

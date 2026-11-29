@@ -143,7 +143,7 @@ if (args.includes("--user-keys")) {
   process.exit(0);
 }
 if (args.includes("--stop-local-models")) {
-  // The quit's stop of the local models; its output goes to a log file.
+  // The quit's stop of what the localmodels tool runs; its output goes to a log file.
   fs.writeFileSync(path.join(home, "stop-local-models.json"), JSON.stringify({ args, runAsNode: process.env.ELECTRON_RUN_AS_NODE }));
   process.stdout.write(JSON.stringify({ failed: [] }) + "\n");
   process.exit(0);
@@ -230,17 +230,6 @@ if (args.includes("--prefetch-bifrost")) {
       LINGER_COMPUTER_DAEMON: process.env.LINGER_COMPUTER_DAEMON,
     }),
   );
-  const hardware = { totalMemoryBytes: 64 * 1024 ** 3, diskFreeBytes: 200 * 1024 ** 3, gpus: [{ name: "RTX 4090" }] };
-  const eligible = !fs.existsSync(path.join(target, "small-computer"));
-  const modelFile = path.join(target, "inspect-model");
-  const modelName = fs.existsSync(path.join(target, "unnamed-model"))
-    ? ""
-    : fs.existsSync(modelFile)
-      ? fs.readFileSync(modelFile, "utf8").trim()
-      : "qwen3-8b";
-  const estimate = eligible
-    ? { model: modelName, downloadBytes: 6 * 1024 ** 3, diskBytes: 1024 ** 2, memoryBytes: 12 * 1024 ** 3 }
-    : { model: "", downloadBytes: null, diskBytes: null, memoryBytes: null };
   if (fs.existsSync(path.join(home, "tool-download"))) {
     // The first check downloads the localmodels tool, counted before the report.
     process.stdout.write(JSON.stringify({ event: "download", completed: 5, total: 10 }) + "\n");
@@ -254,42 +243,11 @@ if (args.includes("--prefetch-bifrost")) {
     process.exit(1);
   }
   process.stderr.write("Checked this computer in 1.5s.\n");
-  const portBlocked = fs.existsSync(path.join(target, "port-in-use"));
-  const oldDriver = !portBlocked && fs.existsSync(path.join(target, "old-driver"));
-  const lowMemory = eligible && !portBlocked && !oldDriver && fs.existsSync(path.join(target, "low-memory"));
-  const reasons = portBlocked
-    ? [{ code: "gateway-port-in-use", message: "Gateway port 8080 is held by another process." }]
-    : oldDriver
-    ? [
-        {
-          code: "cuda-driver-update-required",
-          message: "Driver 535.98 supports CUDA 12.1; requires CUDA >= 12.4.",
-          detectedCudaVersion: "12.1",
-          requiredCudaVersion: "12.4",
-          driverVersion: "535.98",
-        },
-        {
-          code: "cuda-driver-version-unknown",
-          message: "Could not read driver CUDA version.",
-          detectedCudaVersion: "invalid prose",
-          requiredCudaVersion: "12.4",
-          driverVersion: "[N/A]",
-        },
-      ]
-    : eligible
-    ? lowMemory
-      ? [{ code: "free-memory-required", message: "Close other programs before installing.", freeBytes: 2899102924, requiredBytes: 13689304433 }]
-      : []
-    : [{ code: "facts-unavailable", message: "nvidia-smi was not found" }];
-  // With the plan priced on capacity or temporarily blocked, the installer recommends a runtime.
-  const recommendation = eligible && !lowMemory && !oldDriver && !portBlocked ? "local-models" : "codex";
-  const local = {
-    eligible: eligible && !lowMemory && !oldDriver && !portBlocked,
-    state: portBlocked || oldDriver || lowMemory ? "blocked-now" : eligible ? "ready" : "unavailable",
-    ...(lowMemory ? { basis: "capacity", memory: { ramAvailableBytes: 2899102924, ramRequiredBytes: 13689304433 } } : {}),
-  };
-  const finalEstimate = oldDriver || portBlocked ? { model: "", downloadBytes: null, diskBytes: null, memoryBytes: null } : estimate;
-  process.stdout.write(JSON.stringify({ hardware, localModels: { ...local, reasons, estimate: finalEstimate }, recommendation }) + "\n");
+  const recommendationFile = path.join(target, "inspect-recommendation");
+  const recommendation = fs.existsSync(recommendationFile)
+    ? fs.readFileSync(recommendationFile, "utf8").trim()
+    : "codex";
+  process.stdout.write(JSON.stringify({ choices: ["codex", "claude", "pi"], runtimes: [], recommendation }) + "\n");
   process.exit(0);
 } else {
 fs.mkdirSync(path.join(home, "installer"), { recursive: true });
@@ -411,7 +369,7 @@ const DONE = {
 const installerApi = (
   jobs: Record<string, unknown>[] = [],
   finish: Record<string, unknown> | Record<string, unknown>[] = DONE,
-  setup: Response = Response.json({ recommendation: "local-models" }),
+  setup: Response = Response.json({ recommendation: "pi" }),
   running: Record<string, unknown> | Record<string, unknown>[] = {
     state: "running",
     stage: "images",
@@ -1211,7 +1169,8 @@ describe("LocalServerModule", () => {
   });
 
   it("names the runtime Auto chose, and installs another one instead", async () => {
-    // Auto resolves to the local model, which runs on Pi.
+    // Auto resolves to Pi; an installation an older installer set up with
+    // local models names that choice, which ran on Pi.
     const api = installerApi();
     api.runtime.setupChoice = "local-models";
     api.runtime.login = {
@@ -2427,7 +2386,7 @@ describe("LocalServerModule", () => {
     }
   });
 
-  it("checks once whether this computer can serve a local model", async () => {
+  it("checks once which AI runtime the installer recommends here", async () => {
     const info = vi.spyOn(silentLog, "info");
     const f = fixture({ checkout: "/src" });
     // The app's own Node runs the check; the Node runtime is not needed.
@@ -2436,24 +2395,14 @@ describe("LocalServerModule", () => {
       force: true,
     });
     await f.host.start();
-    expect(f.module.status().localModels).toEqual({ state: "unchecked" });
+    expect(f.module.status().inspection).toEqual({ state: "unchecked" });
     f.module.inspect();
-    expect(f.module.status().localModels).toEqual({ state: "checking" });
+    expect(f.module.status().inspection).toEqual({ state: "checking" });
     f.module.inspect();
     await waitForInstaller(() =>
-      expect(f.module.status().localModels).toEqual({
+      expect(f.module.status().inspection).toEqual({
         state: "checked",
-        eligible: true,
-        memoryBytes: 64 * 1024 ** 3,
-        diskFreeBytes: 200 * 1024 ** 3,
-        gpu: "RTX 4090",
-        model: {
-          name: "qwen3-8b",
-          downloadBytes: 6 * 1024 ** 3,
-          diskBytes: 1024 ** 2,
-          memoryBytes: 12 * 1024 ** 3,
-        },
-        recommendation: "local-models",
+        recommendation: "codex",
       }),
     );
     expect(inspectArgs(f.home)).toEqual([
@@ -2480,7 +2429,7 @@ describe("LocalServerModule", () => {
     await f.host.start();
     f.module.inspect();
     await waitForInstaller(() =>
-      expect(f.module.status().localModels).toEqual({ state: "unavailable" }),
+      expect(f.module.status().inspection).toEqual({ state: "unavailable" }),
     );
     expect(warn).toHaveBeenCalledWith(
       "local_server.inspect_failed",
@@ -2503,63 +2452,30 @@ describe("LocalServerModule", () => {
     await f.host.start();
     f.module.inspect();
     await waitForInstaller(() =>
-      expect(f.module.status().localModels).toEqual({
+      expect(f.module.status().inspection).toEqual({
         state: "checking",
         download: { completed: 5, total: 10 },
       }),
     );
     writeFileSync(path.join(f.home, "tool-ready"), "");
     await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
+      expect(f.module.status().inspection).toMatchObject({
         state: "checked",
-        recommendation: "local-models",
-      }),
-    );
-  });
-
-  it("does not recommend a local model it cannot name", async () => {
-    const f = fixture({ checkout: "/src" }, {}, (home) => {
-      mkdirSync(home, { recursive: true });
-      writeFileSync(path.join(home, "unnamed-model"), "");
-    });
-    await f.host.start();
-    f.module.inspect();
-    await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
-        state: "checked",
-        eligible: false,
-      }),
-    );
-    expect(f.module.status().localModels).not.toHaveProperty("recommendation");
-  });
-
-  it("reports a computer too small for a local model", async () => {
-    const info = vi.spyOn(silentLog, "info");
-    const f = fixture({ checkout: "/src" }, {}, (home) => {
-      mkdirSync(home, { recursive: true });
-      writeFileSync(path.join(home, "small-computer"), "");
-    });
-    await f.host.start();
-    f.module.inspect();
-    await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
-        state: "checked",
-        eligible: false,
-        reasons: [{ code: "facts-unavailable" }],
         recommendation: "codex",
       }),
     );
-    expect(f.module.status().localModels).not.toHaveProperty("model");
-    // The page gets the code only; the tool's words go to the log.
-    expect(JSON.stringify(f.module.status())).not.toContain("nvidia-smi");
-    expect(info).toHaveBeenCalledWith(
-      "local_server.inspected",
-      expect.objectContaining({
-        eligible: false,
-        reasons: ["facts-unavailable: nvidia-smi was not found"],
-      }),
+  });
+
+  it("drops a recommendation this version does not offer", async () => {
+    const f = fixture({ checkout: "/src" }, {}, (home) => {
+      mkdirSync(home, { recursive: true });
+      writeFileSync(path.join(home, "inspect-recommendation"), "local-models");
+    });
+    await f.host.start();
+    f.module.inspect();
+    await waitForInstaller(() =>
+      expect(f.module.status().inspection).toEqual({ state: "checked" }),
     );
-    info.mockRestore();
   });
 
   it("passes the resolved login-shell environment only to setup inspection and keeps it out of BYOK, setup server, and resume", async () => {
@@ -2588,9 +2504,9 @@ describe("LocalServerModule", () => {
     await installFixture.host.start();
     installFixture.module.inspect();
     await waitForInstaller(() =>
-      expect(installFixture.module.status().localModels).toMatchObject({
+      expect(installFixture.module.status().inspection).toMatchObject({
         state: "checked",
-        eligible: true,
+        recommendation: "codex",
       }),
     );
     const seenInspect = JSON.parse(
@@ -2682,161 +2598,6 @@ describe("LocalServerModule", () => {
     await resumeFixture.host.stop("quit");
   });
 
-  it("marks checked Inkling 2 Mini models with featuredInkling using the shared matcher", async () => {
-    const f = fixture({ checkout: "/src" }, {}, (home) => {
-      mkdirSync(home, { recursive: true });
-      writeFileSync(
-        path.join(home, "inspect-model"),
-        "thinkingmachines/Inkling-2-Mini",
-      );
-    });
-    await f.host.start();
-    f.module.inspect();
-    await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
-        state: "checked",
-        eligible: true,
-        model: {
-          name: "thinkingmachines/Inkling-2-Mini",
-          featuredInkling: true,
-        },
-      }),
-    );
-  });
-
-  it("forwards validated CUDA driver versions without leaking tool prose", async () => {
-    const info = vi.spyOn(silentLog, "info");
-    const f = fixture({ checkout: "/src" }, {}, (home) => {
-      mkdirSync(home, { recursive: true });
-      writeFileSync(path.join(home, "old-driver"), "");
-    });
-    await f.host.start();
-    f.module.inspect();
-    await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
-        state: "checked",
-        eligible: false,
-        reasons: [
-          {
-            code: "cuda-driver-update-required",
-            detectedCudaVersion: "12.1",
-            requiredCudaVersion: "12.4",
-            driverVersion: "535.98",
-          },
-          {
-            code: "cuda-driver-version-unknown",
-            requiredCudaVersion: "12.4",
-          },
-        ],
-        recommendation: "codex",
-      }),
-    );
-    const serialized = JSON.stringify(f.module.status());
-    expect(serialized).not.toContain("invalid prose");
-    expect(serialized).not.toContain("Driver 535.98 supports CUDA 12.1");
-    expect(info).toHaveBeenCalledWith(
-      "local_server.inspected",
-      expect.objectContaining({
-        eligible: false,
-        reasons: [
-          "cuda-driver-update-required: Driver 535.98 supports CUDA 12.1; requires CUDA >= 12.4.",
-          "cuda-driver-version-unknown: Could not read driver CUDA version.",
-        ],
-      }),
-    );
-    info.mockRestore();
-  });
-
-  it("holds a local model that needs free memory until a check finds it", async () => {
-    const info = vi.spyOn(silentLog, "info");
-    const f = fixture({ checkout: "/src" }, {}, (home) => {
-      mkdirSync(home, { recursive: true });
-      writeFileSync(path.join(home, "low-memory"), "");
-    });
-    await f.host.start();
-    f.module.inspect();
-    await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
-        state: "checked",
-        eligible: false,
-        blockedNow: true,
-        freeMemory: {
-          ramAvailableBytes: 2899102924,
-          ramRequiredBytes: 13689304433,
-        },
-        model: { name: "qwen3-8b" },
-        reasons: [
-          {
-            code: "free-memory-required",
-            freeBytes: 2899102924,
-            requiredBytes: 13689304433,
-          },
-        ],
-        recommendation: "codex",
-      }),
-    );
-    expect(info).toHaveBeenCalledWith(
-      "local_server.inspected",
-      expect.objectContaining({ eligible: false, blocked_now: true }),
-    );
-    // The person closed other programs and checks again.
-    rmSync(path.join(f.home, "low-memory"));
-    f.module.recheck();
-    expect(f.module.status().localModels).toEqual({ state: "checking" });
-    await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
-        state: "checked",
-        eligible: true,
-        recommendation: "local-models",
-      }),
-    );
-    expect(f.module.status().localModels).not.toHaveProperty("blockedNow");
-    expect(f.module.status().localModels).not.toHaveProperty("freeMemory");
-    info.mockRestore();
-  });
-
-  it("marks localModels blockedNow even when plan is null (such as gateway-port-in-use)", async () => {
-    const f = fixture({ checkout: "/src" }, {}, (home) => {
-      mkdirSync(home, { recursive: true });
-      writeFileSync(path.join(home, "port-in-use"), "");
-    });
-    await f.host.start();
-    f.module.inspect();
-    await waitForInstaller(() =>
-      expect(f.module.status().localModels).toMatchObject({
-        state: "checked",
-        eligible: false,
-        blockedNow: true,
-        reasons: [{ code: "gateway-port-in-use" }],
-        recommendation: "codex",
-      }),
-    );
-    expect(f.module.status().localModels).not.toHaveProperty("model");
-    await f.host.stop("quit");
-  });
-
-  it("approves the deployment of the chosen local model", async () => {
-    const api = installerApi([], {
-      state: "waiting_user",
-      errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-      localModelsPlan: { planId: "a".repeat(64) },
-    });
-    api.runtime.setupChoice = "local-models";
-    const f = fixture(withCheckout, {}, checkout, api);
-    await f.host.start();
-    await f.module.begin({ runtime: "local" });
-    expect(f.api.created).toEqual([
-      expect.objectContaining({
-        setupChoice: "local-models",
-      }),
-    ]);
-    expect(f.api.retried).toEqual([{ localModelsApproval: "a".repeat(64) }]);
-    expect(f.module.status().phase).toBe("ready");
-    // The local model runs on Pi, so the Computer prefers Pi.
-    expect(f.host.ctx.config.get().preferredRuntime).toBe("pi");
-    await f.host.stop("quit");
-  });
-
   it("waits out a slow runtime lookup, says what it waits on and finishes", async () => {
     const restore = fakeClock();
     try {
@@ -2922,276 +2683,16 @@ describe("LocalServerModule", () => {
     }
   });
 
-  it("asks for a new local model plan after a stopped deployment", async () => {
-    const f = fixture(
-      withCheckout,
-      {},
-      checkout,
-      installerApi([], {
-        state: "waiting_user",
-        errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      }),
-    );
-    await f.host.start();
-    await f.module.begin({ runtime: "local" });
-    expect(f.api.retried).toEqual([{ localModelsReplan: true }]);
-    expect(f.module.status().phase).toBe("ready");
-    await f.host.stop("quit");
-  });
-
-  it("does not replan on binding-unavailable and reports the structured reason", async () => {
-    const f = fixture(
-      withCheckout,
-      {},
-      checkout,
-      installerApi([], {
-        state: "waiting_user",
-        errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-        errorReasons: ["binding-unavailable"],
+  it("shows the installer's message for a failed job without double periods", () => {
+    expect(
+      formatInstallJobFailure({
         message:
-          "The upstream tool could not verify the local stack binding: Restore the existing install and try again.",
+          "Pi's configuration cannot be read safely. Restore the existing install and try again.. Existing resources were preserved.",
       }),
+    ).toBe(
+      "Pi's configuration cannot be read safely. Restore the existing install and try again. Existing resources were preserved.",
     );
-    await f.host.start();
-    await expect(f.module.begin({ runtime: "local" })).rejects.toThrow(
-      "The local model stack couldn't be checked. Local model setup couldn't finish or verify this computer's local model state and Pi configuration. Check folder permissions or repair the existing installation and try again, or choose another AI runtime.",
-    );
-    expect(f.api.retried).toEqual([]);
-    await f.host.stop("quit");
-  });
-
-  it("reports a repairable setup or verification error without double periods for LOCAL_MODELS_RECOVERY_REQUIRED", () => {
-    const formatted = formatInstallJobFailure({
-      errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      message:
-        "The upstream tool could not verify the local stack binding: Pi's configuration or this computer's state cannot be read safely. Restore the existing install and try again.. Existing resources were preserved.",
-    });
-    expect(formatted).not.toContain("can't run the local model");
-    expect(formatted).toContain(
-      "couldn't finish or verify this computer's local model state and Pi configuration",
-    );
-    expect(formatted).toContain("Check folder permissions or repair");
-    expect(formatted).not.toContain("..");
-    expect(formatted).toContain(
-      "Restore the existing install and try again. Existing resources were preserved.",
-    );
-
-    const withReason = formatInstallJobFailure({
-      errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      message: "The upstream tool could not verify the local stack binding.",
-      errorReasons: ["binding-unavailable"],
-    });
-    expect(withReason).toBe(
-      "The local model stack couldn't be checked. Local model setup couldn't finish or verify this computer's local model state and Pi configuration. Check folder permissions or repair the existing installation and try again, or choose another AI runtime.",
-    );
-  });
-
-  it("asks to free memory only when no local model fits", async () => {
-    const f = fixture(
-      withCheckout,
-      {},
-      checkout,
-      installerApi([], {
-        state: "waiting_user",
-        errorCode: "LOCAL_MODELS_UNAVAILABLE",
-      }),
-    );
-    await f.host.start();
-    await expect(f.module.begin({ runtime: "local" })).rejects.toThrow(
-      "Close other programs to free memory",
-    );
-    await f.host.stop("quit");
-  });
-
-  it("reports Hub reachability and disk failures accurately without blaming memory", async () => {
-    for (const [causeCode, expected, forbidden] of [
-      [
-        "HUB_UNREACHABLE",
-        "Couldn't reach the model download service",
-        "free memory",
-      ],
-      ["DISK_INSUFFICIENT", "enough free disk space", "free memory"],
-      [
-        "GPU_CONFLICT",
-        "Choose another AI runtime and try again.",
-        "free memory",
-      ],
-      [
-        "STACK_PLAN_FAILED",
-        "Choose another AI runtime and try again.",
-        "free memory",
-      ],
-      ["MEMORY_INSUFFICIENT", "Close other programs to free memory", "disk"],
-    ] as const) {
-      const f = fixture(
-        withCheckout,
-        {},
-        checkout,
-        installerApi([], {
-          state: "waiting_user",
-          errorCode: "LOCAL_MODELS_UNAVAILABLE",
-          errorCauseCode: causeCode,
-          message: `upstream cause ${causeCode}`,
-        }),
-      );
-      await f.host.start();
-      const failure = f.module.begin({ runtime: "local" });
-      await expect(failure).rejects.toThrow(expected);
-      await expect(failure).rejects.not.toThrow(forbidden);
-      await f.host.stop("quit");
-    }
-  });
-
-  it("retries the approved plan once on interrupted download instead of blind replanning", async () => {
-    const planId = "a".repeat(64);
-    const f = fixture(
-      withCheckout,
-      {},
-      checkout,
-      installerApi(
-        [],
-        [
-          {
-            state: "waiting_user",
-            errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-            localModelsPlan: { planId },
-          },
-          {
-            state: "waiting_user",
-            errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-            errorCauseCode: "STACK_COMPONENT_FAILED",
-            message: "Local model setup failed at: llm.",
-          },
-          DONE,
-        ],
-      ),
-    );
-    await f.host.start();
-    await f.module.begin({ runtime: "local" });
-    expect(f.api.retried).toEqual([
-      { localModelsApproval: planId },
-      { localModelsApproval: planId },
-    ]);
-    expect(f.module.status().phase).toBe("ready");
-    await f.host.stop("quit");
-  });
-
-  it("stops without blind replanning when retrying the approved plan fails again with STACK_COMPONENT_FAILED", async () => {
-    const planId = "a".repeat(64);
-    const f = fixture(
-      withCheckout,
-      {},
-      checkout,
-      installerApi(
-        [],
-        [
-          {
-            state: "waiting_user",
-            errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-            localModelsPlan: { planId },
-          },
-          {
-            state: "waiting_user",
-            errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-            errorCauseCode: "STACK_COMPONENT_FAILED",
-            message: "Local model setup failed at: llm.",
-          },
-          {
-            state: "waiting_user",
-            errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-            errorCauseCode: "STACK_COMPONENT_FAILED",
-            message: "Local model setup failed at: llm.",
-          },
-        ],
-      ),
-    );
-    await f.host.start();
-    const failure = f.module.begin({ runtime: "local" });
-    await expect(failure).rejects.toThrow(
-      "Local model download or setup was interrupted",
-    );
-    await expect(failure).rejects.not.toThrow("free memory");
-    expect(f.api.retried).toEqual([
-      { localModelsApproval: planId },
-      { localModelsApproval: planId },
-    ]);
-    await f.host.stop("quit");
-  });
-
-  it("still replans once when an approved plan fails with a non-retryable recovery cause", async () => {
-    for (const causeCode of ["STACK_PLAN_CHANGED", "SEARCH_UNAVAILABLE"]) {
-      const firstPlan = "a".repeat(64);
-      const secondPlan = "b".repeat(64);
-      const f = fixture(
-        withCheckout,
-        {},
-        checkout,
-        installerApi(
-          [],
-          [
-            {
-              state: "waiting_user",
-              errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-              localModelsPlan: { planId: firstPlan },
-            },
-            {
-              state: "waiting_user",
-              errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-              errorCauseCode: causeCode,
-            },
-            {
-              state: "waiting_user",
-              errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-              localModelsPlan: { planId: secondPlan },
-            },
-            DONE,
-          ],
-        ),
-      );
-      await f.host.start();
-      await f.module.begin({ runtime: "local" });
-      expect(f.api.retried).toEqual([
-        { localModelsApproval: firstPlan },
-        { localModelsReplan: true },
-        { localModelsApproval: secondPlan },
-      ]);
-      expect(f.module.status().phase).toBe("ready");
-      await f.host.stop("quit");
-    }
-  });
-
-  it("replans once when STACK_COMPONENT_FAILED arrives without a prior approval in this run", async () => {
-    const replannedPlan = "c".repeat(64);
-    const f = fixture(
-      withCheckout,
-      {},
-      checkout,
-      installerApi(
-        [],
-        [
-          {
-            state: "waiting_user",
-            errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-            errorCauseCode: "STACK_COMPONENT_FAILED",
-            message: "Local model setup failed at: llm.",
-          },
-          {
-            state: "waiting_user",
-            errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-            localModelsPlan: { planId: replannedPlan },
-          },
-          DONE,
-        ],
-      ),
-    );
-    await f.host.start();
-    await f.module.begin({ runtime: "local" });
-    expect(f.api.retried).toEqual([
-      { localModelsReplan: true },
-      { localModelsApproval: replannedPlan },
-    ]);
-    expect(f.module.status().phase).toBe("ready");
-    await f.host.stop("quit");
+    expect(formatInstallJobFailure({})).toBe("The installation stopped");
   });
 
   it("emits local-server.busy while installing and releases it on both success and failure", async () => {
@@ -3199,7 +2700,7 @@ describe("LocalServerModule", () => {
     const ok = fixture(withCheckout, {}, checkout, installerApi());
     ok.bus.on("local-server.busy", (busy) => events.push(busy));
     await ok.host.start();
-    await ok.module.begin({ runtime: "local" });
+    await ok.module.begin({ runtime: "pi" });
     expect(events).toEqual([true, false]);
     await ok.host.stop("quit");
 
@@ -3209,15 +2710,15 @@ describe("LocalServerModule", () => {
       {},
       checkout,
       installerApi([], {
-        state: "waiting_user",
-        errorCode: "LOCAL_MODELS_UNAVAILABLE",
-        errorCauseCode: "HUB_UNREACHABLE",
+        state: "failed",
+        errorCode: "INSTALL_FAILED",
+        message: "The services did not start.",
       }),
     );
     failed.bus.on("local-server.busy", (busy) => events.push(busy));
     await failed.host.start();
-    await expect(failed.module.begin({ runtime: "local" })).rejects.toThrow(
-      "model download service",
+    await expect(failed.module.begin({ runtime: "pi" })).rejects.toThrow(
+      "The services did not start.",
     );
     expect(events).toEqual([true, false]);
     await failed.host.stop("quit");
@@ -3234,43 +2735,19 @@ describe("LocalServerModule", () => {
           instance: LOCAL_INSTANCE,
           createdAt: "2026-11-03T00:00:00Z",
           state: "waiting_user",
-          errorCode: "LOCAL_MODELS_UNAVAILABLE",
+          setupChoice: "pi",
+          errorCode: "RUNTIME_AUTH_REQUIRED",
         },
       ]),
     );
     await f.host.start();
-    await f.module.begin({ runtime: "local" });
+    await f.module.begin({ runtime: "pi" });
     // The stopped attempt is closed first, or the installer hands it back.
     expect(f.api.canceled).toEqual(["job"]);
     expect(f.api.created).toEqual([
-      { instance: LOCAL_INSTANCE, setupChoice: "local-models" },
+      { instance: LOCAL_INSTANCE, setupChoice: "pi" },
     ]);
     expect(f.module.status().phase).toBe("ready");
-    await f.host.stop("quit");
-  });
-
-  it("approves no local model the person did not choose", async () => {
-    const f = fixture(
-      withCheckout,
-      {},
-      checkout,
-      installerApi([], {
-        state: "waiting_user",
-        errorCode: "LOCAL_MODELS_APPROVAL_REQUIRED",
-        localModelsPlan: { planId: "a".repeat(64) },
-        message: "Review the plan before installing.",
-      }),
-    );
-    await f.host.start();
-    const failure = f.module.begin({ runtime: "pi" });
-    await expect(failure).rejects.toThrow("can't run the local model");
-    await expect(failure).rejects.not.toThrow("free memory");
-    // The installer's own reason follows the advice.
-    await expect(failure).rejects.toThrow(
-      "Choose another AI runtime and try again. (Review the plan before installing.)",
-    );
-    expect(f.api.retried).toEqual([]);
-    expect(f.module.status().phase).toBe("failed");
     await f.host.stop("quit");
   });
 
@@ -3332,7 +2809,6 @@ describe("LocalServerModule", () => {
         instance: "desktop",
         config_ms: 1,
         runtime_ms: 2,
-        local_models_ms: 3,
         tool_ms: 4,
         total_ms: 10,
       },
@@ -3455,7 +2931,7 @@ describe("LocalServerModule", () => {
     await f.host.stop("quit");
   });
 
-  it("shows the local model download the installer counts", async () => {
+  it("shows the runtime download the installer counts", async () => {
     const f = fixture(
       withCheckout,
       {},
@@ -3463,7 +2939,7 @@ describe("LocalServerModule", () => {
       installerApi([], undefined, undefined, {
         state: "running",
         stage: "runtime",
-        message: "Downloading the local model…",
+        message: "Downloading Pi…",
         stages: [
           {
             id: "runtime",
@@ -3486,7 +2962,7 @@ describe("LocalServerModule", () => {
     );
     await f.module.begin();
     expect(seen).toContainEqual({
-      label: "Downloading the local model…",
+      label: "Downloading Pi…",
       completed: 4,
       total: 10,
       bytesPerSecond: 2,
@@ -3553,30 +3029,46 @@ describe("LocalServerModule", () => {
   });
 
   it.each([
-    ["a subscription runtime", { runtime: "codex" } as const, "codex"],
-    // The subscription on a computer whose pick is the local model.
-    ["the installer's pick", { runtime: "recommended" } as const, "pi"],
+    ["a subscription runtime", { runtime: "codex" } as const, "pi", "codex"],
+    // The older installer still recommends the local model, which ran on pi.
+    [
+      "the installer's pick",
+      { runtime: "recommended" } as const,
+      "local-models",
+      "pi",
+    ],
+    [
+      "an installer pick this version does not offer",
+      { runtime: "recommended" } as const,
+      "another-runtime",
+      "codex",
+    ],
   ])(
-    "does not follow the local model download after %s is chosen instead",
-    async (_name, plan, setupChoice) => {
-      // The person chose the local model, quit part way through its
-      // download, and chose again; the installer kept that job running.
+    "does not follow an older installer's local model download after %s is chosen",
+    async (_name, plan, recommendation, setupChoice) => {
+      // A release with local models started a download for one, the app
+      // was updated part way through it, and the installer kept that job
+      // running.
       const f = fixture(
         withCheckout,
         {},
         checkout,
-        installerApi([
-          {
-            id: "download",
-            instance: LOCAL_INSTANCE,
-            setupChoice: "local-models",
-            state: "running",
-            stage: "runtime",
-            message: "Downloading the local model…",
-            createdAt: "2026-11-03T00:00:00Z",
-            stages: [{ id: "runtime", state: "running" }],
-          },
-        ]),
+        installerApi(
+          [
+            {
+              id: "download",
+              instance: LOCAL_INSTANCE,
+              setupChoice: "local-models",
+              state: "running",
+              stage: "runtime",
+              message: "Downloading the local model…",
+              createdAt: "2026-11-03T00:00:00Z",
+              stages: [{ id: "runtime", state: "running" }],
+            },
+          ],
+          DONE,
+          Response.json({ recommendation }),
+        ),
       );
       await f.host.start();
       const messages: string[] = [];
@@ -3593,7 +3085,7 @@ describe("LocalServerModule", () => {
     },
   );
 
-  it("installs the local model chosen after a subscription setup", async () => {
+  it("installs another runtime chosen after a subscription setup", async () => {
     const subscription = {
       id: "old",
       instance: LOCAL_INSTANCE,
@@ -3635,9 +3127,9 @@ describe("LocalServerModule", () => {
         ),
       );
       await f.host.start();
-      await f.module.begin({ runtime: "local" });
+      await f.module.begin({ runtime: "claude" });
       expect(f.api.created).toEqual([
-        { instance: LOCAL_INSTANCE, setupChoice: "local-models" },
+        { instance: LOCAL_INSTANCE, setupChoice: "claude" },
       ]);
       expect(f.module.status().phase).toBe("ready");
       await f.host.stop("quit");
@@ -4010,12 +3502,12 @@ describe("LocalServerModule install location", () => {
       try {
         f.module.inspect();
         await waitForInstaller(() =>
-          expect(f.module.status().localModels.state).toBe("checked"),
+          expect(f.module.status().inspection.state).toBe("checked"),
         );
         for (let attempt = 0; attempt < 2; attempt++) {
           await f.module.chooseLocation(picked);
           await waitForInstaller(() =>
-            expect(f.module.status().localModels.state).toBe("checked"),
+            expect(f.module.status().inspection.state).toBe("checked"),
           );
           expect(f.module.status().location.path).toBe(target);
           expect(
@@ -4026,7 +3518,7 @@ describe("LocalServerModule install location", () => {
           if (kind === "nonempty") expect(existsSync(target)).toBe(false);
           await f.module.chooseLocation(null);
           await waitForInstaller(() =>
-            expect(f.module.status().localModels.state).toBe("checked"),
+            expect(f.module.status().inspection.state).toBe("checked"),
           );
         }
       } finally {
@@ -4047,29 +3539,29 @@ describe("LocalServerModule install location", () => {
     try {
       f.module.inspect();
       await waitForInstaller(() =>
-        expect(f.module.status().localModels).toMatchObject({
+        expect(f.module.status().inspection).toMatchObject({
           state: "checked",
-          eligible: true,
+          recommendation: "codex",
         }),
       );
       await expect(f.module.begin()).rejects.toThrow("Disk full");
       expect(f.module.status().phase).toBe("failed");
       mkdirSync(path.join(picked, "instances"), { recursive: true });
-      writeFileSync(path.join(picked, "small-computer"), "");
+      writeFileSync(path.join(picked, "inspect-recommendation"), "claude");
       await f.module.chooseLocation(picked);
       await waitForInstaller(() =>
-        expect(f.module.status().localModels).toMatchObject({
+        expect(f.module.status().inspection).toMatchObject({
           state: "checked",
-          eligible: false,
+          recommendation: "claude",
         }),
       );
       expect(inspectArgs(f.home)).toContain(picked);
-      rmSync(path.join(picked, "small-computer"));
+      rmSync(path.join(picked, "inspect-recommendation"));
       f.module.recheck();
       await waitForInstaller(() =>
-        expect(f.module.status().localModels).toMatchObject({
+        expect(f.module.status().inspection).toMatchObject({
           state: "checked",
-          eligible: true,
+          recommendation: "codex",
         }),
       );
     } finally {
@@ -4077,7 +3569,7 @@ describe("LocalServerModule install location", () => {
     }
   });
 
-  it("checks the folder selected before the first model check", async () => {
+  it("checks the folder selected before the first check", async () => {
     const f = fixture({ checkout: "/src" });
     const picked = path.join(f.root, "models");
     await f.host.start();
@@ -4085,7 +3577,7 @@ describe("LocalServerModule install location", () => {
       await f.module.chooseLocation(picked);
       f.module.inspect();
       await waitForInstaller(() =>
-        expect(f.module.status().localModels.state).toBe("checked"),
+        expect(f.module.status().inspection.state).toBe("checked"),
       );
       expect(inspectArgs(f.home)).toEqual([
         "--home",
@@ -4128,18 +3620,18 @@ describe("LocalServerModule install location", () => {
           ]),
         );
         await waitForInstaller(() =>
-          expect(f.module.status().localModels).toMatchObject({
+          expect(f.module.status().inspection).toMatchObject({
             state: "checked",
-            eligible: true,
+            recommendation: "codex",
           }),
         );
         rmSync(path.join(f.home, "check-fails"), { force: true });
-        writeFileSync(path.join(f.home, "small-computer"), "");
+        writeFileSync(path.join(f.home, "inspect-recommendation"), "claude");
         await f.module.chooseLocation(null);
         await waitForInstaller(() =>
-          expect(f.module.status().localModels).toMatchObject({
+          expect(f.module.status().inspection).toMatchObject({
             state: "checked",
-            eligible: false,
+            recommendation: "claude",
           }),
         );
       } finally {
@@ -4158,7 +3650,7 @@ describe("LocalServerModule install location", () => {
     try {
       f.module.inspect();
       await waitForInstaller(() =>
-        expect(f.module.status().localModels).toEqual({
+        expect(f.module.status().inspection).toEqual({
           state: "checking",
           download: { completed: 5, total: 10 },
         }),
@@ -4177,7 +3669,7 @@ describe("LocalServerModule install location", () => {
       });
       // tool-ready was never created: the check only settled because install aborted it.
       await waitForInstaller(() =>
-        expect(f.module.status().localModels).toEqual({ state: "unchecked" }),
+        expect(f.module.status().inspection).toEqual({ state: "unchecked" }),
       );
       expect(warn).not.toHaveBeenCalledWith(
         "local_server.inspect_failed",
@@ -4199,7 +3691,7 @@ describe("LocalServerModule install location", () => {
     try {
       f.module.inspect();
       await waitForInstaller(() =>
-        expect(f.module.status().localModels).toEqual({
+        expect(f.module.status().inspection).toEqual({
           state: "checking",
           download: { completed: 5, total: 10 },
         }),
@@ -4217,13 +3709,13 @@ describe("LocalServerModule install location", () => {
       });
       // Default-location install succeeds while inspection stays in flight.
       expect(f.module.status().phase).toBe("ready");
-      expect(f.module.status().localModels.state).toBe("checking");
+      expect(f.module.status().inspection.state).toBe("checking");
       // Releasing the tool download lets the same un-aborted inspection finish cleanly.
       writeFileSync(path.join(f.home, "tool-ready"), "");
       await waitForInstaller(() =>
-        expect(f.module.status().localModels).toMatchObject({
+        expect(f.module.status().inspection).toMatchObject({
           state: "checked",
-          eligible: true,
+          recommendation: "codex",
         }),
       );
     } finally {
@@ -4669,7 +4161,7 @@ describe("LocalServerModule install location", () => {
       await waitForInstaller(() =>
         expect(f.module.status().location.freeBytes).toBe(30 * GiB),
       );
-      expect(f.module.status().localModels.state).toBe("checking");
+      expect(f.module.status().inspection.state).toBe("checking");
 
       free = 11 * GiB;
       f.module.recheck();
@@ -4750,7 +4242,7 @@ describe("LocalServerModule after a restart", () => {
     await f.host.stop("quit");
   });
 
-  it("logs the runtime lookup timings a resume outcome carries", async () => {
+  it("logs the runtime lookup timings a resume outcome carries, without stages it does not know", async () => {
     const f = fixture({}, enrolled, (home) => {
       record(home);
       writeFileSync(
@@ -4773,7 +4265,6 @@ describe("LocalServerModule after a restart", () => {
         instance: LOCAL_INSTANCE,
         config_ms: 1,
         runtime_ms: 2,
-        local_models_ms: 3,
         tool_ms: 4,
         total_ms: 10,
       },
@@ -4790,7 +4281,6 @@ describe("LocalServerModule after a restart", () => {
         JSON.stringify({
           config: "1",
           runtime: 2,
-          localModels: 3,
           tool: 4,
           total: 10,
         }),
@@ -4897,7 +4387,7 @@ describe("LocalServerModule after a restart", () => {
     await f.host.stop("quit");
   });
 
-  it("stops the local models when the person quits, without waiting for them", async () => {
+  it("stops what the localmodels tool runs when the person quits, without waiting for it", async () => {
     const stopped = (home: string) => path.join(home, "stop-local-models.json");
     const f = fixture({}, enrolled, record);
     await f.host.start();
@@ -4918,7 +4408,7 @@ describe("LocalServerModule after a restart", () => {
     });
   });
 
-  it("leaves the local models running for an update, and stops none without an installation", async () => {
+  it("leaves the localmodels tool's services running for an update, and stops none without an installation", async () => {
     const update = fixture({}, enrolled, record);
     await update.host.start();
     await waitForInstaller(() =>
@@ -5038,7 +4528,7 @@ describe("LocalServerModule after a restart", () => {
         );
         writeFileSync(
           path.join(home, "resume-runtime.json"),
-          JSON.stringify({ setupChoice: "local-models", environment }),
+          JSON.stringify({ setupChoice: "pi", environment }),
         );
       },
     );
@@ -5199,7 +4689,7 @@ describe("LocalServerModule after a restart", () => {
     const sources = path.join(f.home, "desktop", "source");
     const previous = path.join(sources, "previous");
     const current = path.join(sources, archive.sha256.slice(0, 16));
-    // The move stopped before the restart (the local model was not ready).
+    // The move stopped before the restart (the services did not start).
     writeFileSync(path.join(f.home, "resume-fails"), "");
     await f.host.start();
     await waitForInstaller(() =>
@@ -5486,119 +4976,16 @@ describe("LocalServerModule after a restart", () => {
     await f.host.stop("quit");
   });
 
-  it.each([
-    [
-      "LOCAL_MODELS_RECOVERY_REQUIRED",
-      "Try Again to apply the approved local model plan again, or Set Up Again to review a new plan or choose another AI runtime.",
-    ],
-    [
-      "LOCAL_MODELS_APPROVAL_REQUIRED",
-      "Set Up Again to review the local model plan or choose another AI runtime.",
-    ],
-  ])(
-    "names the action that works when the local model stops a restart (%s)",
-    async (code, action) => {
-      const f = fixture({}, enrolled, (home) => {
-        record(home);
-        writeFileSync(
-          path.join(home, "resume-fails"),
-          JSON.stringify({
-            message: "The local model stack is not ready.",
-            details: { code },
-          }),
-        );
-      });
-      await f.host.start();
-      await waitForInstaller(() =>
-        expect(f.module.status().phase).toBe("failed"),
-      );
-      expect(f.showStartFailed).toHaveBeenCalledWith(
-        `The local model stack is not ready. ${action}`,
-      );
-      await f.host.stop("quit");
-    },
-  );
-
-  it("says why the local model stack is not ready, from its reason code", async () => {
+  it("shows the installer's message when a restart stops on a code this version does not word", async () => {
     const f = fixture({}, enrolled, (home) => {
       record(home);
       writeFileSync(
         path.join(home, "resume-fails"),
         JSON.stringify({
-          message:
-            "The upstream tool could not verify the local stack binding.",
+          message: "The local model stack is not ready.",
           details: {
             code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-            reasons: ["pi-extensions-unavailable", "gateway-unavailable"],
-          },
-        }),
-      );
-    });
-    await f.host.start();
-    await waitForInstaller(() =>
-      expect(f.module.status().phase).toBe("failed"),
-    );
-    expect(f.showStartFailed).toHaveBeenCalledWith(
-      "The local model's Pi can't load extensions, which every Linger run needs. The upstream tool could not verify the local stack binding. Try Again to apply the approved local model plan again, or Set Up Again to review a new plan or choose another AI runtime.",
-    );
-    await f.host.stop("quit");
-  });
-
-  it.each([
-    "STACK_REPLAN_FAILED",
-    "STACK_PLAN_CHANGED",
-    "STACK_APPROVAL_MISMATCH",
-    "STACK_PLAN_INVALID",
-  ])(
-    "guides to Set Up Again when an upgraded client cannot re-apply the saved plan (%s)",
-    async (causeCode) => {
-      const root = tempDirectory();
-      const archive = sourceArchive(root);
-      const f = installedBy(archive);
-      const previous = path.join(f.home, "desktop", "source", "previous");
-      writeFileSync(
-        path.join(f.home, "resume-fails"),
-        JSON.stringify({
-          message:
-            "Local model installation or verification did not finish: The saved local model plan no longer fits this computer's current memory or model catalog. Existing resources were preserved.",
-          details: {
-            code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-            causeCode,
-            reasons: ["deployment-unavailable"],
-          },
-        }),
-      );
-      await f.host.start();
-      await waitForInstaller(() =>
-        expect(f.module.status().phase).toBe("failed"),
-      );
-      expect(f.showStartFailed).toHaveBeenCalledWith(
-        "The local model service isn't running. Local model installation or verification did not finish: The saved local model plan no longer fits this computer's current memory or model catalog. Existing resources were preserved. Set Up Again to review a new plan or choose another AI runtime.",
-      );
-      // The older source record stays in place until the upgrade succeeds.
-      expect(
-        JSON.parse(
-          readFileSync(
-            path.join(f.home, "desktop", "local-server.json"),
-            "utf8",
-          ),
-        ),
-      ).toMatchObject({ repo: previous });
-      await f.host.stop("quit");
-    },
-  );
-
-  it("still offers Try Again when a local model resume failure is transient (STACK_APPLY_LOCKED)", async () => {
-    const f = fixture({}, enrolled, (home) => {
-      record(home);
-      writeFileSync(
-        path.join(home, "resume-fails"),
-        JSON.stringify({
-          message:
-            "Local model installation or verification did not finish: Another local model operation is already running. Existing resources were preserved.",
-          details: {
-            code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-            causeCode: "STACK_APPLY_LOCKED",
+            causeCode: "STACK_REPLAN_FAILED",
             reasons: ["deployment-unavailable"],
           },
         }),
@@ -5609,90 +4996,8 @@ describe("LocalServerModule after a restart", () => {
       expect(f.module.status().phase).toBe("failed"),
     );
     expect(f.showStartFailed).toHaveBeenCalledWith(
-      "The local model service isn't running. Local model installation or verification did not finish: Another local model operation is already running. Existing resources were preserved. Try Again to apply the approved local model plan again, or Set Up Again to review a new plan or choose another AI runtime.",
+      "The local model stack is not ready.",
     );
-    await f.host.stop("quit");
-  });
-
-  it("recovers from an upgrade replan failure through Set Up Again by replanning automatically", async () => {
-    const root = tempDirectory();
-    const archive = sourceArchive(root);
-    const api = installerApi([], {
-      state: "waiting_user",
-      errorCode: "LOCAL_MODELS_RECOVERY_REQUIRED",
-      message: "The saved local model plan no longer fits.",
-    });
-    api.runtime.setupChoice = "local-models";
-    const f = fixture(
-      {
-        sourceArchive: {
-          url: "https://cdn.example/linger.tar.gz",
-          sha256: archive.sha256,
-        },
-        fetch: (async (url: string | URL | Request) => {
-          if (String(url).startsWith("https://cdn.example/"))
-            return new Response(archive.bytes);
-          return new Response(null, { status: 200 });
-        }) as typeof fetch,
-      },
-      enrolled,
-      (home) => {
-        const sources = path.join(home, "desktop", "source");
-        unpackedSource(path.join(sources, "previous"));
-        writeFileSync(
-          path.join(home, "desktop", "local-server.json"),
-          JSON.stringify({
-            home,
-            repo: path.join(sources, "previous"),
-            origin: "http://localhost:3000",
-            version: "0.1.4",
-          }),
-        );
-        writeFileSync(
-          path.join(home, "resume-fails"),
-          JSON.stringify({
-            message:
-              "Local model installation or verification did not finish: The saved local model plan no longer fits this computer's current memory or model catalog. Existing resources were preserved.",
-            details: {
-              code: "LOCAL_MODELS_RECOVERY_REQUIRED",
-              causeCode: "STACK_REPLAN_FAILED",
-              reasons: ["deployment-unavailable"],
-            },
-          }),
-        );
-      },
-      api,
-    );
-    await f.host.start();
-    await waitForInstaller(() =>
-      expect(f.module.status().phase).toBe("failed"),
-    );
-    expect(f.showStartFailed).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "Set Up Again to review a new plan or choose another AI runtime.",
-      ),
-    );
-    // Set Up Again forgets the stale local-server record and opens setup.
-    const opened = vi.fn();
-    f.bus.on("setup.open", opened);
-    f.bus.emit("local-server.reset");
-    await waitForInstaller(() => expect(opened).toHaveBeenCalledOnce());
-    expect(existsSync(path.join(f.home, "desktop", "local-server.json"))).toBe(
-      false,
-    );
-    // Re-installing with local models replans automatically and finishes on
-    // the upgraded client's source package.
-    await f.module.begin({ runtime: "local" });
-    expect(f.api.retried).toEqual([{ localModelsReplan: true }]);
-    expect(f.module.status().phase).toBe("ready");
-    expect(
-      JSON.parse(
-        readFileSync(path.join(f.home, "desktop", "local-server.json"), "utf8"),
-      ),
-    ).toMatchObject({
-      repo: path.join(f.home, "desktop", "source", archive.sha256.slice(0, 16)),
-      version: APP_VERSION,
-    });
     await f.host.stop("quit");
   });
 
@@ -9192,10 +8497,10 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
       remote.module.inspect();
       dev.module.inspect();
       await waitForInstaller(() =>
-        expect(remote.module.status().localModels.state).toBe("checked"),
+        expect(remote.module.status().inspection.state).toBe("checked"),
       );
       await waitForInstaller(() =>
-        expect(dev.module.status().localModels.state).toBe("checked"),
+        expect(dev.module.status().inspection.state).toBe("checked"),
       );
       expect(fetchMock).not.toHaveBeenCalled();
       expect(existsSync(path.join(remote.home, "desktop", "source"))).toBe(
@@ -9478,7 +8783,7 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
           readPrefetchEvents(fWin.root).some((e) => e.event === "started"),
         ).toBe(true),
       );
-      await fWin.module.begin({ runtime: "local" });
+      await fWin.module.begin({ runtime: "recommended" });
       expect(winExitedBeforeJobCreate).toBe(true);
       expect(
         readPrefetchEvents(fWin.root).some((e) => e.event === "sigterm"),
@@ -9820,7 +9125,7 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
     try {
       fLate.module.inspect();
       await waitForInstaller(() =>
-        expect(fLate.module.status().localModels).toEqual({
+        expect(fLate.module.status().inspection).toEqual({
           state: "checking",
           download: { completed: 5, total: 10 },
         }),
@@ -9829,7 +9134,7 @@ describe("LocalServerModule background pre-staging, Bifrost pre-fetch, and early
       fLate.module.cancelPrestage();
       writeFileSync(path.join(fLate.home, "tool-ready"), "");
       await waitForInstaller(() =>
-        expect(fLate.module.status().localModels.state).toBe("checked"),
+        expect(fLate.module.status().inspection.state).toBe("checked"),
       );
       await delay(80);
       expect(readPrefetchEvents(fLate.root)).toEqual([]);

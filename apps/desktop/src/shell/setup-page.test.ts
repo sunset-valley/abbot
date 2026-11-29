@@ -3,22 +3,16 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isInkling2MiniModelId } from "@linger/service-kit/featured-models";
-import { minNvidiaDriverForCuda } from "@linger/service-kit/nvidia-driver";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Language } from "../i18n/language.js";
 import zhCN from "../i18n/locales/zh-CN.json" with { type: "json" };
 import { localizePage } from "../i18n/page.js";
-import {
-  INKLING_2_MINI_ANNOUNCEMENT_URL,
-  NVIDIA_DRIVER_DOWNLOAD_URL,
-  NVIDIA_DRIVER_GUIDE_URL,
-  type SetupCommand,
-  type SetupLocalAccount,
-  type SetupLocalModelsCheck,
-  type SetupReason,
-  type SetupState,
+import type {
+  SetupCommand,
+  SetupInspection,
+  SetupLocalAccount,
+  SetupState,
 } from "../shared/setup.js";
 
 import { setupMessages } from "./setup.messages.js";
@@ -53,7 +47,7 @@ const state = (
     step: phase === "ready" ? "agents" : "services",
     progress: phase === "ready" ? 1 : 0.5,
     attempt: 1,
-    localModels: { state: "unavailable" },
+    inspection: { state: "unavailable" },
     location: { path: "~/.simplexai", custom: false },
     keys: { composio: false },
     ...(account ? { account } : {}),
@@ -96,10 +90,6 @@ const openPage = async (
   Object.assign(window, {
     matchMedia: () => ({ matches: true }),
     lingerSetup: {
-      featuredAnnouncementUrl: INKLING_2_MINI_ANNOUNCEMENT_URL,
-      nvidiaDriverDownloadUrl: NVIDIA_DRIVER_DOWNLOAD_URL,
-      nvidiaDriverGuideUrl: NVIDIA_DRIVER_GUIDE_URL,
-      minDriverForCuda: minNvidiaDriverForCuda,
       getState: async () => current,
       onState: (callback: (next: SetupState) => void) => {
         listener = callback;
@@ -205,51 +195,10 @@ describe("setup page finish screen", () => {
 });
 
 const GB = 1024 ** 3;
-const capable: SetupLocalModelsCheck = {
-  state: "checked",
-  eligible: true,
-  memoryBytes: 64 * GB,
-  diskFreeBytes: 400 * GB,
-  gpu: "RTX 4090",
-  model: {
-    name: "qwen3-8b",
-    downloadBytes: 6 * GB,
-    diskBytes: 8 * GB,
-    memoryBytes: 12 * GB,
-  },
-  recommendation: "local-models",
-};
-const small: SetupLocalModelsCheck = {
-  state: "checked",
-  eligible: false,
-  memoryBytes: 8 * GB,
-  diskFreeBytes: 100 * GB,
-  reasons: [{ code: "plan-unavailable" }],
-  recommendation: "codex",
-};
-// The tool's own words, which the page must never show.
-const TOOL_WORDS = "GPU service owners unknown; explicit sharing";
-const reason = (fields: SetupReason): SetupReason =>
-  ({ ...fields, message: TOOL_WORDS }) as SetupReason;
-// The model fits the hardware, but other programs hold its memory now.
-const held: SetupLocalModelsCheck = {
-  state: "checked",
-  eligible: false,
-  blockedNow: true,
-  memoryBytes: 16 * GB,
-  diskFreeBytes: 400 * GB,
-  model: {
-    name: "qwen3-8b",
-    downloadBytes: 6 * GB,
-    diskBytes: 8 * GB,
-    memoryBytes: 12 * GB,
-  },
-  reasons: [reason({ code: "free-memory-required" })],
-  recommendation: "codex",
-};
-const welcome = (localModels: SetupLocalModelsCheck): SetupState => {
+const codex: SetupInspection = { state: "checked", recommendation: "codex" };
+const welcome = (inspection: SetupInspection): SetupState => {
   const base = state("idle");
-  return { ...base, localServer: { ...base.localServer, localModels } };
+  return { ...base, localServer: { ...base.localServer, inspection } };
 };
 const installed = (run: ReturnType<typeof vi.fn>) =>
   run.mock.calls
@@ -257,458 +206,23 @@ const installed = (run: ReturnType<typeof vi.fn>) =>
     .filter((command) => command.op === "local.start");
 
 describe("setup page Quick Install recommendation", () => {
-  it("installs the local model with Pi when the localmodels tool recommends it", async () => {
-    const { run } = await openPage(welcome(capable), "welcome");
-    expect($("plan-summary").textContent).toBe(
-      "Recommended for this computer: Local model + Pi",
-    );
-    expect($("plan-why").hidden).toBe(false);
-    expect($("plan-why").textContent).toBe(
-      "qwen3-8b · fits RTX 4090 · 64 GB memory · 6 GB download",
-    );
-    expect($("local-install-label").textContent).toBe("Quick Install");
-    $("local-install").click();
-    await vi.waitFor(() =>
-      expect(installed(run)).toEqual([{ op: "local.start", runtime: "local" }]),
-    );
-  });
-
-  it("installs the tool's runtime and says why there is no local model", async () => {
-    const { run } = await openPage(welcome(small), "welcome");
+  it("installs the installer's recommended runtime", async () => {
+    const { run } = await openPage(welcome(codex), "welcome");
     expect($("plan-summary").textContent).toBe(
       "Recommended for this computer: Codex",
     );
-    expect($("plan-why").textContent).toBe(
-      "No local model fits this computer.",
-    );
-    expect($("local-row").hidden).toBe(true);
-    $("local-install").click();
-    await vi.waitFor(() =>
-      expect(installed(run)).toEqual([{ op: "local.start", runtime: "codex" }]),
-    );
-  });
-
-  it("holds a local model that needs free memory and checks again on request", async () => {
-    const { run } = await openPage(welcome(held), "welcome");
-    expect($("plan-summary").textContent).toBe(
-      "Recommended for this computer: Codex",
-    );
-    expect($("plan-why").textContent).toBe(
-      "Local model on hold: Not enough free memory. Close other apps.",
-    );
-    expect($("local-recheck").hidden).toBe(false);
-    $("local-customize").click();
-    // Subscription is active by default when the local model is on hold;
-    // selecting Local model reveals the held card and disables Install.
-    expect($("subscription-row").hidden).toBe(false);
-    expect($("local-row").hidden).toBe(true);
-    document
-      .querySelector<HTMLButtonElement>(
-        '[data-plan="source"] [data-value="local"]',
-      )!
-      .click();
-    expect($("local-row").hidden).toBe(false);
-    expect($("subscription-row").hidden).toBe(true);
-    expect($("byok-row").hidden).toBe(true);
-    expect($("local-model-name").textContent).toBe("qwen3-8b");
-    expect($("local-sub").textContent).toBe(
-      "On hold: close other programs, then Check again.",
-    );
-    expect(($("local-model") as HTMLButtonElement).disabled).toBe(true);
-    expect($("local-model").getAttribute("aria-checked")).toBe("false");
-    expect(($("local-install") as HTMLButtonElement).disabled).toBe(true);
-    $("local-recheck").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({ op: "local.recheck" }),
-    );
-    $("local-customize").click();
-    $("local-install").click();
-    await vi.waitFor(() =>
-      expect(installed(run)).toEqual([{ op: "local.start", runtime: "codex" }]),
-    );
-  });
-
-  it("says how much memory a held local model needs and how much is free", async () => {
-    const withCounts = (reasons: SetupReason[]): SetupLocalModelsCheck => ({
-      ...held,
-      freeMemory: {
-        ramAvailableBytes: 2899102924,
-        ramRequiredBytes: 13689304433,
-        vramFreeBytes: 3 * GB,
-        vramRequiredBytes: 9 * GB,
-      },
-      reasons,
-    });
-    const customizeLocal = () => {
-      $("local-customize").click();
-      document
-        .querySelector<HTMLButtonElement>(
-          '[data-plan="source"] [data-value="local"]',
-        )!
-        .click();
-    };
-    // The GPU and the RAM each name what is free and what the install needs.
-    await openPage(
-      welcome(
-        withCounts([
-          reason({
-            code: "gpu-memory-required",
-            gpuIndex: 1,
-            freeBytes: 3 * GB,
-            requiredBytes: 9 * GB,
-          }),
-          reason({
-            code: "free-memory-required",
-            freeBytes: 2899102924,
-            requiredBytes: 13689304433,
-          }),
-        ]),
-      ),
-      "welcome",
-    );
-    expect($("plan-summary").textContent).toBe(
-      "Recommended for this computer: Codex",
-    );
-    expect($("plan-why").textContent).toBe(
-      "Local model on hold: Other programs are using GPU 1's memory (3.0 GB free, 9.0 GB needed). Close apps using the GPU. Not enough free memory (2.7 GB free, 12.7 GB needed). Close other apps.",
-    );
-    expect($("local-recheck").hidden).toBe(false);
-    customizeLocal();
-    expect($("local-sub").textContent).toBe(
-      "On hold: GPU 1 has 3.0 GB free, needs 9.0 GB",
-    );
-    expect(document.body.textContent).not.toContain(TOOL_WORDS);
-    // A tool that counts only the plan's memory: the RAM counts from it.
-    await openPage(
-      welcome(withCounts([reason({ code: "free-memory-required" })])),
-      "welcome",
-    );
-    expect($("plan-why").textContent).toBe(
-      "Local model on hold: Not enough free memory (2.7 GB free, 12.7 GB needed). Close other apps.",
-    );
-    customizeLocal();
-    expect($("local-sub").textContent).toBe(
-      "On hold: 2.7 GB of memory free, needs 12.7 GB",
-    );
-  });
-
-  it("holds local models without a plan for gateway-port-in-use and harness-unavailable and offers Check again", async () => {
-    for (const [code, expectWhy, expectSub] of [
-      [
-        "gateway-port-in-use",
-        "Another program is using the local model gateway port.",
-        "On hold: free the gateway port, then Check again.",
-      ],
-      [
-        "harness-unavailable",
-        "The Pi runtime required for local models isn't ready right now. Check your connection or permissions.",
-        "On hold: prepare the Pi runtime, then Check again.",
-      ],
-    ] as const) {
-      const blockedWithoutPlan: SetupLocalModelsCheck = {
-        state: "checked",
-        eligible: false,
-        blockedNow: true,
-        memoryBytes: 64 * GB,
-        diskFreeBytes: 400 * GB,
-        reasons: [reason({ code })],
-        recommendation: "codex",
-      };
-      const { run } = await openPage(welcome(blockedWithoutPlan), "welcome");
-      expect($("plan-why").textContent).toBe(
-        `Local model on hold: ${expectWhy}`,
-      );
-      expect($("plan-why").textContent).not.toContain("memory is free");
-      expect($("local-recheck").hidden).toBe(false);
-      $("local-customize").click();
-      document
-        .querySelector<HTMLButtonElement>(
-          '[data-plan="source"] [data-value="local"]',
-        )!
-        .click();
-      expect($("local-model").hidden).toBe(false);
-      expect($("local-model-name").textContent).toBe("Local model on hold");
-      expect($("local-model-needs").textContent).toBe(expectWhy);
-      expect($("local-sub").textContent).toBe(expectSub);
-      expect(($("local-model") as HTMLButtonElement).disabled).toBe(true);
-      $("local-recheck").click();
-      await vi.waitFor(() =>
-        expect(run).toHaveBeenCalledWith({ op: "local.recheck" }),
-      );
-      expect(document.body.textContent).not.toContain(TOOL_WORDS);
-    }
-  });
-
-  it("holds local models without a plan for blocked-now CUDA driver blockers without duplicating Check again", async () => {
-    const blockedCuda: SetupLocalModelsCheck = {
-      state: "checked",
-      eligible: false,
-      blockedNow: true,
-      memoryBytes: 64 * GB,
-      diskFreeBytes: 400 * GB,
-      reasons: [
-        reason({
-          code: "cuda-driver-update-required",
-          detectedCudaVersion: "12.1",
-          requiredCudaVersion: "12.4",
-          driverVersion: "535.98",
-        }),
-      ],
-      recommendation: "codex",
-    };
-    const { run } = await openPage(welcome(blockedCuda), "welcome");
-    expect($("plan-why").textContent).toBe(
-      "Local model on hold: Your NVIDIA driver supports CUDA 12.1, but local models require NVIDIA driver 550+ (CUDA 12.4). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-    );
+    expect($("plan-why").hidden).toBe(true);
+    // The model source offers only an account or an API key.
     expect(
-      $("plan-why").textContent?.match(/choose Check again/g),
-    ).toHaveLength(1);
-    expect($("local-recheck").hidden).toBe(false);
-    expect($("local-driver-action").hidden).toBe(false);
-    expect($("local-driver-action").textContent).toBe("Download NVIDIA driver");
-    expect($("local-driver-guide").hidden).toBe(false);
-    $("local-driver-action").click();
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[data-plan="source"] button',
+        ),
+      ].map((button) => button.dataset.value),
+    ).toEqual(["subscription", "byok"]);
+    $("local-install").click();
     await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({
-        op: "external.open",
-        url: NVIDIA_DRIVER_DOWNLOAD_URL,
-      }),
-    );
-    $("local-driver-guide").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({
-        op: "external.open",
-        url: NVIDIA_DRIVER_GUIDE_URL,
-      }),
-    );
-    $("local-customize").click();
-    document
-      .querySelector<HTMLButtonElement>(
-        '[data-plan="source"] [data-value="local"]',
-      )!
-      .click();
-    expect($("local-model").hidden).toBe(false);
-    expect($("local-model-name").textContent).toBe("Local model on hold");
-    expect($("local-sub").textContent).toBe(
-      "On hold: update your NVIDIA driver, then Check again.",
-    );
-    expect($("local-model-needs").textContent).toBe(
-      "Your NVIDIA driver supports CUDA 12.1, but local models require NVIDIA driver 550+ (CUDA 12.4). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-    );
-    expect(($("local-model") as HTMLButtonElement).disabled).toBe(true);
-    $("local-recheck").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({ op: "local.recheck" }),
-    );
-    expect(document.body.textContent).not.toContain(TOOL_WORDS);
-  });
-
-  it("words every localmodels reason by its code, never the tool's message", async () => {
-    const cases: [SetupLocalModelsCheck, string][] = [
-      [
-        { ...held, reasons: [reason({ code: "gpu-sharing-required" })] },
-        "Local model on hold: Another app is using the GPU.",
-      ],
-      [
-        { ...held, reasons: [reason({ code: "plan-unavailable" })] },
-        "Local model on hold: Another app is using the memory it needs. Quit it.",
-      ],
-      [
-        { ...small, reasons: [reason({ code: "gpu-ownership-unknown" })] },
-        "Couldn't check which apps are using the GPU. Close GPU apps.",
-      ],
-      [
-        { ...small, reasons: [reason({ code: "facts-unavailable" })] },
-        "Linger couldn't read this computer's memory, disk or GPU.",
-      ],
-      [
-        {
-          ...small,
-          reasons: [
-            reason({
-              code: "cuda-driver-update-required",
-              detectedCudaVersion: "12.1",
-              requiredCudaVersion: "12.4",
-              driverVersion: "535.98",
-            }),
-          ],
-        },
-        "Your NVIDIA driver supports CUDA 12.1, but local models require NVIDIA driver 550+ (CUDA 12.4). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-      ],
-      [
-        {
-          ...small,
-          reasons: [
-            reason({
-              code: "cuda-driver-update-required",
-              detectedCudaVersion: "11.4",
-              requiredCudaVersion: "11.8",
-            }),
-          ],
-        },
-        "Your NVIDIA driver supports CUDA 11.4, but local models require CUDA 11.8 or newer. Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-      ],
-      [
-        {
-          ...small,
-          reasons: [
-            reason({
-              code: "cuda-driver-update-required",
-              requiredCudaVersion: "12.4",
-            }),
-          ],
-        },
-        "Your NVIDIA driver is too old for local models (requires NVIDIA driver 550+ / CUDA 12.4). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-      ],
-      [
-        {
-          ...small,
-          reasons: [
-            reason({
-              code: "cuda-driver-update-required",
-              requiredCudaVersion: "11.8",
-            }),
-          ],
-        },
-        "Your NVIDIA driver is too old for local models (requires CUDA 11.8 or newer). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-      ],
-      [
-        {
-          ...small,
-          reasons: [
-            reason({
-              code: "cuda-driver-version-unknown",
-              requiredCudaVersion: "12.4",
-            }),
-          ],
-        },
-        "Linger couldn't read the CUDA version from your NVIDIA driver (requires CUDA 12.4 or newer). Update or reinstall your NVIDIA driver, then choose Check again.",
-      ],
-      [
-        {
-          ...small,
-          reasons: [reason({ code: "cuda-driver-version-unknown" })],
-        },
-        "Linger couldn't read the CUDA version from your NVIDIA driver. Update or reinstall your NVIDIA driver, then choose Check again.",
-      ],
-      [
-        { ...small, reasons: [reason({ code: "unsupported-platform" })] },
-        "Local models don't run on this system.",
-      ],
-      [
-        { ...small, reasons: [reason({ code: "a-new-code" })] },
-        "This computer can't run a local model now.",
-      ],
-    ];
-    for (const [check, words] of cases) {
-      await openPage(welcome(check), "welcome");
-      expect($("plan-why").textContent).toContain(words);
-      expect(document.body.textContent).not.toContain(TOOL_WORDS);
-    }
-  });
-
-  it("shows the Local model card disabled with the reason when none can run", async () => {
-    await openPage(
-      welcome({
-        ...small,
-        reasons: [reason({ code: "gpu-ownership-unknown" })],
-      }),
-      "welcome",
-    );
-    $("local-customize").click();
-    document
-      .querySelector<HTMLButtonElement>(
-        '[data-plan="source"] [data-value="local"]',
-      )!
-      .click();
-    expect($("local-row").hidden).toBe(false);
-    expect($("local-model").hidden).toBe(false);
-    expect(($("local-model") as HTMLButtonElement).disabled).toBe(true);
-    expect($("local-model").getAttribute("aria-checked")).toBe("false");
-    expect($("local-model-name").textContent).toBe(
-      "Not available on this computer",
-    );
-    expect($("local-model-needs").textContent).toBe(
-      "Couldn't check which apps are using the GPU. Close GPU apps.",
-    );
-    expect(($("local-install") as HTMLButtonElement).disabled).toBe(true);
-    expect(document.body.textContent).not.toContain(TOOL_WORDS);
-  });
-
-  it("explains an outdated NVIDIA driver and lets the user check again", async () => {
-    const { run } = await openPage(
-      welcome({
-        ...small,
-        reasons: [
-          reason({
-            code: "cuda-driver-update-required",
-            detectedCudaVersion: "12.1",
-            requiredCudaVersion: "12.4",
-            driverVersion: "535.98",
-          }),
-        ],
-      }),
-      "welcome",
-    );
-    expect($("plan-why").textContent).toBe(
-      "Your NVIDIA driver supports CUDA 12.1, but local models require NVIDIA driver 550+ (CUDA 12.4). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-    );
-    expect($("local-recheck").hidden).toBe(false);
-    $("local-customize").click();
-    document
-      .querySelector<HTMLButtonElement>(
-        '[data-plan="source"] [data-value="local"]',
-      )!
-      .click();
-    expect($("local-model-name").textContent).toBe(
-      "Not available on this computer",
-    );
-    expect($("local-model-needs").textContent).toBe(
-      "Your NVIDIA driver supports CUDA 12.1, but local models require NVIDIA driver 550+ (CUDA 12.4). Update your NVIDIA graphics driver (no CUDA Toolkit needed), then choose Check again.",
-    );
-    expect(($("local-install") as HTMLButtonElement).disabled).toBe(true);
-    $("local-recheck").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({ op: "local.recheck" }),
-    );
-    expect(document.body.textContent).not.toContain(TOOL_WORDS);
-  });
-
-  it("offers Open NVIDIA App on Windows when detected and names the required driver branch", async () => {
-    const winState: SetupState = {
-      ...welcome({
-        ...small,
-        blockedNow: true,
-        reasons: [
-          reason({
-            code: "cuda-driver-update-required",
-            detectedCudaVersion: "12.8",
-            requiredCudaVersion: "13.0",
-            driverVersion: "572.83",
-          }),
-        ],
-        recommendation: "codex",
-      }),
-      platform: "win32",
-      driverUpdate: { nvidiaApp: "nvidia_app" },
-    };
-    const { run } = await openPage(winState, "welcome");
-    expect($("plan-why").textContent).toContain(
-      "NVIDIA driver 580+ (CUDA 13.0)",
-    );
-    expect($("local-driver-action").hidden).toBe(false);
-    expect($("local-driver-action").textContent).toBe("Open NVIDIA App");
-    $("local-driver-action").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({ op: "driver.open-nvidia-app" }),
-    );
-  });
-
-  it("says the stack's memory covers the model and its services", async () => {
-    await openPage(welcome(capable), "welcome");
-    $("local-customize").click();
-    expect($("local-model-needs").textContent).toBe(
-      "6 GB download · 8 GB disk · 12 GB memory with its services",
+      expect(installed(run)).toEqual([{ op: "local.start", runtime: "codex" }]),
     );
   });
 
@@ -719,7 +233,7 @@ describe("setup page Quick Install recommendation", () => {
     );
     expect($("plan-summary").textContent).toBe("Best Harness");
     expect($("plan-why").textContent).toBe(
-      "Couldn't check this computer for a local model.",
+      "Couldn't check the AI runtimes on this computer; the installer picks one as it installs.",
     );
     $("local-install").click();
     await vi.waitFor(() =>
@@ -753,12 +267,12 @@ describe("setup page Quick Install recommendation", () => {
     );
     expect($("plan-why").textContent).toBe("12 MB of 69 MB · 57 MB left");
     expect($("plan-why").hidden).toBe(false);
-    push(welcome(capable));
+    push(welcome(codex));
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-busy")).toBe("false");
     expect($("local-install-label").textContent).toBe("Quick Install");
     expect($("plan-summary").textContent).toBe(
-      "Recommended for this computer: Local model + Pi",
+      "Recommended for this computer: Codex",
     );
   });
 
@@ -777,20 +291,20 @@ describe("setup page Quick Install recommendation", () => {
         `[data-plan="runtime"] [data-value="${value}"]`,
       )!;
     option("recommended").click();
-    push(welcome(capable));
-    expect(source("local").getAttribute("aria-checked")).toBe("true");
-    expect($("local-row").hidden).toBe(false);
-    expect($("subscription-row").hidden).toBe(true);
+    push(welcome(codex));
+    expect(source("subscription").getAttribute("aria-checked")).toBe("true");
+    expect($("subscription-row").hidden).toBe(false);
     expect($("byok-row").hidden).toBe(true);
-    expect($("local-model").getAttribute("aria-checked")).toBe("true");
+    expect(option("recommended").hidden).toBe(true);
+    expect(option("codex").getAttribute("aria-checked")).toBe("true");
     $("local-install").click();
     await vi.waitFor(() =>
-      expect(installed(run)).toEqual([{ op: "local.start", runtime: "local" }]),
+      expect(installed(run)).toEqual([{ op: "local.start", runtime: "codex" }]),
     );
   });
 
   it("marks the recommendation under Customize and keeps model sources mutually exclusive", async () => {
-    const { run } = await openPage(welcome(capable), "welcome");
+    const { run } = await openPage(welcome(codex), "welcome");
     $("local-customize").click();
     const source = (value: string) =>
       document.querySelector<HTMLButtonElement>(
@@ -800,18 +314,16 @@ describe("setup page Quick Install recommendation", () => {
       document.querySelector<HTMLButtonElement>(
         `[data-plan="runtime"] [data-value="${value}"]`,
       )!;
-    expect(source("local").dataset.recommended).toBe("true");
-    expect(source("local").getAttribute("aria-checked")).toBe("true");
-    expect(source("subscription").dataset.recommended).toBe("false");
-    expect($("local-row").hidden).toBe(false);
-    expect($("subscription-row").hidden).toBe(true);
+    expect(source("subscription").dataset.recommended).toBe("true");
+    expect(source("subscription").getAttribute("aria-checked")).toBe("true");
+    expect(source("byok").dataset.recommended).toBe("false");
+    expect(option("codex").dataset.recommended).toBe("true");
+    expect($("subscription-row").hidden).toBe(false);
     expect($("byok-row").hidden).toBe(true);
-    expect($("local-sub").textContent).toContain(
-      "Recommended for this computer",
-    );
-    expect($("local-model").getAttribute("aria-checked")).toBe("true");
+    source("byok").click();
+    expect($("subscription-row").hidden).toBe(true);
+    expect($("byok-row").hidden).toBe(false);
     source("subscription").click();
-    expect($("local-row").hidden).toBe(true);
     expect($("subscription-row").hidden).toBe(false);
     expect($("byok-row").hidden).toBe(true);
     option("claude").click();
@@ -825,7 +337,54 @@ describe("setup page Quick Install recommendation", () => {
     $("local-customize").click();
     expect($("local-install-label").textContent).toBe("Quick Install");
     expect($("plan-summary").textContent).toBe(
-      "Recommended for this computer: Local model + Pi",
+      "Recommended for this computer: Codex",
+    );
+  });
+
+  it("shows subscription Harnesses with detected status and lets the user pick Codex", async () => {
+    const detectedCheck: SetupInspection = {
+      state: "checked",
+      recommendation: "claude",
+      runtimes: [
+        {
+          runtime: "claude",
+          installed: true,
+          authenticated: true,
+          ready: true,
+        },
+        {
+          runtime: "codex",
+          installed: false,
+          authenticated: false,
+          ready: false,
+        },
+        { runtime: "pi", installed: true, authenticated: true, ready: true },
+      ],
+    };
+    const { run } = await openPage(welcome(detectedCheck), "welcome");
+    expect($("local-install-label").textContent).toBe("Quick Install");
+    $("local-customize").click();
+    expect($("local-install-label").textContent).toBe("Install");
+
+    const harness = (value: string) =>
+      document.querySelector<HTMLButtonElement>(
+        `[data-plan="runtime"] [data-value="${value}"]`,
+      )!;
+    expect(harness("claude").dataset.detected).toBe("true");
+    expect(harness("claude").dataset.recommended).toBe("true");
+    expect(harness("codex").dataset.detected).toBe("false");
+    expect(harness("codex").dataset.recommended).toBe("false");
+    expect($("runtime-sub").textContent).toBe(
+      "Detected: Claude Code · Recommended: Claude Code.",
+    );
+
+    harness("codex").click();
+    $("local-install").click();
+    await vi.waitFor(() =>
+      expect(run).toHaveBeenCalledWith({
+        op: "local.start",
+        runtime: "codex",
+      }),
     );
   });
 
@@ -859,7 +418,7 @@ describe("setup page Quick Install recommendation", () => {
   };
 
   it("defaults API Key to OpenRouter with collapsed Advanced options, supports presets, refresh, Test and secret scrubbing", async () => {
-    const { run } = await openPage(welcome(small), "welcome");
+    const { run } = await openPage(welcome(codex), "welcome");
     $("local-customize").click();
     const byokSource = document.querySelector<HTMLButtonElement>(
       '[data-plan="source"] [data-value="byok"]',
@@ -868,7 +427,6 @@ describe("setup page Quick Install recommendation", () => {
     expect($("byok-tip-text").textContent).toContain("OpenRouter");
     byokSource.click();
     expect($("byok-row").hidden).toBe(false);
-    expect($("local-row").hidden).toBe(true);
     expect($("subscription-row").hidden).toBe(true);
     expect(($("local-install") as HTMLButtonElement).disabled).toBe(true);
     // OpenRouter preset is selected by default and Advanced options start folded.
@@ -909,7 +467,7 @@ describe("setup page Quick Install recommendation", () => {
     // Refresh lists the endpoint's models and opens them.
     expect(($("byok-test") as HTMLButtonElement).disabled).toBe(true);
     run.mockImplementationOnce(async () =>
-      withLocal(welcome(small), {
+      withLocal(welcome(codex), {
         byokModels: {
           state: "ready",
           url: "https://open.bigmodel.cn/api/paas/v4/models",
@@ -946,7 +504,7 @@ describe("setup page Quick Install recommendation", () => {
 
     // Test sends one request and floats the outcome under the button.
     run.mockImplementationOnce(async () =>
-      withLocal(welcome(small), {
+      withLocal(welcome(codex), {
         byokCheck: {
           state: "ready",
           protocol: "openai-chat",
@@ -975,7 +533,7 @@ describe("setup page Quick Install recommendation", () => {
   });
 
   it("reveals Base URL for custom endpoints, sends a pasted full address as is, and keeps a failed test until the fields change", async () => {
-    const { run } = await openPage(welcome(small), "welcome");
+    const { run } = await openPage(welcome(codex), "welcome");
     $("local-customize").click();
     document
       .querySelector<HTMLButtonElement>(
@@ -1004,7 +562,7 @@ describe("setup page Quick Install recommendation", () => {
     type("byok-model", "claude-sonnet-4-6");
 
     run.mockImplementationOnce(async () =>
-      withLocal(welcome(small), {
+      withLocal(welcome(codex), {
         byokCheck: {
           state: "failed",
           message:
@@ -1144,7 +702,10 @@ describe("setup page Quick Install recommendation", () => {
   });
 
   it("keeps BYOK selection and fields intact when a late capability check finishes", async () => {
-    for (const lateResult of [capable, small]) {
+    for (const lateResult of [
+      codex,
+      { state: "checked", recommendation: "claude" } as const,
+    ]) {
       const { run, push } = await openPage(
         welcome({ state: "checking" }),
         "welcome",
@@ -1218,15 +779,6 @@ describe("setup page Quick Install recommendation", () => {
     type("byok-model", "claude-sonnet-4-6");
     expect(button.disabled).toBe(false);
 
-    source("local").click();
-    expect(button.disabled).toBe(true);
-    expect(button.dataset.busy).toBe("true");
-    expect(button.getAttribute("aria-busy")).toBe("true");
-    expect($("local-install-label").querySelector(".spinner")).not.toBeNull();
-
-    source("byok").click();
-    expect(button.disabled).toBe(false);
-
     source("subscription").click();
     runtime("recommended").click();
     expect(button.disabled).toBe(true);
@@ -1254,7 +806,7 @@ describe("setup page permissions", () => {
       ["win32", "system tray"],
       ["linux", "system tray"],
     ] as const) {
-      await openPage({ ...welcome(capable), platform }, "welcome");
+      await openPage({ ...welcome(codex), platform }, "welcome");
       const words = permissions().replace(/\s+/g, " ");
       expect(words).toContain(`Change these later from the ${place} or`);
       expect(words).toContain(`Start in the ${place} when you log in.`);
@@ -1272,32 +824,10 @@ describe("setup page download progress", () => {
     };
   };
 
-  it("shows how much of the local model is left, the rate and the time", async () => {
-    const { push } = await openPage(installing());
-    expect($("installing-transfer").hidden).toBe(true);
-    push(
-      installing({
-        label: "Downloading the local model…",
-        completed: 12 * GB,
-        total: 31 * GB,
-        bytesPerSecond: 50 * 1024 ** 2,
-      }),
-    );
-    expect($("installing-transfer").hidden).toBe(false);
-    expect($("installing-transfer-label").textContent).toBe(
-      "Downloading the local model…",
-    );
-    expect($("installing-transfer-bytes").textContent).toBe(
-      "12.0 GB of 31.0 GB · 19.0 GB left · 50 MB/s · about 6 min left",
-    );
-    push(installing());
-    expect($("installing-transfer").hidden).toBe(true);
-  });
-
   it("says only the file's bytes when the tool counts one file", async () => {
     await openPage(
       installing({
-        label: "Downloading the local model…",
+        label: "Downloading Linger…",
         completed: 3 * GB,
         total: 4 * GB,
         bytesPerSecond: 50 * 1024 ** 2,
@@ -1536,30 +1066,15 @@ describe("setup page in Chinese", () => {
     text.replace(/\{(\w+)\}/gu, (_, name: string) => values[name]!);
 
   it("speaks the language it was served in", async () => {
-    await openPage(welcome(capable), "welcome", "zh-CN");
+    await openPage(welcome(codex), "welcome", "zh-CN");
     // The harness loads the body only; static text comes from data-t.
     expect(document.querySelector('[data-t="welcomeTitle"]')!.textContent).toBe(
       zh.welcomeTitle,
     );
     expect($("plan-summary").textContent).toBe(
-      fill(zh.recommendedPlan, { plan: zh.localModelPi }),
-    );
-    expect($("plan-why").textContent).toBe(
-      [
-        "qwen3-8b",
-        fill(zh.fitsGpu, { gpu: "RTX 4090" }),
-        fill(zh.memoryAmount, { size: "64 GB" }),
-        fill(zh.downloadAmount, { size: "6 GB" }),
-      ].join(" · "),
+      fill(zh.recommendedPlan, { plan: "Codex" }),
     );
     expect($("local-install-label").textContent).toBe(zh.quickInstall);
-  });
-
-  it("words a held local model from the catalog", async () => {
-    await openPage(welcome(held), "welcome", "zh-CN");
-    expect($("plan-why").textContent).toBe(
-      fill(zh.heldWhy, { reasons: zh.reasonHeld }),
-    );
   });
 
   it("counts the download its way", async () => {
@@ -1570,7 +1085,7 @@ describe("setup page in Chinese", () => {
         localServer: {
           ...base.localServer,
           transfer: {
-            label: "Downloading the local model…",
+            label: "Downloading Linger…",
             completed: 3 * GB,
             total: 4 * GB,
             bytesPerSecond: 50 * 1024 ** 2,
@@ -1587,317 +1102,16 @@ describe("setup page in Chinese", () => {
       })} · 50 MB/s`,
     );
   });
-
-  it("localizes the Inkling 2 Mini spotlight in both recommended and library states", async () => {
-    const inklingCapable: SetupLocalModelsCheck = {
-      ...capable,
-      model: {
-        name: "inkling-2-mini:Q4_K_M",
-        downloadBytes: 15 * GB,
-        diskBytes: 18 * GB,
-        memoryBytes: 22 * GB,
-        featuredInkling: true,
-      },
-    };
-    await openPage(welcome(inklingCapable), "welcome", "zh-CN");
-    expect($("plan-featured-badge").hidden).toBe(false);
-    expect($("plan-featured-badge").textContent).toBe(zh.featuredPartnerBadge);
-    expect($("featured-spotlight").hidden).toBe(false);
-    expect($("featured-spotlight-note").textContent).toBe(
-      zh.featuredModelSelected,
-    );
-    expect($("featured-spotlight-link").textContent).toBe(zh.learnMoreLink);
-    expect(
-      $("featured-spotlight").querySelector(".spotlight-specs")!.textContent,
-    ).toBe(zh.featuredModelSpecs);
-
-    $("local-customize").click();
-    expect($("local-model-featured").hidden).toBe(false);
-    expect($("local-model-featured").textContent).toBe(zh.featuredPartnerBadge);
-    expect($("local-spotlight-text").textContent).toBe(zh.featuredModelSpecs);
-    expect($("local-spotlight-link").textContent).toBe(zh.learnMoreLink);
-
-    await openPage(welcome(capable), "welcome", "zh-CN");
-    expect($("plan-featured-badge").hidden).toBe(true);
-    expect($("featured-spotlight").hidden).toBe(true);
-    $("local-customize").click();
-    expect($("local-model-featured").hidden).toBe(true);
-    expect($("local-spotlight-text").textContent).toBe(
-      zh.featuredModelCustomizeNote,
-    );
-    expect($("local-spotlight-link").textContent).toBe(zh.thinkingMachinesLink);
-  });
-});
-
-describe("setup page Inkling 2 Mini featured spotlight", () => {
-  const inklingCapable = (
-    name = "inkling-2-mini:Q4_K_M",
-  ): SetupLocalModelsCheck => ({
-    ...capable,
-    model: {
-      name,
-      downloadBytes: 15 * GB,
-      diskBytes: 18 * GB,
-      memoryBytes: 22 * GB,
-      ...(isInkling2MiniModelId(name)
-        ? { featuredInkling: true as const }
-        : {}),
-    },
-  });
-
-  it("emphasizes Inkling 2 Mini directly in the plan line and local model card when recommended", async () => {
-    const { run } = await openPage(welcome(inklingCapable()), "welcome");
-    expect($("plan-summary").textContent).toBe(
-      "Recommended for this computer: Local model + Pi",
-    );
-    expect($("plan-featured-badge").hidden).toBe(false);
-    expect($("plan-featured-badge").textContent).toBe(
-      "Featured · Thinking Machines",
-    );
-    expect($("featured-spotlight").hidden).toBe(false);
-    expect($("featured-spotlight").dataset.recommended).toBe("true");
-    expect($("featured-spotlight-note").textContent).toBe(
-      "Selected for Quick Install on this computer.",
-    );
-    expect($("featured-spotlight-link").textContent).toBe("Learn more ↗");
-
-    $("featured-spotlight-link").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({
-        op: "external.open",
-        url: INKLING_2_MINI_ANNOUNCEMENT_URL,
-      }),
-    );
-
-    $("local-customize").click();
-    expect($("featured-spotlight").hidden).toBe(true);
-    expect($("plan-featured-badge").hidden).toBe(true);
-    expect($("local-model-name").textContent).toBe("inkling-2-mini:Q4_K_M");
-    expect($("local-model-featured").hidden).toBe(false);
-    expect($("local-model-featured").textContent).toBe(
-      "Featured · Thinking Machines",
-    );
-    expect($("local-spotlight").dataset.recommended).toBe("true");
-    expect($("local-spotlight-text").textContent).toBe(
-      "26.4B Looped MoE · 3.4B active · Vision & Agentic Coding · Apache 2.0",
-    );
-    expect($("local-spotlight-link").textContent).toBe("Learn more ↗");
-
-    $("local-spotlight-link").click();
-    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
-    expect(run).toHaveBeenLastCalledWith({
-      op: "external.open",
-      url: INKLING_2_MINI_ANNOUNCEMENT_URL,
-    });
-  });
-
-  it("matches org-prefixed Inkling 2 Mini model IDs", async () => {
-    await openPage(
-      welcome(inklingCapable("thinkingmachines/Inkling-2-Mini")),
-      "welcome",
-    );
-    expect($("plan-featured-badge").hidden).toBe(false);
-    expect($("featured-spotlight").dataset.recommended).toBe("true");
-  });
-
-  it("hides the welcome spotlight when another model or subscription is recommended while keeping the Customize note", async () => {
-    for (const check of [capable, small, held]) {
-      const { run } = await openPage(welcome(check), "welcome");
-      expect($("plan-featured-badge").hidden).toBe(true);
-      expect($("featured-spotlight").hidden).toBe(true);
-      expect($("featured-spotlight").dataset.recommended).toBe("false");
-
-      $("local-customize").click();
-      document
-        .querySelector<HTMLButtonElement>(
-          '[data-plan="source"] [data-value="local"]',
-        )!
-        .click();
-      expect($("local-model-featured").hidden).toBe(true);
-      expect($("local-spotlight").dataset.recommended).toBe("false");
-      expect($("local-spotlight-text").textContent).toContain(
-        "Settings → Models",
-      );
-      expect($("local-spotlight-link").textContent).toBe("Thinking Machines ↗");
-      $("local-spotlight-link").click();
-      await vi.waitFor(() =>
-        expect(run).toHaveBeenCalledWith({
-          op: "external.open",
-          url: INKLING_2_MINI_ANNOUNCEMENT_URL,
-        }),
-      );
-    }
-  });
-
-  it("badges a held Inkling 2 Mini card in Customize without showing the welcome spotlight", async () => {
-    await openPage(
-      welcome({
-        ...held,
-        model: {
-          name: "inkling-2-mini:UD-Q4_K_M",
-          downloadBytes: 15 * GB,
-          diskBytes: 18 * GB,
-          memoryBytes: 22 * GB,
-          featuredInkling: true,
-        },
-      }),
-      "welcome",
-    );
-    expect($("plan-featured-badge").hidden).toBe(true);
-    expect($("featured-spotlight").hidden).toBe(true);
-    expect($("featured-spotlight").dataset.recommended).toBe("false");
-    $("local-customize").click();
-    document
-      .querySelector<HTMLButtonElement>(
-        '[data-plan="source"] [data-value="local"]',
-      )!
-      .click();
-    expect($("local-model-name").textContent).toBe("inkling-2-mini:UD-Q4_K_M");
-    expect($("local-model-featured").hidden).toBe(false);
-    expect($("local-spotlight").dataset.recommended).toBe("true");
-    expect($("local-spotlight-link").textContent).toBe("Learn more ↗");
-  });
-
-  it("hides the featured spotlight when local installation is unavailable", async () => {
-    const base = welcome(small);
-    await openPage(
-      { ...base, localServer: { ...base.localServer, available: false } },
-      "welcome",
-    );
-    expect($("featured-spotlight").hidden).toBe(true);
-    expect($("plan-featured-badge").hidden).toBe(true);
-  });
-
-  it("offers one-click driver installation and renders live progress on Windows Setup", async () => {
-    const driverBlocked: SetupLocalModelsCheck = {
-      state: "checked",
-      eligible: false,
-      blockedNow: true,
-      memoryBytes: 32 * GB,
-      diskFreeBytes: 200 * GB,
-      gpu: "NVIDIA GeForce RTX 5060",
-      recommendation: "codex",
-      reasons: [
-        {
-          code: "cuda-driver-update-required",
-          detectedCudaVersion: "12.8",
-          requiredCudaVersion: "13.0",
-          driverVersion: "572.83",
-        },
-      ],
-    };
-    const base = {
-      ...welcome(driverBlocked),
-      platform: "win32" as const,
-      driverUpdate: {
-        nvidiaApp: "nvidia_app" as const,
-        directInstallSupported: true,
-        installState: { phase: "idle" as const },
-      },
-    };
-    const { run, push } = await openPage(base, "welcome");
-
-    expect($("local-driver-install").hidden).toBe(false);
-    expect($("local-driver-install").textContent).toBe("Install driver update");
-    $("local-driver-install").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({
-        op: "driver.start-install",
-        requiredCuda: "13.0",
-      }),
-    );
-
-    push({
-      ...base,
-      driverUpdate: {
-        ...base.driverUpdate,
-        installState: {
-          phase: "downloading",
-          version: "621.24",
-          completedBytes: 512 * 1024 ** 2,
-          totalBytes: 1024 * 1024 ** 2,
-        },
-      },
-    });
-    expect($("local-driver-status").hidden).toBe(false);
-    expect($("local-driver-status").textContent).toContain(
-      "Downloading NVIDIA driver 621.24",
-    );
-    expect(($("local-driver-install") as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-
-    push({
-      ...base,
-      driverUpdate: {
-        ...base.driverUpdate,
-        installState: {
-          phase: "reboot_required",
-          version: "621.24",
-        },
-      },
-    });
-    expect($("local-driver-status").textContent).toContain(
-      "NVIDIA driver 621.24 installed. Restart Windows to finish",
-    );
-  });
-
-  it("shows subscription Harnesses with detected status and lets the user pick Codex", async () => {
-    const detectedCheck: SetupLocalModelsCheck = {
-      ...small,
-      recommendation: "claude",
-      runtimes: [
-        {
-          runtime: "claude",
-          installed: true,
-          authenticated: true,
-          ready: true,
-        },
-        {
-          runtime: "codex",
-          installed: false,
-          authenticated: false,
-          ready: false,
-        },
-        { runtime: "pi", installed: true, authenticated: true, ready: true },
-      ],
-    };
-    const { run } = await openPage(welcome(detectedCheck), "welcome");
-    expect($("local-install-label").textContent).toBe("Quick Install");
-    $("local-customize").click();
-    expect($("local-install-label").textContent).toBe("Install");
-
-    const harness = (value: string) =>
-      document.querySelector<HTMLButtonElement>(
-        `[data-plan="runtime"] [data-value="${value}"]`,
-      )!;
-    expect(harness("claude").dataset.detected).toBe("true");
-    expect(harness("claude").dataset.recommended).toBe("true");
-    expect(harness("codex").dataset.detected).toBe("false");
-    expect(harness("codex").dataset.recommended).toBe("false");
-    expect($("runtime-sub").textContent).toBe(
-      "Detected: Claude Code · Recommended: Claude Code.",
-    );
-
-    harness("codex").click();
-    $("local-install").click();
-    await vi.waitFor(() =>
-      expect(run).toHaveBeenCalledWith({
-        op: "local.start",
-        runtime: "codex",
-      }),
-    );
-  });
 });
 
 describe("setup page install location and customizing layout", () => {
   const fill = (text: string, values: Record<string, string>) =>
     text.replace(/\{(\w+)\}/gu, (_, name: string) => values[name]!);
   const withLocation = (
-    localModels: SetupLocalModelsCheck,
+    inspection: SetupInspection,
     location: SetupState["localServer"]["location"],
   ): SetupState => {
-    const base = welcome(localModels);
+    const base = welcome(inspection);
     return {
       ...base,
       localServer: {
@@ -1906,15 +1120,9 @@ describe("setup page install location and customizing layout", () => {
       },
     };
   };
-  const type = (id: string, value: string) => {
-    const input = $(id) as HTMLInputElement;
-    input.value = value;
-    input.dispatchEvent(new Event("input"));
-  };
-
   it("renders a quiet install-location bar and shows Reset only for custom folders (EN and zh-CN)", async () => {
     const { run, push } = await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "~/.linger",
         custom: false,
         freeBytes: 80 * GB,
@@ -1937,7 +1145,7 @@ describe("setup page install location and customizing layout", () => {
     );
 
     push(
-      withLocation(small, {
+      withLocation(codex, {
         path: "/Volumes/Data/Linger",
         custom: true,
         freeBytes: 120 * GB,
@@ -1954,7 +1162,7 @@ describe("setup page install location and customizing layout", () => {
     );
 
     await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "/Volumes/Data/Linger",
         custom: true,
         freeBytes: 120 * GB,
@@ -1969,7 +1177,7 @@ describe("setup page install location and customizing layout", () => {
 
   it("warns and disables Quick Install when default disk space is below minFreeBytes in EN and zh-CN", async () => {
     await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "C:\\Users\\demo\\.linger",
         custom: false,
         freeBytes: 10 * GB,
@@ -1987,7 +1195,7 @@ describe("setup page install location and customizing layout", () => {
     expect($("location-reset").hidden).toBe(true);
 
     await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "C:\\Users\\demo\\.linger",
         custom: false,
         freeBytes: 10 * GB,
@@ -2005,60 +1213,11 @@ describe("setup page install location and customizing layout", () => {
     expect($("location-reset").hidden).toBe(true);
   });
 
-  it("includes the planned local model disk budget dynamically and clears the warning for Subscription or valid BYOK", async () => {
-    const bigModel: SetupLocalModelsCheck = {
-      ...capable,
-      model: {
-        name: "inkling-2-mini:Q4_K_M",
-        downloadBytes: 15 * GB,
-        diskBytes: 18 * GB,
-        memoryBytes: 22 * GB,
-        featuredInkling: true,
-      },
-    };
-    await openPage(
-      withLocation(bigModel, {
-        path: "~/.linger",
-        custom: false,
-        freeBytes: 28 * GB,
-        minFreeBytes: 20 * GB,
-      }),
-      "welcome",
-    );
-    // 28 GB free covers the 20 GB base requirement, but not 20 + 18 = 38 GB for the local model.
-    expect($("install-location").dataset.warn).toBe("true");
-    expect($("location-sub").hidden).toBe(false);
-    expect($("location-sub").textContent).toBe(
-      "Needs 38 GB free; this disk has 28 GB.",
-    );
-    expect(($("local-install") as HTMLButtonElement).disabled).toBe(true);
-    expect($("location-reset").hidden).toBe(true);
-
-    $("local-customize").click();
-    const source = (value: string) =>
-      document.querySelector<HTMLButtonElement>(
-        `[data-plan="source"] [data-value="${value}"]`,
-      )!;
-    source("subscription").click();
-    expect($("install-location").dataset.warn).toBe("false");
-    expect($("location-sub").hidden).toBe(true);
-    expect(($("local-install") as HTMLButtonElement).disabled).toBe(false);
-
-    source("byok").click();
-    expect($("install-location").dataset.warn).toBe("false");
-    expect($("location-sub").hidden).toBe(true);
-    // Disabled only because BYOK fields are incomplete.
-    expect(($("local-install") as HTMLButtonElement).disabled).toBe(true);
-    type("byok-url", "https://api.example.com");
-    type("byok-model", "claude-sonnet-4-6");
-    expect(($("local-install") as HTMLButtonElement).disabled).toBe(false);
-  });
-
   it("gives location.error precedence over spaceLow and shows full error text with Reset", async () => {
     const errorMessage =
       "Linger can't write to this folder. Choose another one.";
     await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "~/.linger",
         custom: false,
         freeBytes: 5 * GB,
@@ -2075,7 +1234,7 @@ describe("setup page install location and customizing layout", () => {
   });
 
   it("syncs document.body.dataset.customizing when toggling Customize and leaving welcome", async () => {
-    await openPage(welcome(capable), "welcome");
+    await openPage(welcome(codex), "welcome");
     expect(document.body.dataset.customizing).toBe("false");
 
     $("local-customize").click();
@@ -2095,7 +1254,7 @@ describe("setup page install location and customizing layout", () => {
 
   it("handles legacy snapshots without freeBytes/minFreeBytes cleanly", async () => {
     await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "~/.linger",
         custom: false,
       }),
@@ -2110,7 +1269,7 @@ describe("setup page install location and customizing layout", () => {
 
   it("warns and disables Quick Install when freeBytes is 0", async () => {
     await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "~/.linger",
         custom: false,
         freeBytes: 0,
@@ -2131,7 +1290,7 @@ describe("setup page install location and customizing layout", () => {
     const errorMessage =
       "Linger can't write to this folder. Choose another one.";
     const { push } = await openPage(
-      withLocation(small, {
+      withLocation(codex, {
         path: "~/.linger",
         custom: false,
         freeBytes: 80 * GB,
@@ -2150,7 +1309,7 @@ describe("setup page install location and customizing layout", () => {
     expect(($("local-install") as HTMLButtonElement).disabled).toBe(true);
 
     push(
-      withLocation(small, {
+      withLocation(codex, {
         path: "~/.linger",
         custom: false,
         freeBytes: 80 * GB,
