@@ -184,7 +184,7 @@ services:
     mem_limit: 128m
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: apps/abbot-web/Dockerfile
     environment:
       # The browser reaches TeamHub and the Document Runtime through this
       # origin; Computers reach the Agent Service's /install/ and Gateway paths.

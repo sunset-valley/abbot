@@ -63,7 +63,7 @@ you touched. None of these need a database or containers.
 
 Single tests:
 
-- Web: `pnpm --filter @linger/web test <test-file>`
+- Web: `pnpm --filter @abbot/web test <test-file>`
 - Node services: `pnpm --filter @linger/node-services exec vitest run <test-file>`
 - TeamHub package: `cd apps/teamhub && go test ./internal/<pkg>`
 

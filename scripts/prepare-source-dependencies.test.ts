@@ -98,7 +98,7 @@ describe("source dependencies", () => {
       "--filter",
       "@linger/node-services...",
       "--filter",
-      "@linger/web...",
+      "@abbot/web...",
     ]);
     expect(args).toContain("--frozen-lockfile");
     // Another platform's packages, without running their install scripts.

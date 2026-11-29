@@ -1,0 +1,75 @@
+import {
+  Navigate,
+  Outlet,
+  createBrowserRouter,
+  useLocation,
+} from "react-router";
+import { Spinner } from "@/components/ui/spinner";
+import { LoginPage } from "@/features/auth/login-page";
+import { primaryTenantId, useSession } from "@/features/auth/session";
+import { LibraryHome, WikiHome } from "@/features/library/library-home";
+import { ChatHome } from "@/features/rooms/chat-home";
+import { AppShell } from "./app-shell";
+import { RouteError } from "./route-error";
+import { t } from "@/i18n";
+
+function FullPageSpinner() {
+  return (
+    <div className="grid h-full place-items-center text-faint">
+      <Spinner />
+    </div>
+  );
+}
+
+function RequireSession() {
+  const session = useSession();
+  const location = useLocation();
+  if (session.isPending) return <FullPageSpinner />;
+  if (session.isError)
+    return (
+      <div className="grid h-full place-items-center text-muted">
+        {t("app.serverUnreachable")}
+      </div>
+    );
+  if (!session.data)
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  return <Outlet />;
+}
+
+function HomeRedirect() {
+  const session = useSession();
+  const tenantId = session.data ? primaryTenantId(session.data) : undefined;
+  if (!tenantId)
+    return (
+      <div className="grid h-full place-items-center text-muted">
+        {t("app.noTenant")}
+      </div>
+    );
+  return <Navigate to={`/t/${tenantId}/rooms`} replace />;
+}
+
+export const router = createBrowserRouter([
+  { path: "/login", element: <LoginPage />, errorElement: <RouteError /> },
+  {
+    element: <RequireSession />,
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: <HomeRedirect /> },
+      {
+        path: "/t/:tenantId",
+        element: <AppShell />,
+        children: [
+          { index: true, element: <Navigate to="rooms" replace /> },
+          { path: "rooms", element: <ChatHome /> },
+          { path: "library", element: <LibraryHome /> },
+          { path: "wiki", element: <WikiHome /> },
+        ],
+      },
+    ],
+  },
+  {
+    path: "*",
+    element: <Navigate to="/" replace />,
+    errorElement: <RouteError />,
+  },
+]);

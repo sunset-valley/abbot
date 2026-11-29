@@ -44,7 +44,7 @@ const sourceUninstallerPath = path.join(
   repositoryRoot,
   "scripts/uninstall-linger-computer.sh",
 );
-const webPackagePath = path.join(repositoryRoot, "apps/web/package.json");
+const webPackagePath = path.join(repositoryRoot, "apps/abbot-web/package.json");
 const computerPackagePath = path.join(
   repositoryRoot,
   "apps/computer/package.json",
@@ -53,7 +53,7 @@ const localComputerManagementPath = path.join(
   repositoryRoot,
   "apps/node-services/src/agent/runner-gateway/local-computer-management.ts",
 );
-const dockerfilePath = path.join(repositoryRoot, "apps/web/Dockerfile");
+const dockerfilePath = path.join(repositoryRoot, "apps/abbot-web/Dockerfile");
 const temporaryRoots: string[] = [];
 const fixtures = {
   stageNodeRuntime: async (bundle: string, target: string) => {
@@ -748,6 +748,6 @@ describe("Local Computer release", () => {
     expect(dockerfile).not.toMatch(
       /computer-archives|computer-release|prepare-local-computer-release|node-distributions|signing_key|apps\/computer|apps\/teamhub-cli/,
     );
-    expect(dockerfile).toContain("pnpm --filter @linger/web build:assets");
+    expect(dockerfile).toContain("pnpm --filter @abbot/web build:assets");
   });
 });

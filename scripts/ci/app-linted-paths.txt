@@ -1,5 +1,4 @@
-apps/web/src/
-apps/web/e2e/
+apps/abbot-web/src/
 apps/desktop/src/
 apps/desktop/scripts/
 apps/teamhub-cli/

@@ -26,8 +26,7 @@ describe("CI outputs", () => {
   // it read this plan; each must still select its key.
   const previousRegexExamples: Record<string, string[]> = {
     web: [
-      "apps/web/src/main.tsx",
-      "packages/service-kit/src/index.ts",
+      "apps/abbot-web/src/main.tsx",
       "contracts/generated/typescript/src/index.ts",
     ],
     packages: [
@@ -150,7 +149,6 @@ describe("local plan", () => {
       "check-teamhub-cli",
       "check-installer",
       "check-desktop",
-      "check-web",
       "check-node-services",
       "check-computer",
     ]);
@@ -188,7 +186,7 @@ describe("local plan", () => {
   it("scopes packages/document-model to the apps that actually depend on it", () => {
     expect(ci(["packages/document-model/src/index.ts"])).toMatchObject({
       packages: "true",
-      web: "true",
+      web: "false",
       installer: "false",
       desktop: "false",
       "teamhub-cli": "false",
@@ -219,7 +217,7 @@ describe("local plan", () => {
   it("plans a mixed change set", () => {
     expect(
       local([
-        "apps/web/src/x.ts",
+        "apps/abbot-web/src/x.ts",
         "apps/node-services/src/agent/runner-gateway/y.ts",
         "apps/computer/local-daemon/internal/daemon/z.go",
         "apps/desktop/src/main/a.ts",
@@ -270,7 +268,7 @@ describe("failures select every check", () => {
   });
 
   it("on an unreadable workspace", () => {
-    const plan = planFromList("apps/web/x.ts\n", () => {
+    const plan = planFromList("apps/abbot-web/x.ts\n", () => {
       throw new Error("ENOENT");
     });
     expect(plan.all).toBe(true);

@@ -193,7 +193,7 @@ describe("native source commands", () => {
     });
     expect(planNativeCommand("web", repo, tools).args).toEqual([
       "--filter",
-      "@linger/web",
+      "@abbot/web",
       "dev",
     ]);
     expect(
@@ -245,7 +245,7 @@ describe("native source commands", () => {
         "--filter",
         "@linger/node-services...",
         "--filter",
-        "@linger/web...",
+        "@abbot/web...",
         ...flags,
       ],
     });

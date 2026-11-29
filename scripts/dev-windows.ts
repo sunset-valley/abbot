@@ -121,7 +121,7 @@ export function windowsDevelopmentPlan(
     },
     web: {
       command: node,
-      args: wrap("pnpm", "--filter", "@linger/web", "dev"),
+      args: wrap("pnpm", "--filter", "@abbot/web", "dev"),
       cwd: root,
     },
     livekit: {

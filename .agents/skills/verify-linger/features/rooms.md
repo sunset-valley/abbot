@@ -146,8 +146,8 @@ The Collaboration panel reads the current Room's published `team.md`; fixture re
 - [Architecture](../../../../docs/architecture.md)
 - [Agent Service](../../../../apps/node-services/src/agent/AGENTS.md)
 - [Local Computer](../../../../apps/computer/AGENTS.md)
-- [Real Room startup](../../../../apps/web/e2e/room-startup.spec.ts)
-- [Real Room creation and sharing](../../../../apps/web/e2e/room-creation.spec.ts)
+- `apps/web/e2e/room-startup.spec.ts` (removed with the Linger web UI)
+- `apps/web/e2e/room-creation.spec.ts` (removed with the Linger web UI)
 
 ## Account, session and personal settings
 

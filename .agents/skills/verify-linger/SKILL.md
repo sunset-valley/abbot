@@ -5,6 +5,12 @@ description: Verify Linger user journeys with existing automatic tests, natural-
 
 # Verify Linger
 
+> **Abbot note:** Linger's web UI (`apps/web`), its Playwright suite and
+> `scripts/verify.sh` (with the specs it ran) were removed when Abbot replaced the
+> frontend with `apps/abbot-web`. The Desktop, Installer, Local Computer, Local
+> Models/BYOK and API recipes below still apply; Web journeys need new specs
+> against `apps/abbot-web` before they can run again.
+
 Read [the feature map](features/README.md), then the affected journey.
 For a Desktop release or release candidate, the [upgrade from the previous release](features/desktop-and-installer.md#upgrade-from-the-previous-release) is required on every shipped target.
 The map contains user goals, prerequisites, expected outcomes, evidence, and automatic checks to reuse.
@@ -26,7 +32,7 @@ Run the complete local Document proof:
 .agents/skills/verify-linger/scripts/verify.sh
 ```
 
-The executable prints a unique absolute evidence directory. [The config](playwright.config.ts) reuses [the repository's real-service config](../../../e2e/playwright.room-document.config.ts) with its working directory fixed to the repository root. Playwright builds and serves production Web assets, then starts TeamHub, Document Runtime, and a disposable PostgreSQL Compose project. It waits for Web and control `/healthz`; the test runs Doctor before UI actions. It shuts these services down after success or failure. No root `.env` or production credentials are required.
+The executable prints a unique absolute evidence directory. The config reused the repository's real-service Playwright config with its working directory fixed to the repository root. Playwright builds and serves production Web assets, then starts TeamHub, Document Runtime, and a disposable PostgreSQL Compose project. It waits for Web and control `/healthz`; the test runs Doctor before UI actions. It shuts these services down after success or failure. No root `.env` or production credentials are required.
 
 Default loopback ports are Web `23008`, TeamHub `28089`, control `28088`, and Document Runtime `24328`. PostgreSQL gets a dynamic port. The seeded disposable login is `alice@example.com` with password `teamhub-dev-alice`. The control service prepares a Room and native Document before the proof; it does not perform the edit under test.
 
@@ -85,7 +91,7 @@ and report their results alongside these scenarios. Count discovered, executed,
 and skipped tests separately. A fixture response, an opt-in live test that skipped,
 or a successful source build is not a real Agent execution result.
 
-[document.spec.ts](document.spec.ts) is the executable baseline: UI login, direct Document link, `Document mode` then `Edit`, typing in `.bn-editor`, waiting for `Saved`, and reopening in a new browser context. Use `--headed` only when a display is available. Interactive inspection uses the same owned stack:
+document.spec.ts (removed) is the executable baseline: UI login, direct Document link, `Document mode` then `Edit`, typing in `.bn-editor`, waiting for `Saved`, and reopening in a new browser context. Use `--headed` only when a display is available. Interactive inspection uses the same owned stack:
 
 ```bash
 .agents/skills/verify-linger/scripts/verify.sh --debug
@@ -99,7 +105,7 @@ The Connected Apps proof replaces the Composio adapter with a disposable HTTP pr
 VERIFY_CONNECTED_APPS=1 .agents/skills/verify-linger/scripts/verify.sh
 ```
 
-The callback origin uses `WEB_PUBLIC_ORIGIN` from the isolated Web port. The proof adds `VERIFY_COMPOSIO_PORT` (default `28087`) to the owned ports, injects a disposable provider key and environment key into TeamHub, and starts TeamHub with `-composio-base-url` pointing at the provider. It runs [apps.spec.ts](apps.spec.ts) against the fixed list of managed apps: filter the Connectors categories, check the mobile layout, connect Linear through the provider popup, reopen it in a fresh session, and disconnect. The page shows only apps listed in its groups (unless already connected), so Google Drive and Facebook stay in the TeamHub catalog without a card by default. Pending authorization reconciles immediately when the popup completes on `/oauth/composio-complete` (with a 5-second fallback poll for 3 minutes, then 1 minute thereafter). The provider is an existing adapter-boundary simulation; real OAuth and Agent tool execution are out of scope and the proof must say so in `proof.json`.
+The callback origin uses `WEB_PUBLIC_ORIGIN` from the isolated Web port. The proof adds `VERIFY_COMPOSIO_PORT` (default `28087`) to the owned ports, injects a disposable provider key and environment key into TeamHub, and starts TeamHub with `-composio-base-url` pointing at the provider. It runs apps.spec.ts (removed) against the fixed list of managed apps: filter the Connectors categories, check the mobile layout, connect Linear through the provider popup, reopen it in a fresh session, and disconnect. The page shows only apps listed in its groups (unless already connected), so Google Drive and Facebook stay in the TeamHub catalog without a card by default. Pending authorization reconciles immediately when the popup completes on `/oauth/composio-complete` (with a 5-second fallback poll for 3 minutes, then 1 minute thereafter). The provider is an existing adapter-boundary simulation; real OAuth and Agent tool execution are out of scope and the proof must say so in `proof.json`.
 
 The Connector CLI proof uses the same isolated stack plus an actual Computer Use session:
 

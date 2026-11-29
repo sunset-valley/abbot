@@ -181,7 +181,7 @@ Default-on proactive review and supplier-dependent event variants have separate 
 - [Task Delegation](../../../../docs/task-delegation.md)
 - [TeamHub ownership](../../../../apps/teamhub/AGENTS.md)
 - [Permission integration tests](../../../../apps/teamhub/tests/integration/runtime_permission_review_test.go)
-- [Routine E2E](../../../../apps/web/e2e/room-routines.spec.ts)
+- `apps/web/e2e/room-routines.spec.ts` (removed with the Linger web UI)
 
 ## Ordinary Work Items and Dashboard
 

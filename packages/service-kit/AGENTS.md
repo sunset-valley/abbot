@@ -39,7 +39,7 @@ installation core.
 
 - Add a helper here only when two or more apps need identical behavior; keep
   the package free of runtime dependencies and environment variables.
-- The package is built into the Web image (`apps/web/Dockerfile`) and the
+- The package is built into the Web image (`apps/abbot-web/Dockerfile`) and the
   node-services image (`apps/node-services/Dockerfile`, which also carries the
   voice runtime); a new consumer must add the package to that image's
   Dockerfile.

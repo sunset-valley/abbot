@@ -164,7 +164,7 @@ export async function canBuildNativeServicesFromSource(
   const [lockfile, nodeServices, web] = await Promise.all([
     isExistingFile(path.join(repo, "pnpm-lock.yaml")),
     isExistingFile(path.join(repo, "apps/node-services/package.json")),
-    isExistingFile(path.join(repo, "apps/web/package.json")),
+    isExistingFile(path.join(repo, "apps/abbot-web/package.json")),
   ]);
   return lockfile && nodeServices && web;
 }

@@ -36,7 +36,7 @@ __pycache__/
 # Local process artifacts
 /message-ux-preview.html
 /.impeccable/
-/apps/web/.screenshots/
+/apps/abbot-web/.screenshots/
 
 # Local scratch at the repository root
 /tmp/

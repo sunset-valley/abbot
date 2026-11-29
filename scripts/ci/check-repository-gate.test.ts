@@ -72,7 +72,7 @@ function runGate(options: GateOptions = {}) {
     git("commit", "-q", "--allow-empty", "-m", "base");
     const base = git("rev-parse", "HEAD");
     if (options.deletedPath) git("rm", "-q", options.deletedPath);
-    const changed = options.changedPath ?? "apps/web/src/example.ts";
+    const changed = options.changedPath ?? "apps/abbot-web/src/example.ts";
     mkdirSync(join(root, changed, ".."), { recursive: true });
     writeFileSync(
       join(root, changed),
@@ -160,7 +160,7 @@ describe("local repository gate", { timeout: 60_000 }, () => {
     expect(result.commands).toEqual([
       expect.stringMatching(/^pnpm exec commitlint --from \S+ --to \S+/),
       "pnpm env:inventory:check",
-      "pnpm exec prettier --check apps/web/src/example.ts",
+      "pnpm exec prettier --check apps/abbot-web/src/example.ts",
       "make check-docs",
     ]);
   });
@@ -198,7 +198,7 @@ describe("local repository gate", { timeout: 60_000 }, () => {
   it("allows CJK ideographs only in the translation catalogs", () => {
     const changedContent = '{ "greeting": "\u4f60\u597d" }\n';
     for (const changedPath of [
-      "apps/web/src/i18n/locales/zh-CN.json",
+      "apps/abbot-web/src/i18n/locales/zh-CN.json",
       "apps/desktop/src/i18n/locales/zh-CN.json",
     ]) {
       const catalog = runGate({ changedPath, changedContent });
@@ -209,8 +209,8 @@ describe("local repository gate", { timeout: 60_000 }, () => {
     }
 
     for (const changedPath of [
-      "apps/web/src/i18n/zh-CN.json",
-      "apps/web/src/i18n/locales.json",
+      "apps/abbot-web/src/i18n/zh-CN.json",
+      "apps/abbot-web/src/i18n/locales.json",
       "apps/desktop/src/i18n/zh-CN.json",
       "apps/desktop/src/i18n/locales.json",
       "apps/desktop/src/shell/setup.html",
@@ -223,7 +223,7 @@ describe("local repository gate", { timeout: 60_000 }, () => {
 
     const worktree = runGate({
       worktree: true,
-      changedPath: "apps/web/src/i18n/locales/zh-CN.json",
+      changedPath: "apps/abbot-web/src/i18n/locales/zh-CN.json",
       changedContent,
     });
     expect(worktree.status).toBe(0);
@@ -253,18 +253,21 @@ describe("local repository gate", { timeout: 60_000 }, () => {
 
   it("leaves ESLint under app-linted prefixes to the app checks", () => {
     const appLinted = runGate({
-      changedPath: "apps/web/src/example.ts",
+      changedPath: "apps/abbot-web/src/example.ts",
       changedContent: lintError,
     });
     expect(appLinted.status).toBe(0);
     expect(appLinted.commands).toContain(
-      "pnpm exec prettier --check apps/web/src/example.ts",
+      "pnpm exec prettier --check apps/abbot-web/src/example.ts",
     );
     expect(appLinted.commands.some((line) => line.includes("eslint"))).toBe(
       false,
     );
 
-    for (const changedPath of ["apps/web/vite.config.ts", "scripts/new.mjs"]) {
+    for (const changedPath of [
+      "apps/abbot-web/vite.config.ts",
+      "scripts/new.mjs",
+    ]) {
       const gateLinted = runGate({ changedPath, changedContent: lintError });
       expect(gateLinted.status).not.toBe(0);
       expect(gateLinted.commands).toContain(`pnpm exec eslint ${changedPath}`);
@@ -275,8 +278,8 @@ describe("local repository gate", { timeout: 60_000 }, () => {
     const result = runGate({ worktree: true, changedContent: lintError });
     expect(result.status).not.toBe(0);
     expect(result.commands).toEqual([
-      "pnpm exec prettier --check apps/web/src/example.ts",
-      "pnpm exec eslint apps/web/src/example.ts",
+      "pnpm exec prettier --check apps/abbot-web/src/example.ts",
+      "pnpm exec eslint apps/abbot-web/src/example.ts",
     ]);
   });
 

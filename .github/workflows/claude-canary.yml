@@ -9,8 +9,7 @@ name: Claude Code canary
 # lock updates. A failed scheduled run opens one issue, and later failures
 # comment on it.
 on:
-  schedule:
-    - cron: "0 1 * * *"
+  # Nightly schedule disabled in Abbot; run manually when needed.
   workflow_dispatch:
     inputs:
       version:

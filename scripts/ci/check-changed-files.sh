@@ -4,7 +4,7 @@ set -euo pipefail
 # Formats, lints and checks the English-only rule on the files a change adds
 # or modifies. Published built-in Skill versions are immutable and never
 # reformatted. The client's translation catalogs under
-# apps/web/src/i18n/locales/ are formatted like any other file and are the one
+# apps/abbot-web/src/i18n/locales/ are formatted like any other file and are the one
 # place the English-only rule does not apply.
 #
 # Usage: check-changed-files.sh <base> <head>   diff two commits (the gate)
@@ -64,9 +64,10 @@ while IFS= read -r -d '' file; do
       if [[ "$app_lints" == false ]]; then eslint_files+=("$file"); fi
       ;;
   esac
-  # Translation catalogs: the Web client's and the desktop shell's.
+  # Translation catalogs (the Web client's and the desktop shell's) and
+  # Chinese translations of docs (*.zh-CN.md).
   case "$file" in
-    apps/web/src/i18n/locales/* | apps/desktop/src/i18n/locales/*) ;;
+    apps/abbot-web/src/i18n/locales/* | apps/desktop/src/i18n/locales/* | *.zh-CN.md) ;;
     *) english_only_files+=("$file") ;;
   esac
 done < <(list_changed)

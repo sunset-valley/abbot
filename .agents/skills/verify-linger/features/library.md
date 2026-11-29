@@ -91,11 +91,11 @@ Seeded archived media proves browsing and hiding, not real recording or transcri
 
 ## Sources
 
-- [Library rules](../../../../apps/web/src/features/library/AGENTS.md)
-- [Documents editor rules](../../../../apps/web/src/features/rooms/documents/AGENTS.md)
-- [Document assets E2E](../../../../apps/web/e2e/room-document-assets.spec.ts)
-- [Office preview entry E2E](../../../../apps/web/e2e/room-document-office-preview-entry.spec.ts)
-- [Current routes](../../../../apps/web/src/app/router.tsx)
+- `apps/web/src/features/library/AGENTS.md` (removed with the Linger web UI)
+- `apps/web/src/features/rooms/documents/AGENTS.md` (removed with the Linger web UI)
+- `apps/web/e2e/room-document-assets.spec.ts` (removed with the Linger web UI)
+- `apps/web/e2e/room-document-office-preview-entry.spec.ts` (removed with the Linger web UI)
+- `apps/web/src/app/router.tsx` (removed with the Linger web UI)
 
 ## Organization and representative formats
 

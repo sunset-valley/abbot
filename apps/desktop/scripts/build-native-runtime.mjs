@@ -403,7 +403,7 @@ export async function buildRuntime(
           "--filter",
           "@linger/node-services...",
           "--filter",
-          "@linger/web...",
+          "@abbot/web...",
           "--frozen-lockfile",
           "--prefer-offline",
           "--reporter",
@@ -414,14 +414,14 @@ export async function buildRuntime(
     );
     const [, { bundled, packages }, downloadedNode] = await Promise.all([
       timed("web", async () => {
-        const webSource = path.join(source, "apps/web");
+        const webSource = path.join(source, "apps/abbot-web");
         // Forward --skip-precompress to build:assets so Web keeps one build
         // recipe while skipping .gz/.br twins the loopback host does not serve.
         await run(
           "pnpm",
           [
             "--filter",
-            "@linger/web",
+            "@abbot/web",
             "run",
             "build:assets",
             "--skip-precompress",
