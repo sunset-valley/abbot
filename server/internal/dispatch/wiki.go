@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/ids"
@@ -195,7 +196,11 @@ func (d *Dispatcher) wikiComplete(t *turn, m protocol.TurnDone) {
 	}
 	summary := strings.TrimSpace(m.Text)
 	if len(summary) > 1000 {
-		summary = summary[:1000]
+		n := 1000
+		for n > 0 && !utf8.RuneStart(summary[n]) {
+			n--
+		}
+		summary = summary[:n]
 	}
 	d.store.FinishWikiJob(ctx, t.wikiJob, "complete", "", summary, m.Files)
 	d.logger.Info("wiki.job_done", "job_id", t.wikiJob, "changed", len(m.Files))

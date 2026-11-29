@@ -257,7 +257,7 @@ func TestBridge(t *testing.T) {
 		t.Fatalf("Slack message echoed back %d times", n)
 	}
 
-	// An unlinked DM gets a hint once.
+	// An unlinked DM goes to the default room, and says so once.
 	dm := func(ts string) map[string]any {
 		return map[string]any{"event": map[string]any{"type": "message", "channel": "D1", "channel_type": "im", "user": owner, "ts": ts, "text": "hello"}}
 	}
@@ -266,7 +266,26 @@ func TestBridge(t *testing.T) {
 	slack.waitCall("chat.postMessage", func(p map[string]string) bool { return p["channel"] == "D1" })
 	time.Sleep(200 * time.Millisecond)
 	if n := slack.count("chat.postMessage", func(p map[string]string) bool { return p["channel"] == "D1" }); n != 1 {
-		t.Fatalf("DM hint sent %d times", n)
+		t.Fatalf("DM notice sent %d times", n)
+	}
+	if room, err := st.SlackRoom(ctx, "D1"); err != nil {
+		t.Fatal("DM not linked:", err)
+	} else if msgs, _ := st.ListMessages(ctx, room, 0, 10); len(msgs) != 2 {
+		t.Fatalf("default room has %d messages", len(msgs))
+	}
+
+	// Changing a finished reply later (such as "Forget") does not share its
+	// files again.
+	uploads := slack.count("files.completeUploadExternal", func(map[string]string) bool { return true })
+	agentMsgs, _ := st.ListMessages(ctx, room.ID, 0, 10)
+	for _, m := range agentMsgs {
+		if m.AuthorKind == "agent" {
+			h.Publish(hub.Event{Type: dispatch.EventMessageUpdated, Data: m})
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := slack.count("files.completeUploadExternal", func(map[string]string) bool { return true }); n != uploads {
+		t.Fatalf("files shared again: %d -> %d", uploads, n)
 	}
 	if !b.Connected() {
 		t.Fatal("bridge should report connected")
@@ -287,5 +306,11 @@ func TestText(t *testing.T) {
 	}
 	if got := Render(store.Message{Status: store.StatusFailed, Error: "boom"}); got != "_Failed: boom_" {
 		t.Fatalf("Render %q", got)
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	if got := Truncate("记忆库", 4); got != "记" {
+		t.Fatalf("Truncate split a character: %q", got)
 	}
 }

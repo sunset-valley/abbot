@@ -237,7 +237,8 @@ switch and a message's "Forget" action keep them out of the wiki.
   anyone else are ignored or refused.
 - `/bot link <room>` links a channel or a DM with the app to a room (a room
   can have several channels); `/bot unlink` and `/bot rooms` manage links.
-  An unlinked DM answers once with how to link it. Settings lists links.
+  A DM that is not linked goes to the default room "Slack" (created when
+  first needed) and says so once. Settings lists links.
 - Each agent posts as itself: the bot uses `chat:write.customize` to set the
   agent's name (with its emoji avatar) on every message. Owner messages
   written in the web app are mirrored as "owner (web)"; messages that came
@@ -272,6 +273,12 @@ switch and a message's "Forget" action keep them out of the wiki.
   now", recent jobs); Slack connection status and linked channels.
 - Login: one owner password, session cookie. Wrong passwords are limited to
   10 per address and 50 overall per 10 minutes.
+
+## Known limitations
+
+- Agents of one computer in the same room share the room folder. When two
+  of them run at once, files one writes can be uploaded at the end of the
+  other's turn and show as chips (and Slack uploads) on that other reply.
 
 ## Security notes
 

@@ -3,6 +3,7 @@ package slack
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
@@ -73,7 +74,18 @@ func Render(m store.Message) string {
 		text = strings.TrimSpace(text + "\n_Stopped_")
 	}
 	if len(text) > maxText {
-		text = text[:maxText] + "\n_(cut; see the web app for the rest)_"
+		text = Truncate(text, maxText) + "\n_(cut; see the web app for the rest)_"
 	}
 	return text
+}
+
+// Truncate cuts s to at most n bytes without splitting a UTF-8 character.
+func Truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

@@ -243,6 +243,9 @@ func (d *Daemon) syncWiki(ctx context.Context, client *workspace.Client) (string
 	return dir, true
 }
 
+// maxShot keeps a live-view JPEG well inside the daemon frame limit.
+const maxShot = 2 << 20
+
 // browser runs one browser request from the owner.
 func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
@@ -255,12 +258,17 @@ func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 		}
 	case protocol.BrowserScreenshot:
 		img, err := browser.CaptureAgent(ctx, d.chrome(), m.AgentID)
-		if errors.Is(err, browser.ErrNoWindow) {
+		switch {
+		case errors.Is(err, browser.ErrNoWindow):
 			res.NoWindow = true
-		} else if err != nil {
+		case err != nil:
 			res.Error = err.Error()
+		case len(img) > maxShot:
+			// Base64 in a frame must stay under the 4 MB WebSocket limit.
+			res.Error = "the screenshot is too large to send"
+		default:
+			res.Image = img
 		}
-		res.Image = img
 	default:
 		res.Error = "unknown browser action " + m.Action
 	}

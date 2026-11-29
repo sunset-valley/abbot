@@ -42,7 +42,7 @@ type Bridge struct {
 	connected bool
 	dirty     map[string]bool      // message IDs whose Slack copy is stale
 	seen      map[string]time.Time // channel|ts of handled Slack messages
-	hinted    map[string]bool      // unlinked DMs already told how to link
+	shared    map[string]bool      // messages whose files were already uploaded
 	inbound   chan Envelope
 }
 
@@ -63,7 +63,7 @@ func (b *Bridge) setConnected(v bool) {
 func (b *Bridge) Run(ctx context.Context) {
 	b.dirty = map[string]bool{}
 	b.seen = map[string]time.Time{}
-	b.hinted = map[string]bool{}
+	b.shared = map[string]bool{}
 	b.inbound = make(chan Envelope, 256)
 	go b.outbound(ctx)
 	go b.updater(ctx)
@@ -215,11 +215,12 @@ func (b *Bridge) handleEvent(ctx context.Context, env Envelope) {
 		return // Slack redelivers events it thinks were missed
 	}
 	roomID, err := b.Store.SlackRoom(ctx, m.Channel)
+	if errors.Is(err, store.ErrNotFound) && m.ChannelType == "im" {
+		// A DM with the app goes to the default room until linked elsewhere.
+		roomID, err = b.defaultRoom(ctx, m.Channel)
+	}
 	if errors.Is(err, store.ErrNotFound) {
-		if m.ChannelType == "im" && b.hint(m.Channel) {
-			b.Client.PostMessage(ctx, Post{Channel: m.Channel, Text: "This DM is not linked to a room yet. " + help})
-		}
-		return
+		return // a channel nobody linked
 	}
 	if err != nil {
 		b.Logger.Error("slack.room_lookup_failed", "error", err)
@@ -250,6 +251,24 @@ func (b *Bridge) handleEvent(ctx context.Context, env Envelope) {
 	}
 }
 
+// DefaultRoomName is the room a DM with the app goes to until the owner
+// links the DM to another room.
+const DefaultRoomName = "Slack"
+
+func (b *Bridge) defaultRoom(ctx context.Context, channel string) (string, error) {
+	room, err := b.findRoom(ctx, DefaultRoomName)
+	if err != nil {
+		if room, err = b.Store.CreateRoom(ctx, DefaultRoomName); err != nil {
+			return "", err
+		}
+	}
+	if err := b.Store.LinkSlack(ctx, channel, room.ID); err != nil {
+		return "", err
+	}
+	b.Client.PostMessage(ctx, Post{Channel: channel, Text: "This DM goes to the room *" + DefaultRoomName + "*. Add agents to it in the web app, or use `/bot link <room>` to pick another room."})
+	return room.ID, nil
+}
+
 func (b *Bridge) duplicate(key string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -266,16 +285,6 @@ func (b *Bridge) duplicate(key string) bool {
 		}
 	}
 	return false
-}
-
-func (b *Bridge) hint(channel string) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.hinted[channel] {
-		return false
-	}
-	b.hinted[channel] = true
-	return true
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._ -]+`)
@@ -414,6 +423,15 @@ func (b *Bridge) finish(ctx context.Context, m store.Message) {
 		}
 	}
 	if m.Status != store.StatusComplete {
+		return
+	}
+	// message.updated also fires for later changes (such as "Forget");
+	// share a reply's files only once.
+	b.mu.Lock()
+	done := b.shared[m.ID]
+	b.shared[m.ID] = true
+	b.mu.Unlock()
+	if done {
 		return
 	}
 	for _, f := range m.Files {

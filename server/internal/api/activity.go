@@ -26,16 +26,15 @@ func (s *server) registerActivityRoutes(mux *http.ServeMux) {
 const (
 	loginWindow    = 10 * time.Minute
 	loginPerIP     = 10 // wrong passwords per address per window
-	loginOverall   = 50 // wrong passwords from all addresses per window
 	loginMaxTracks = 10000
 )
 
-// loginLimiter counts wrong passwords per client address and overall, so
-// neither one address nor many can guess for long.
+// loginLimiter counts wrong passwords per client address. There is no
+// overall cap: it would let anyone lock the owner out. Each wrong password
+// also costs half a second.
 type loginLimiter struct {
-	mu    sync.Mutex
-	byIP  map[string][]time.Time
-	total []time.Time
+	mu   sync.Mutex
+	byIP map[string][]time.Time
 }
 
 func newLoginLimiter() *loginLimiter { return &loginLimiter{byIP: map[string][]time.Time{}} }
@@ -51,10 +50,8 @@ func recent(ts []time.Time, now time.Time) []time.Time {
 func (l *loginLimiter) allow(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now()
-	l.total = recent(l.total, now)
-	l.byIP[ip] = recent(l.byIP[ip], now)
-	return len(l.byIP[ip]) < loginPerIP && len(l.total) < loginOverall
+	l.byIP[ip] = recent(l.byIP[ip], time.Now())
+	return len(l.byIP[ip]) < loginPerIP
 }
 
 func (l *loginLimiter) fail(ip string) {
@@ -65,7 +62,6 @@ func (l *loginLimiter) fail(ip string) {
 		l.byIP = map[string][]time.Time{}
 	}
 	l.byIP[ip] = append(l.byIP[ip], now)
-	l.total = append(l.total, now)
 }
 
 // clientIP is the address the proxy saw: the last X-Forwarded-For entry
