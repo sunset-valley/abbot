@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install\install.ps1
 
 It checks your hardware, installs a local model after your approval, and
 connects the Computer to your server. Pass `--help` for day-2 commands, or see
-[docs/local-inference.md](docs/local-inference.md) for other model setups.
+[docs/model-source.md](docs/model-source.md) for other model setups.
 
 **Switching from Linger:** keep your database and configuration. On the machine
 that runs your deployment (bot.ihugo.cc runs on a Mac mini), point the checkout

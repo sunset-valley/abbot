@@ -2,7 +2,7 @@
 
 Verify standalone CLI Computer installation, enrollment, Runner lifecycle, desktop/browser MCP tools, and recovery on a user-owned Computer.
 Use the [shared execution and evidence rules](README.md).
-Packaged Desktop app installation, auto-updates, permissions, and the standalone Local Installer live in [Desktop Client and Local Installer](desktop-and-installer.md); local model deployment and BYOK switching live in [Local Models and BYOK](local-models-and-byok.md).
+Packaged Desktop app installation, auto-updates, permissions, and the standalone Local Installer live in [Desktop Client and Local Installer](desktop-and-installer.md); BYOK switching lives in [BYOK and Model Source](byok.md).
 Agent replies through a Computer are covered by [Agent entry](rooms.md#agent-entry-and-response);
 interruption and reconnect journeys by [Execution lifecycle](rooms.md#execution-lifecycle).
 The [architecture overview](../../../../docs/architecture.md#inside-the-computer-daemon) explains the system for Humans;
@@ -404,4 +404,4 @@ When a change adds a business state, error code, recovery or compatibility path,
 ### Claude Code gateway catalog and execution
 
 On a dedicated Computer using Claude Code user settings for a gateway, compare the reported model picker with that gateway's catalog. Claude model labels are formatted strictly from structured fields (`displayName`, `id`, `resolvedModel`; reuse `TestClaudeCatalogFormatsStructuredLabelsAndDisambiguatesDuplicates`). Select a gateway-only model and send a real Room request. Correlate the selected ID, Run, actual provider model and reply. Redact credentials. Checking command flags only proves how discovery launches; it does not prove the gateway handled the selected model. Keep ordinary Windows Room execution separate from the restricted background Wiki invocation.
-For BYOK endpoint wire-format validation (`openai-chat`, `openai-responses`, `anthropic`, Computer `≥ 0.56.0`, `TestHandleModelSourceCommandRejectsMissingOrUnknownByokProtocol`), local models, and Pi background calls (`≥ 0.55.0`), see [Local Models and BYOK](local-models-and-byok.md). Antigravity (`agy acp`) is also supported as a fourth Runtime where installed.
+For BYOK endpoint wire-format validation (`openai-chat`, `openai-responses`, `anthropic`, Computer `≥ 0.56.0`, `TestHandleModelSourceCommandRejectsMissingOrUnknownByokProtocol`), managed Pi on BYOK, and Pi background calls (`≥ 0.55.0`), see [BYOK and Model Source](byok.md). Antigravity (`agy acp`) is also supported as a fourth Runtime where installed.
