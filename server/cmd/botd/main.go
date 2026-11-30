@@ -36,7 +36,8 @@ commands:
   uninstall                                remove the launchd job
   status                                   show pairing and launchd status
   browser                                  open the agent browser to sign in to sites
-  agy-browser on|off                       give agy agents the browser (edits agy's MCP config)
+  agy-browser on|off                       give agy agents the browser in print mode (edits agy's MCP config)
+  agy-mode [acp|print]                     show or set how agy runs: acp (agy acp) or print (agy -p, default)
   version                                  print the botd version
 `
 
@@ -69,6 +70,8 @@ func main() {
 		err = browserMCP(os.Args[2:])
 	case "agy-browser":
 		err = agyBrowser(os.Args[2:])
+	case "agy-mode":
+		err = agyMode(os.Args[2:])
 	case "version":
 		fmt.Println(version.Version)
 	default:
@@ -218,11 +221,11 @@ func run() error {
 		Pairing:    pairing,
 		Home:       home,
 		Version:    version.Version,
-		Providers:  []provider.Provider{provider.Agy{}, provider.Claude{}, provider.Codex{}, provider.OpenCode{}},
+		Providers:  []provider.Provider{provider.Agy{ACP: config.AgyMode(home) == "acp"}, provider.Claude{}, provider.Codex{}, provider.OpenCode{}},
 		Logger:     logger,
 		Executable: exe,
 	}
-	logger.Info("botd.started", "version", version.Version, "home", home, "computer_id", pairing.ComputerID)
+	logger.Info("botd.started", "version", version.Version, "home", home, "computer_id", pairing.ComputerID, "agy_mode", config.AgyMode(home))
 	return d.Run(ctx)
 }
 
@@ -255,6 +258,26 @@ func browserMCP(args []string) error {
 	}
 	m := &browser.MCP{Chrome: browser.Chrome{Home: *home}, AgentID: *agent, Dir: *dir, Version: version.Version}
 	return m.Serve(context.Background(), os.Stdin, os.Stdout)
+}
+
+// agyMode shows or sets how botd runs agy.
+func agyMode(args []string) error {
+	home := mustHome()
+	switch len(args) {
+	case 0:
+		fmt.Println(config.AgyMode(home))
+		return nil
+	case 1:
+		if err := config.SetAgyMode(home, args[0]); err != nil {
+			return err
+		}
+		fmt.Printf("agy now runs in %s mode. Restart botd (botd install, or stop and start botd run) to apply it.\n", args[0])
+		if args[0] == "acp" {
+			fmt.Println("In acp mode agy agents get the browser with each turn; `botd agy-browser off` removes the old global registration.")
+		}
+		return nil
+	}
+	return errors.New("usage: botd agy-mode [acp|print]")
 }
 
 // agyBrowser registers botd's browser MCP server with agy, which only reads

@@ -15,11 +15,18 @@ import (
 	"github.com/sunset-valley/abbot/server/internal/protocol"
 )
 
-// Agy runs the Antigravity CLI in print mode with stream-json output.
+// Agy runs the Antigravity CLI, in print mode with stream-json output or,
+// with ACP set, as an Agent Client Protocol server (`agy acp`) for one turn.
 type Agy struct {
-	// ExtraArgs are appended to every run (for example --settings).
+	// ExtraArgs are appended to every print-mode run.
 	ExtraArgs []string
+	// ACP runs turns over `agy acp` instead of `agy -p`.
+	ACP bool
 }
+
+// BrowserPerTurn reports whether the browser MCP server reaches agy with each
+// turn. Print mode only reads agy's global MCP config (`botd agy-browser on`).
+func (a Agy) BrowserPerTurn() bool { return a.ACP }
 
 // Name implements Provider.
 func (Agy) Name() string { return "agy" }
@@ -194,7 +201,7 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 	if agySuspended() {
 		return Result{}, errAgySuspended
 	}
-	bin, err := lookPath("agy")
+	bin, err := agyLookPath()
 	if err != nil {
 		return Result{}, errors.New("agy is not installed on this computer")
 	}
@@ -206,10 +213,15 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 	if agySuspended() { // refused while this run waited its turn
 		return Result{}, errAgySuspended
 	}
-	args := append(agyArgs(req), a.ExtraArgs...)
-	res, err := runStreaming(ctx, bin, args, req, "agy", func(r io.Reader) (*Result, error) {
-		return parseAgyStream(r, emit)
-	})
+	var res Result
+	if a.ACP {
+		res, err = runAgyACP(ctx, bin, req, emit)
+	} else {
+		args := append(agyArgs(req), a.ExtraArgs...)
+		res, err = runStreaming(ctx, bin, args, req, "agy", func(r io.Reader) (*Result, error) {
+			return parseAgyStream(r, emit)
+		})
+	}
 	if err != nil && strings.Contains(err.Error(), agyToS) {
 		agySuspendedAt.Store(time.Now().Unix())
 		return Result{}, errAgySuspended
@@ -219,6 +231,9 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 	}
 	return res, err
 }
+
+// agyLookPath finds the agy CLI; tests replace it.
+var agyLookPath = func() (string, error) { return lookPath("agy") }
 
 // agyPermissions are allowed for every run. In print mode nobody can answer
 // agy's "Ask" prompts, so a tool that would ask is refused instead: the

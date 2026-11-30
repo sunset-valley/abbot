@@ -177,8 +177,8 @@ func (d *Daemon) detect(ctx context.Context) []protocol.ProviderStatus {
 	wg.Wait()
 	chrome := d.Executable != "" && browser.Installed()
 	for i := range out {
-		if out[i].Name == "agy" {
-			// agy only reads MCP servers from its global config.
+		if pt, ok := d.Providers[i].(interface{ BrowserPerTurn() bool }); ok && !pt.BrowserPerTurn() {
+			// agy's print mode only reads MCP servers from its global config.
 			out[i].Browser = chrome && browser.AgyRegistered()
 		} else {
 			out[i].Browser = chrome

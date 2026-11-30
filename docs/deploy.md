@@ -54,8 +54,9 @@ The server marks replies that were running during a restart as failed;
    `botd uninstall` removes the job.
 6. In Settings, under Memory, pick the agent that should act as librarian.
 7. Install Google Chrome, then click "Open browser" on the computer card in
-   Settings and sign in to the sites agents should use. For agy agents, run
-   `botd agy-browser on` once.
+   Settings and sign in to the sites agents should use. For agy agents in
+   print mode (the default), run `botd agy-browser on` once; in acp mode
+   (`botd agy-mode acp`) they get the browser with each turn.
 
 Because launchd agents run inside the user's login session, keep the Mac mini
 signed in to that user (automatic login, or never log out) so `botd` and the
