@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/sunset-valley/abbot/server/internal/protocol"
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
@@ -201,8 +203,8 @@ func TestRoutineSchedule(t *testing.T) {
 	start = te.daemon.expectStart()
 	te.daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "report", Usage: []byte(`{"input_tokens":5,"output_tokens":2}`)})
 	te.waitRun(rt.ID, store.RunOK)
-	if code := te.runNow(rt.ID); code == http.StatusAccepted {
-		t.Fatal("run over budget should be refused")
+	if code := te.runNow(rt.ID); code != http.StatusConflict {
+		t.Fatalf("run over budget: %d, want 409", code)
 	}
 	te.waitRun(rt.ID, store.RunCapped)
 	te.waitBody("today's token budget")
@@ -213,6 +215,30 @@ func TestRoutineSchedule(t *testing.T) {
 		t.Fatal("routine still on after the agent left")
 	}
 	te.daemon.expectNothing()
+}
+
+// An offline computer holds a "once" routine's run, and the notice says it
+// will still run.
+func TestRoutineOfflineOnce(t *testing.T) {
+	te := newTaskEnv(t, "Scout")
+	var rt store.Routine
+	te.do("POST", "/api/routines", map[string]any{
+		"room_id": te.room.ID, "agent_id": te.agents["Scout"].ID, "name": "Tick", "prompt": "Count.",
+		"cron": "*/5 * * * *", "tz": "UTC", "missed": "once",
+	}, &rt)
+	te.daemon.conn.Close(websocket.StatusNormalClosure, "")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var computers []struct{ Online bool }
+		te.do("GET", "/api/computers", nil, &computers)
+		if !computers[0].Online || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	te.dispatch.RoutineTick(context.Background(), rt.NextRunAt.Add(time.Second))
+	te.waitRun(rt.ID, store.RunMissed)
+	te.waitBody("runs once when the computer is back")
 }
 
 func TestAgentCreatesRoutine(t *testing.T) {

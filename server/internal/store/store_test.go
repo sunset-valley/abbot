@@ -97,3 +97,33 @@ func TestBackup(t *testing.T) {
 		t.Fatalf("backup rooms: %+v %v", rooms, err)
 	}
 }
+
+func TestQuietMessagesSkipPreview(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "bot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	room, err := s.CreateRoom(ctx, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertMessage(ctx, Message{RoomID: room.ID, AuthorKind: "owner", AuthorName: "owner", Body: "hello", Status: "complete"}); err != nil {
+		t.Fatal(err)
+	}
+	quiet, err := s.InsertMessage(ctx, Message{RoomID: room.ID, AuthorKind: "system", AuthorName: "Check", Body: "Check the page.", Status: "complete"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMessageQuiet(ctx, quiet.ID); err != nil {
+		t.Fatal(err)
+	}
+	rooms, err := s.ListRooms(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rooms) != 1 || rooms[0].LastMessage == nil || rooms[0].LastMessage.Body != "hello" {
+		t.Fatalf("preview: %+v", rooms[0].LastMessage)
+	}
+}

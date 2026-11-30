@@ -51,6 +51,9 @@ func IsRoutineError(err error) bool {
 // ErrAgentBusy means the agent is replying in that conversation right now.
 var ErrAgentBusy = errors.New("the agent is busy in this conversation; try again when it has replied")
 
+// ErrBudgetUsed means today's routine token budget is used up.
+var ErrBudgetUsed = errors.New("today's routine token budget is used up; raise it in Settings → Routines or wait until tomorrow")
+
 // ---- Settings ----
 
 // RoutineSettings are the owner's time zone (the default for new routines,
@@ -584,7 +587,7 @@ func (d *Dispatcher) runRoutine(ctx context.Context, r store.Routine, scheduled 
 			d.postSystem(ctx, r.RoomID, fmt.Sprintf("Routines reached today's token budget (%d tokens): %s and other routines will not run until tomorrow. Change the budget in Settings → Routines.", settings.Budget, r.Name))
 		}
 		if manual {
-			return errors.New("today's routine token budget is used up")
+			return ErrBudgetUsed
 		}
 		return nil
 	}
@@ -606,7 +609,11 @@ func (d *Dispatcher) runRoutine(ctx context.Context, r store.Routine, scheduled 
 		d.recordRun(ctx, r, scheduled, store.RunMissed, agent.Name+"'s computer was offline.")
 		tell, err := d.store.RoutineMissed(ctx, r.ID, scheduled, r.Missed == store.MissedOnce)
 		if err == nil && tell {
-			d.postSystem(ctx, r.RoomID, fmt.Sprintf("%s's computer is offline, so the routine %s did not run. You will not be told again until it runs.", agent.Name, r.Name))
+			msg := fmt.Sprintf("%s's computer is offline, so the routine %s did not run. You will not be told again until it runs.", agent.Name, r.Name)
+			if r.Missed == store.MissedOnce {
+				msg = fmt.Sprintf("%s's computer is offline, so the routine %s is waiting: it runs once when the computer is back, if that is within %d hours. You will not be told again until it runs.", agent.Name, r.Name, int(missedWindow.Hours()))
+			}
+			d.postSystem(ctx, r.RoomID, msg)
 		}
 		return nil
 	}
