@@ -177,8 +177,8 @@ func (d *Daemon) detect(ctx context.Context) []protocol.ProviderStatus {
 	wg.Wait()
 	chrome := d.Executable != "" && browser.Installed()
 	for i := range out {
-		if out[i].Name == "agy" {
-			// agy only reads MCP servers from its global config.
+		if pt, ok := d.Providers[i].(interface{ BrowserPerTurn() bool }); ok && !pt.BrowserPerTurn() {
+			// agy's print mode only reads MCP servers from its global config.
 			out[i].Browser = chrome && browser.AgyRegistered()
 		} else {
 			out[i].Browser = chrome
@@ -289,14 +289,16 @@ func (d *Daemon) browserFor(agentID, dir string) (*provider.MCPServer, []string)
 		return nil, nil
 	}
 	home := d.chrome().Home
-	return &provider.MCPServer{
+	srv := &provider.MCPServer{
 		Command: d.Executable,
 		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", home},
-	}, []string{
+	}
+	env := []string{
 		browser.EnvAgent + "=" + agentID,
 		browser.EnvDir + "=" + dir,
 		browser.EnvHome + "=" + home,
 	}
+	return srv, env
 }
 
 func (d *Daemon) send(typ string, data any) {

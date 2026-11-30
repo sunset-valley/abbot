@@ -1,8 +1,12 @@
 package provider
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/sunset-valley/abbot/server/internal/protocol"
 )
 
 // Recorded from agy 1.5.20 (paths shortened).
@@ -87,5 +91,83 @@ func TestAgyErrorField(t *testing.T) {
 	_, err := parseAgyStream(strings.NewReader(in), func(Event) {})
 	if err == nil || !strings.Contains(err.Error(), "authentication failed") || !strings.Contains(err.Error(), "sign in again") {
 		t.Fatalf("error: %v", err)
+	}
+}
+
+func TestAgySuspension(t *testing.T) {
+	defer agySuspendedAt.Store(0)
+	in := `{"event":"result","result":{"status":"ERROR","error":"This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product."}}`
+	_, err := parseAgyStream(strings.NewReader(in), func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), agyToS) {
+		t.Fatalf("error: %v", err)
+	}
+	if agySuspended() {
+		t.Fatal("suspended before any refusal")
+	}
+	agySuspendedAt.Store(time.Now().Unix())
+	if !agySuspended() {
+		t.Fatal("not suspended after a refusal")
+	}
+	// A suspended agy fails fast, without starting the CLI.
+	if _, err := (Agy{}).Run(context.Background(), Request{Prompt: "hi"}, func(Event) {}); err != errAgySuspended {
+		t.Fatalf("run while suspended: %v", err)
+	}
+	agySuspendedAt.Store(time.Now().Add(-agySuspendHold - time.Minute).Unix())
+	if agySuspended() {
+		t.Fatal("still suspended after the hold")
+	}
+}
+
+func TestPacerSerializesAndSpaces(t *testing.T) {
+	p := newPacer(50*time.Millisecond, 0)
+	release, err := p.acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second run waits while the first is running.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := p.acquire(ctx); err == nil {
+		t.Fatal("second run started while the first was running")
+	}
+	release()
+	start := time.Now()
+	release, err = p.acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gap := time.Since(start); gap < 45*time.Millisecond {
+		t.Fatalf("next run started after %v, want the minimum gap", gap)
+	}
+	release()
+	// Cancelling during the gap gives the slot back.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel2()
+	if _, err := p.acquire(ctx2); err == nil {
+		t.Fatal("started inside the gap")
+	}
+	time.Sleep(60 * time.Millisecond)
+	release, err = p.acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
+func TestModelsCache(t *testing.T) {
+	var c modelsCache
+	if _, ok := c.get("1"); ok {
+		t.Fatal("empty cache hit")
+	}
+	c.put("1", []protocol.Model{{ID: "m"}})
+	if m, ok := c.get("1"); !ok || len(m) != 1 {
+		t.Fatal("fresh entry missed")
+	}
+	if _, ok := c.get("2"); ok {
+		t.Fatal("hit after the CLI version changed")
+	}
+	c.at = time.Now().Add(-agyModelsTTL - time.Minute)
+	if _, ok := c.get("1"); ok {
+		t.Fatal("hit after the TTL")
 	}
 }

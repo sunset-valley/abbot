@@ -125,6 +125,7 @@ Events: `text_delta`, `tool_use` (name + short summary), `file_changed`,
 | Codex | `codex exec --json`, `codex exec resume <id>`, browser MCP via `-c mcp_servers.bot-browser.command=… -c mcp_servers.bot-browser.args=[…]` | sandbox `workspace-write` on the room folder; Codex cannot fully disable its shell |
 | OpenCode | `opencode run --standalone --format json --agent abbot -m <provider/model>[#variant] -s <id>`, the agent and browser MCP given per run in `OPENCODE_CONFIG_CONTENT` (checked with opencode 2.4.3) | the per-run `abbot` agent denies `shell` and edits to `../*` and `/*`, so writes stay in the room folder; reads and web are allowed. `--standalone` gives each run a private server so the per-run config applies; the owner's own OpenCode providers and MCP servers still load. New sessions are created `--archived`. Usage is summed over `step_finish` events |
 | Antigravity | `agy -p --output-format stream-json --mode accept-edits --conversation <id> --model <m> --add-dir <wiki> --settings '{"permissions":{"allow":["mcp(bot-browser/*)","read_url(*)"]}}'` (checked with agy 1.5.19/1.5.20) | no per-tool allowlist; browser MCP only through agy's global `~/.gemini/config/mcp_config.json` (see Browser). Print mode cannot answer agy's "Ask" prompts and refuses those tools, so the bot-browser tools and web page reading are allowed per run with `--settings` (never saved). `read_url(*)` also opens the terminal sandbox's network to any host |
+| Antigravity (acp mode, `botd agy-mode acp`) | `agy acp`, one process per turn: `initialize`, `session/new` or `session/load` (with the browser MCP server and the wiki as `additionalDirectories`), `session/set_mode accept-edits`, `session/set_model`, `session/set_config_option thought_level`, then `session/prompt`; stdin is closed after the reply so agy exits and saves the conversation. Print-mode conversation ids load as ACP sessions (checked with agy 1.5.20) | botd answers `session/request_permission` by agy's tool names only (never the title): `call_mcp_tool` on bot-browser and `read_url_content` are allowed once, every other tool that asks is rejected; questions (`elicitation/create`), file and terminal requests get "not supported". History replayed by `session/load` is not streamed. Usage keys (`inputTokens`…) are mapped to print mode's. A refusal or a turn with no reply and no tool activity fails with agy's stderr, so a Terms of Service block still marks agy suspended. A thinking level the model does not offer is ignored. If the browser is still registered globally (`botd agy-browser on`) botd does not add a second server of the same name. Not yet checked against a live turn |
 
 Each CLI uses the owner's own login on that computer; the server stores no API
 keys.
@@ -186,8 +187,9 @@ Each computer has one agent Chrome, separate from the owner's own Chrome:
   what keeps concurrent agents apart. botd's prompt line tells an agent to
   open its own pages with `new_page`, work only in those, and close them
   when done. That is a convention, not enforced.
-- **agy.** agy only reads MCP servers from its global config, so the owner
-  opts in once with `botd agy-browser on` (`agy mcp add bot-browser <botd>
+- **agy.** In acp mode botd passes the browser server with each session, as
+  for the other providers. In print mode agy only reads MCP servers from its
+  global config, so the owner opts in once with `botd agy-browser on` (`agy mcp add bot-browser <botd>
   browser-mcp`). The registration points at the launcher, so it keeps
   working across the switch to Chrome DevTools MCP. botd passes the agent and
   room in the environment; outside a bot turn the launcher offers no tools.

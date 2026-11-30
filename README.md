@@ -53,14 +53,18 @@ folders in `~/.bot` (override with `BOTD_HOME`).
   (macOS). `botd status` shows pairing and launchd state.
 - `botd browser`: open a window of the agents' Chrome to sign in to sites
   (the same as "Open browser" in Settings).
-- `botd agy-browser on|off`: give agy agents the browser by adding botd's MCP
-  server to agy's global config. Claude and Codex agents get it per turn.
+- `botd agy-mode [acp|print]`: run agy over the Agent Client Protocol
+  (`agy acp`) or in print mode (`agy -p`, the default). Restart botd after
+  changing it.
+- `botd agy-browser on|off`: in print mode, give agy agents the browser by
+  adding botd's MCP server to agy's global config. In acp mode, and for the
+  other providers, agents get it per turn.
 
 Providers, each used through its own CLI login on that computer:
 
 | Provider | Runs | Tools |
 | --- | --- | --- |
-| `agy` | `agy -p --output-format stream-json`, resumed with `--conversation` | its own, edits auto-accepted |
+| `agy` | `agy -p --output-format stream-json`, resumed with `--conversation`; or `agy acp` per turn (`botd agy-mode acp`) | its own, edits auto-accepted |
 | `claude` | `claude -p --output-format stream-json`, resumed with `--resume` | files, web search and fetch; no shell |
 | `codex` | `codex exec --json`, resumed with `codex exec resume` | workspace-write sandbox (Codex cannot turn its shell off) |
 | `opencode` | `opencode run --standalone --format json`, resumed with `-s` | files (writes only in the room folder), web; no shell |
