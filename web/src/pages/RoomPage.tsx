@@ -41,7 +41,7 @@ function readPanel(): boolean {
 }
 
 export function RoomPage({ roomId }: { roomId: string }) {
-  const { rooms, setRooms, agents, computers } = useData();
+  const { rooms, setRooms, agents, computers, loaded } = useData();
   const room = rooms.find((r) => r.id === roomId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -184,7 +184,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }
 
   if (!room) {
-    return <p className="center muted">{error || "Room not found."}</p>;
+    return (
+      <p className="center muted">
+        {error || (loaded ? "Room not found." : "Loading…")}
+      </p>
+    );
   }
   const dm = room.kind === "dm";
   const dmAgent = dm

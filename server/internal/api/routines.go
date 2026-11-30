@@ -81,6 +81,8 @@ func (s *server) routineFailed(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "ROUTINE_NOT_FOUND", "no such routine")
 	case errors.Is(err, dispatch.ErrAgentBusy):
 		writeError(w, http.StatusConflict, "AGENT_BUSY", err.Error())
+	case errors.Is(err, dispatch.ErrBudgetUsed):
+		writeError(w, http.StatusConflict, "BUDGET_USED", err.Error())
 	case errors.Is(err, dispatch.ErrOffline):
 		writeError(w, http.StatusConflict, "COMPUTER_OFFLINE", "the agent's computer is offline")
 	default:

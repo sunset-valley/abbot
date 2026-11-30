@@ -214,9 +214,11 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 }
 
 // lastMessages returns each room's newest message, keyed by room id.
+// Quiet routine runs ("nothing new") are left out, so they neither show as a
+// conversation's preview nor move it up the list.
 func (s *Store) lastMessages(ctx context.Context) (map[string]RoomPreview, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT m.room_id, m.author_kind, m.author_name, substr(m.body, 1, 200), m.status, m.created_at
-		FROM messages m JOIN (SELECT room_id, MAX(seq) AS seq FROM messages GROUP BY room_id) last ON last.seq = m.seq`)
+		FROM messages m JOIN (SELECT room_id, MAX(seq) AS seq FROM messages WHERE quiet = 0 GROUP BY room_id) last ON last.seq = m.seq`)
 	if err != nil {
 		return nil, err
 	}

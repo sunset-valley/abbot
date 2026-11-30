@@ -41,12 +41,26 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
-    return subscribe((e) => {
+    // The first load can fail while the server starts; keep trying until it
+    // works, so the app does not sit empty saying nothing exists.
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      refresh().catch(() => {
+        retry = setTimeout(load, 2000);
+      });
+    };
+    load();
+    const unsubscribe = subscribe((e) => {
       if (e.type === "ready") void refresh();
       // Keep each room's preview of its newest message current.
       if (e.type === "message.created" || e.type === "message.updated") {
         const m = e.data;
+        // A quiet routine run ("nothing new") is not a conversation's
+        // preview; the server's list skips it and has the one before.
+        if (m.quiet) {
+          void refresh();
+          return;
+        }
         setRooms((rs) =>
           rs.map((r) => {
             const last = r.last_message;
@@ -80,6 +94,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         void api.computers().then(setComputers);
       }
     });
+    return () => {
+      clearTimeout(retry);
+      unsubscribe();
+    };
   }, [refresh]);
 
   const value = useMemo(
