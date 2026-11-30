@@ -30,6 +30,8 @@ func (s *server) registerWikiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/wiki/librarian", s.owner(s.wikiSetLibrarian))
 	mux.HandleFunc("POST /api/wiki/ingest", s.owner(s.wikiIngest))
 	mux.HandleFunc("PATCH /api/messages/{id}", s.owner(s.updateMessage))
+	mux.HandleFunc("GET /api/rooms/{id}/memory", s.owner(s.roomMemory))
+	mux.HandleFunc("POST /api/rooms/{id}/memory/ingest", s.owner(s.roomIngest))
 
 	// botd: everyone reads (the agents' read-only copy); only the computer
 	// running the current librarian job writes, through that job's path.
@@ -327,4 +329,56 @@ func (s *server) updateMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(hub.Event{Type: dispatch.EventMessageUpdated, Data: msg})
 	writeJSON(w, http.StatusOK, msg)
+}
+
+// roomMemory reports the librarian's work on one conversation: when it last
+// organized it, what is waiting, and how the librarian runs.
+func (s *server) roomMemory(w http.ResponseWriter, r *http.Request) {
+	room, ok := s.room(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	out := map[string]any{"memory": room.Memory, "librarian": nil, "last_job": nil}
+	if id, _ := s.Store.GetMeta(ctx, dispatch.MetaLibrarian); id != "" {
+		if agent, err := s.Store.GetAgent(ctx, id); err == nil {
+			computer, _ := s.Store.GetComputer(ctx, agent.ComputerID)
+			out["librarian"] = map[string]any{
+				"id": agent.ID, "name": agent.Name, "provider": agent.Provider,
+				"profile": dispatch.LibrarianFor(agent, computer),
+				"online":  s.Dispatcher.Online(agent.ComputerID),
+			}
+		}
+	}
+	if job, err := s.Store.LastWikiJob(ctx, room.ID); err == nil {
+		out["last_job"] = job
+	}
+	checkpoint, err := s.Store.WikiCheckpoint(ctx, room.ID)
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	pending, err := s.Store.CountMessagesAfter(ctx, room.ID, checkpoint, "")
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	running := s.Dispatcher.WikiRunningRoom()
+	out["pending"] = pending
+	out["running"] = running == room.ID
+	out["busy"] = running != "" && running != room.ID
+	writeJSON(w, http.StatusOK, out)
+}
+
+// roomIngest has the librarian organize this conversation now.
+func (s *server) roomIngest(w http.ResponseWriter, r *http.Request) {
+	room, ok := s.room(w, r)
+	if !ok {
+		return
+	}
+	if reason := s.Dispatcher.WikiIngestRoom(r.Context(), room.ID); reason != "" {
+		writeError(w, http.StatusConflict, "NOT_STARTED", reason)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"started": true})
 }

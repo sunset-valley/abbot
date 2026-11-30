@@ -110,10 +110,62 @@ export interface WikiJob {
   finished_at: string | null;
 }
 
+/** The librarian's work on one conversation. */
+export interface RoomMemory {
+  memory: boolean;
+  librarian: {
+    id: string;
+    name: string;
+    provider: string;
+    /** The model and effort its librarian jobs run with. */
+    profile: { model: string; effort?: string };
+    online: boolean;
+  } | null;
+  last_job: WikiJob | null;
+  /** Messages the librarian has not read yet. */
+  pending: number;
+  /** A job is reading this conversation now. */
+  running: boolean;
+  /** A job is reading another conversation. */
+  busy: boolean;
+}
+
 export interface WikiStatus {
   librarian_agent_id: string;
   running: boolean;
   jobs: WikiJob[];
+}
+
+/** How much context an agent's provider session carries. */
+export interface ContextSettings {
+  /** Recent messages a new session is given. */
+  messages: number;
+  /** Context size in tokens after which a session is not resumed; 0 is off. */
+  token_limit: number;
+}
+
+/** One reply's tokens by kind. */
+export interface Tokens {
+  input: number;
+  cache_read: number;
+  cache_write: number;
+  output: number;
+  thinking: number;
+}
+
+/** What one agent carries in a conversation. */
+export interface AgentContext {
+  agent_id: string;
+  /** Whether its next reply resumes a session. */
+  session: boolean;
+  /** Messages it has not been given yet. */
+  unseen: number;
+  /** Input tokens of its latest reply here, all model calls summed. */
+  last_input: number;
+  /** Its latest reply here, by token kind. */
+  last: Tokens;
+  last_at?: string;
+  running: boolean;
 }
 
 export interface RoomFile {
@@ -216,13 +268,25 @@ export const api = {
 
   rooms: () => request<Room[]>("GET", "/api/rooms"),
   createRoom: (name: string) => request<Room>("POST", "/api/rooms", { name }),
+  contextSettings: () =>
+    request<{ settings: ContextSettings; defaults: ContextSettings }>(
+      "GET",
+      "/api/settings/context",
+    ),
+  saveContextSettings: (c: ContextSettings) =>
+    request<ContextSettings>("PUT", "/api/settings/context", c),
+  roomContext: (roomId: string) =>
+    request<{ settings: ContextSettings; agents: AgentContext[] }>(
+      "GET",
+      `/api/rooms/${roomId}/context`,
+    ),
+  newSession: (roomId: string, agentId: string) =>
+    request<void>("POST", `/api/rooms/${roomId}/agents/${agentId}/new-session`),
   /** The agent's DM, opened on first use. */
   agentDM: (agentId: string) =>
     request<Room>("GET", `/api/agents/${agentId}/dm`),
-  updateRoom: (
-    id: string,
-    patch: { name?: string; archived?: boolean; memory?: boolean },
-  ) => request<Room>("PATCH", `/api/rooms/${id}`, patch),
+  updateRoom: (id: string, patch: { name?: string; archived?: boolean }) =>
+    request<Room>("PATCH", `/api/rooms/${id}`, patch),
   messages: (roomId: string, beforeSeq?: number) =>
     request<Message[]>(
       "GET",
@@ -284,6 +348,10 @@ export const api = {
   setLibrarian: (agentId: string) =>
     request<void>("PUT", "/api/wiki/librarian", { agent_id: agentId }),
   ingestWiki: () => request<void>("POST", "/api/wiki/ingest"),
+  roomMemory: (roomId: string) =>
+    request<RoomMemory>("GET", `/api/rooms/${roomId}/memory`),
+  ingestRoom: (roomId: string) =>
+    request<void>("POST", `/api/rooms/${roomId}/memory/ingest`),
   search: (q: string) =>
     request<SearchResults>("GET", `/api/search?q=${encodeURIComponent(q)}`),
   usage: () => request<AgentUsage[]>("GET", "/api/usage"),

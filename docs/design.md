@@ -90,6 +90,25 @@ type Provider interface {
 as the working directory, the CLI session ID to resume (stored per agent per
 room), and the prompt: the room messages since that agent's last turn.
 
+**Context per session.** A resumed CLI session resends everything it holds
+on every reply, so a long conversation grows the input each time. Two
+settings (Settings → Context, stored in the `meta` table) bound it:
+
+- **Recent messages** (default 30): how many recent messages a new session
+  gets.
+- **Token limit** (default 400,000; 0 turns it off): when a reply's input
+  (input tokens plus cached input tokens, as the provider reports them)
+  reaches it, the session is not resumed and the agent's next reply starts a
+  new session with the recent messages. Providers report a reply's input
+  summed over every model call it made (one per tool step, each resending
+  the system prompt, tool definitions and context), so it runs well above
+  the context size; a fresh agy reply alone is about 10,000. The CLIs also
+  keep their sessions in check themselves with prompt caching and automatic
+  compaction.
+
+Older detail beyond the recent messages is left to memory (see Memory) and
+the conversation's files.
+
 Workspace sync: before a turn, `botd` pulls changed room files from the server
 into the agent's own copy, `~/.bot/rooms/<room-id>/<agent-id>/`; after the
 turn it uploads files the agent created or changed (see Shared files).
@@ -230,9 +249,8 @@ these files. File changes made by an agent show as a chip on its message.
   label them "DM with <agent>". A DM cannot be archived or renamed.
 - Deleting an agent deletes its DM (messages and files) and its agent
   memory; the web app says so before deleting.
-- DMs feed the shared wiki like rooms do: the memory switch is on by
-  default for every conversation, and the owner can turn it off for one, or
-  "Forget" one message. Anything said in a DM can therefore reach every
+- DMs feed the shared wiki like rooms do: memory is always on for every
+  conversation; only a message's "Forget" keeps one message out. Anything said in a DM can therefore reach every
   agent through the wiki. The agent's own memory is separate (see Memory).
 
 ## Memory
@@ -249,8 +267,8 @@ room, that room's memory.
 ### Shared wiki
 
 The librarian-written wiki described in Wiki memory, unchanged except that
-it is now one layer of three. Every conversation, DMs included, feeds it
-while its memory switch is on (on by default). Only the librarian and the
+it is now one layer of three. Every conversation, DMs included, feeds it;
+memory cannot be turned off for a conversation. Only the librarian and the
 owner write it; agents never write the shared wiki directly.
 
 ### Agent memory
@@ -367,7 +385,14 @@ until nothing is left.
 
 **Who writes it (the librarian).** An ordinary agent the owner picks in
 Settings, run through `botd` like any other turn but with a fresh session per
-job. The server never calls an LLM itself: all model use goes through the
+job. Each provider has a librarian profile set on the server
+(`dispatch.LibrarianDefaults`): agy `gemini-3.8-flash-medium`, Claude
+`haiku`, Codex `gpt-5.6-luna` with low reasoning effort. A job runs with its
+provider's profile instead of the agent's own model, falling back to the
+agent's model when the computer does not offer the profile's one. Each
+conversation's side panel shows when the librarian last organized it, how
+many messages it has not read, and "Organize now", which starts a job for
+that conversation at once. The server never calls an LLM itself: all model use goes through the
 owner's subscription CLIs on their own computers, because those subscriptions
 may not be re-exposed as an API from a server. botd syncs the wiki into
 `~/.bot/wiki-work/`, runs the librarian there, and uploads what changed
@@ -388,8 +413,9 @@ conversation for the next ingest to pick up.
 **Owner control.** The Wiki view in the web app browses, searches, edits and
 deletes pages, shows a page's history with each revision's author and source
 messages, shows an old revision and restores it. Owner edits are marked as
-such and listed to the librarian as text to keep. A room's "Memory on/off"
-switch and a message's "Forget" action keep them out of the wiki.
+such and listed to the librarian as text to keep. Memory is always on
+for every conversation; a message's "Forget" action keeps that message out
+of the wiki.
 
 ## Slack
 

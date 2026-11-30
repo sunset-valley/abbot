@@ -94,6 +94,9 @@ func (c Codex) Run(ctx context.Context, req Request, emit func(Event)) (Result, 
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
 	}
+	if req.Effort != "" {
+		args = append(args, "-c", `model_reasoning_effort="`+req.Effort+`"`)
+	}
 	// ExtraDirs are not passed: --add-dir would make them writable, and the
 	// workspace-write sandbox already lets Codex read anywhere.
 	args = append(args, codexBrowserArgs(req.Browser)...)

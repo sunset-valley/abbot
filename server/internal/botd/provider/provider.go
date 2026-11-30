@@ -24,6 +24,7 @@ type Request struct {
 	Prompt  string
 	Session string // provider session to resume; empty starts a new one
 	Model   string
+	Effort  string // reasoning effort; empty is the CLI's default
 	Dir     string // working directory
 	// ExtraDirs are more directories the agent may read (the wiki copy).
 	ExtraDirs []string

@@ -8,6 +8,7 @@ import {
   type WikiStatus,
   type AgentUsage,
   type TurnRecord,
+  type ContextSettings,
 } from "../api";
 import {
   notificationsOn,
@@ -37,6 +38,7 @@ export function SettingsPage() {
       ))}
       <NotificationsSection />
       <ActivitySection />
+      <ContextSection />
       <MemorySection />
       <SlackSection />
     </div>
@@ -131,6 +133,100 @@ function ActivitySection() {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function ContextSection() {
+  const [saved, setSaved] = useState<ContextSettings | null>(null);
+  const [defaults, setDefaults] = useState<ContextSettings | null>(null);
+  const [messages, setMessages] = useState("");
+  const [limit, setLimit] = useState("");
+  const [note, setNote] = useState("");
+
+  const show = (c: ContextSettings) => {
+    setSaved(c);
+    setMessages(String(c.messages));
+    setLimit(String(c.token_limit));
+  };
+
+  useEffect(() => {
+    api.contextSettings().then(
+      (r) => {
+        setDefaults(r.defaults);
+        show(r.settings);
+      },
+      (err: unknown) => setNote(errorMessage(err)),
+    );
+  }, []);
+
+  async function save(c: ContextSettings) {
+    setNote("");
+    try {
+      show(await api.saveContextSettings(c));
+      setNote("Saved. Applies from each agent's next reply.");
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }
+
+  const changed =
+    saved !== null &&
+    (String(saved.messages) !== messages ||
+      String(saved.token_limit) !== limit);
+  return (
+    <section className="card">
+      <h3>Context</h3>
+      <p className="muted small">
+        Each agent keeps a session per conversation and gets only new messages
+        on later replies. Once one reply&apos;s input (summed over all its model
+        calls) reaches the limit, the agent starts a new session with just the
+        recent messages.
+      </p>
+      <form
+        className="context-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save({ messages: Number(messages), token_limit: Number(limit) });
+        }}
+      >
+        <label>
+          Recent messages in a new session
+          <input
+            type="number"
+            min={1}
+            max={200}
+            value={messages}
+            onChange={(e) => setMessages(e.target.value)}
+          />
+        </label>
+        <label>
+          Start a new session after (tokens, 0 = never)
+          <input
+            type="number"
+            min={0}
+            step={1000}
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+          />
+        </label>
+        <div className="actions">
+          <button type="submit" disabled={!changed}>
+            Save
+          </button>
+          {defaults && (
+            <button
+              type="button"
+              className="link small"
+              onClick={() => void save(defaults)}
+            >
+              Restore defaults ({defaults.messages} messages,{" "}
+              {defaults.token_limit.toLocaleString()} tokens)
+            </button>
+          )}
+        </div>
+      </form>
+      {note && <p className="small">{note}</p>}
     </section>
   );
 }

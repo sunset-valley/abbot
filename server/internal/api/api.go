@@ -85,6 +85,7 @@ func New(opts Options) http.Handler {
 	s.registerBrowserRoutes(mux)
 	s.registerWikiRoutes(mux)
 	s.registerActivityRoutes(mux)
+	s.registerSettingsRoutes(mux)
 	mux.HandleFunc("GET /api/slack", s.owner(s.slackStatus))
 	mux.HandleFunc("DELETE /api/slack/links/{channel}", s.owner(s.slackUnlink))
 
@@ -252,7 +253,6 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     *string `json:"name"`
 		Archived *bool   `json:"archived"`
-		Memory   *bool   `json:"memory"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -271,9 +271,6 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Archived != nil {
 		room.Archived = *req.Archived
-	}
-	if req.Memory != nil {
-		room.Memory = *req.Memory
 	}
 	if err := s.Store.UpdateRoom(r.Context(), room); err != nil {
 		writeInternal(w, s.Logger, err)

@@ -385,7 +385,7 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			fail(protocol.CodeProviderError, "could not sync the room files: "+err.Error())
 			return
 		}
-		req := provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Dir: dir}
+		req := provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Effort: m.Agent.Effort, Dir: dir}
 		if !wiki {
 			req.Browser, req.Env = d.browserFor(m.Agent.ID, dir)
 			if wikiDir, ok := d.syncWiki(turnCtx, client); ok {

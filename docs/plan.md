@@ -149,7 +149,7 @@ agents on two computers, without touching the server.
 - Sidebar "Direct messages" section; DMs left out of the room list, labeled
   in search and wiki sources; not archivable or renamable; deleted with
   their agent after a confirmation.
-- DMs feed the shared wiki like rooms (memory switch on by default).
+- DMs feed the shared wiki like rooms (memory is always on).
 - Room composer warns before sending a message that mentions no agent.
 - Slack: `/bot link @<agent>`; `/bot rooms` lists DMs.
 

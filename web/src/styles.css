@@ -10,6 +10,12 @@
   --accent-soft: #eeedfe;
   --ok: #1d9e75;
   --danger: #c43b3a;
+  /* Token kinds in the context panel. */
+  --tok-input: #534ab7;
+  --tok-cache-read: #1d9e75;
+  --tok-cache-write: #ba7517;
+  --tok-output: #d85a30;
+  --tok-thinking: #888780;
   --radius: 8px;
   font-family:
     system-ui,
@@ -33,6 +39,11 @@
     --accent: #afa9ec;
     --accent-soft: #2e2b4d;
     --danger: #f09595;
+    --tok-input: #afa9ec;
+    --tok-cache-read: #5dcaa5;
+    --tok-cache-write: #ef9f27;
+    --tok-output: #f0997b;
+    --tok-thinking: #b4b2a9;
   }
 }
 
@@ -890,4 +901,141 @@ pre {
   .sidebar {
     transition: none;
   }
+}
+
+.context-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.context-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.room-context .context-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.room-context .context-toggle h3 {
+  margin: 0;
+}
+
+.room-context .chevron {
+  display: inline-block;
+  width: 10px;
+  color: var(--muted);
+}
+
+.room-context .chevron.open {
+  transform: rotate(90deg);
+}
+
+.room-context .context-summary {
+  margin-left: auto;
+}
+
+.room-context ul.context-agents {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.room-context li.context-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.context-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.token-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--sunken);
+}
+
+.token-bar span {
+  height: 100%;
+}
+
+.token-bar span + span {
+  border-left: 1px solid var(--panel);
+}
+
+.token-legend {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  column-gap: 8px;
+  font-size: 12px;
+}
+
+.token-legend li {
+  display: contents;
+}
+
+.token-legend .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  align-self: center;
+}
+
+.token-legend .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.limit-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.limit-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.limit-bar span.high {
+  background: var(--danger);
+}
+
+.token-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.token-group .num {
+  font-variant-numeric: tabular-nums;
 }

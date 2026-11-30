@@ -586,12 +586,11 @@ func TestWikiIngest(t *testing.T) {
 		t.Fatalf("search %+v", hits)
 	}
 
-	// A room with memory off is skipped.
-	off := false
-	e.do("PATCH", "/api/rooms/"+room.ID, map[string]*bool{"memory": &off}, nil)
-	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "secret plans"}, nil)
-	if code := e.do("POST", "/api/wiki/ingest", nil, nil); code != http.StatusConflict {
-		t.Fatalf("ingest of a room with memory off: %d", code)
+	// Memory is always on: a PATCH cannot turn it off.
+	var patched store.Room
+	e.do("PATCH", "/api/rooms/"+room.ID, map[string]any{"memory": false}, &patched)
+	if !patched.Memory {
+		t.Fatalf("memory turned off: %+v", patched)
 	}
 }
 
@@ -721,16 +720,11 @@ func TestDirectMessages(t *testing.T) {
 	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "Hello!"})
 	e.waitMessage(dm.ID, func(m []store.Message) bool { return len(m) == 2 && m[1].Status == "complete" })
 
-	// A DM cannot be renamed, archived or have its members changed; its
-	// memory switch works.
+	// A DM cannot be renamed, archived or have its members changed.
 	for _, body := range []map[string]any{{"name": "x"}, {"archived": true}} {
 		if code := e.do("PATCH", "/api/rooms/"+dm.ID, body, nil); code != http.StatusConflict {
 			t.Fatalf("PATCH %v: %d", body, code)
 		}
-	}
-	var patched store.Room
-	if code := e.do("PATCH", "/api/rooms/"+dm.ID, map[string]any{"memory": false}, &patched); code != 200 || patched.Memory {
-		t.Fatalf("memory off: %d %+v", code, patched)
 	}
 	if code := e.do("DELETE", "/api/rooms/"+dm.ID+"/agents/"+agent.ID, nil, nil); code != http.StatusConflict {
 		t.Fatalf("remove DM member: %d", code)
@@ -774,5 +768,136 @@ func TestDirectMessages(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.filesDir, "rooms", dm.ID)); !os.IsNotExist(err) {
 		t.Fatalf("DM folder survived: %v", err)
+	}
+}
+
+func TestContextSettingsRotateSessions(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var agent store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent)
+	var dm store.Room
+	e.do("GET", "/api/agents/"+agent.ID+"/dm", nil, &dm)
+
+	var got struct {
+		Settings dispatch.ContextConfig `json:"settings"`
+		Defaults dispatch.ContextConfig `json:"defaults"`
+	}
+	e.do("GET", "/api/settings/context", nil, &got)
+	if got.Settings != dispatch.DefaultContext || got.Defaults != dispatch.DefaultContext {
+		t.Fatalf("defaults: %+v", got)
+	}
+	if code := e.do("PUT", "/api/settings/context", map[string]int{"messages": 0, "token_limit": 0}, nil); code != 400 {
+		t.Fatalf("invalid setting: %d", code)
+	}
+	if code := e.do("PUT", "/api/settings/context", map[string]int{"messages": 2, "token_limit": 20000}, nil); code != 200 {
+		t.Fatalf("save: %d", code)
+	}
+
+	turn := func(body, session string, input int) protocol.TurnStart {
+		e.do("POST", "/api/rooms/"+dm.ID+"/messages", map[string]string{"body": body}, nil)
+		start := daemon.expectStart()
+		usage, _ := json.Marshal(map[string]int{"input_tokens": input})
+		daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Session: session, Text: "ok " + body, Usage: usage})
+		e.waitMessage(dm.ID, func(m []store.Message) bool { return m[len(m)-1].Body == "ok "+body })
+		return start
+	}
+	turn("one", "s1", 5000)
+	if s := turn("two", "", 25000); s.Session != "s1" {
+		t.Fatalf("under the limit the session resumes: %q", s.Session)
+	}
+	// The last reply passed 20000 tokens: a new session with 2 recent messages.
+	s := turn("three", "s2", 5000)
+	if s.Session != "" || strings.Contains(s.Prompt, "owner: one") || !strings.Contains(s.Prompt, "ok two") || !strings.Contains(s.Prompt, "three") {
+		t.Fatalf("rotated start: session %q prompt %q", s.Session, s.Prompt)
+	}
+	if s := turn("four", "", 5000); s.Session != "s2" {
+		t.Fatalf("the new session resumes: %q", s.Session)
+	}
+
+	// The context report, and starting a new session by hand.
+	var report struct {
+		Agents []dispatch.AgentContext `json:"agents"`
+	}
+	e.do("GET", "/api/rooms/"+dm.ID+"/context", nil, &report)
+	if len(report.Agents) != 1 || !report.Agents[0].Session || report.Agents[0].LastInput != 5000 || report.Agents[0].Unseen != 0 || report.Agents[0].Running {
+		t.Fatalf("context: %+v", report)
+	}
+	if code := e.do("POST", "/api/rooms/"+dm.ID+"/agents/nope/new-session", nil, nil); code != 404 {
+		t.Fatalf("new session for a non-member: %d", code)
+	}
+	if code := e.do("POST", "/api/rooms/"+dm.ID+"/agents/"+agent.ID+"/new-session", nil, nil); code != http.StatusNoContent {
+		t.Fatalf("new session: %d", code)
+	}
+	e.do("GET", "/api/rooms/"+dm.ID+"/context", nil, &report)
+	if report.Agents[0].Session {
+		t.Fatalf("session kept after reset: %+v", report)
+	}
+	if s := turn("five", "s3", 5000); s.Session != "" {
+		t.Fatalf("after reset the next reply starts fresh: %q", s.Session)
+	}
+}
+
+func TestRoomMemoryPanel(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var agent store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "agy", "model": "gemini-4-neon-low"}, &agent)
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Notes"}, &room)
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "The shed key is under the pot."}, nil)
+
+	var st struct {
+		Memory    bool `json:"memory"`
+		Librarian *struct {
+			Name    string                    `json:"name"`
+			Profile dispatch.LibrarianProfile `json:"profile"`
+		} `json:"librarian"`
+		LastJob *store.WikiJob `json:"last_job"`
+		Pending int            `json:"pending"`
+		Running bool           `json:"running"`
+	}
+	e.do("GET", "/api/rooms/"+room.ID+"/memory", nil, &st)
+	if !st.Memory || st.Librarian != nil || st.LastJob != nil || st.Pending != 1 {
+		t.Fatalf("before a librarian: %+v", st)
+	}
+	var fail struct{ Error struct{ Message string } }
+	if code := e.do("POST", "/api/rooms/"+room.ID+"/memory/ingest", nil, &fail); code != http.StatusConflict || !strings.Contains(fail.Error.Message, "librarian") {
+		t.Fatalf("ingest without librarian: %d %+v", code, fail)
+	}
+	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": agent.ID}, nil)
+	e.do("GET", "/api/rooms/"+room.ID+"/memory", nil, &st)
+	if st.Librarian == nil || st.Librarian.Name != "Lib" || st.Librarian.Profile.Model != "gemini-3.8-flash-medium" {
+		t.Fatalf("librarian: %+v", st.Librarian)
+	}
+
+	// Organize now starts a job for this room with the provider's profile.
+	if code := e.do("POST", "/api/rooms/"+room.ID+"/memory/ingest", nil, nil); code != http.StatusAccepted {
+		t.Fatalf("ingest: %d", code)
+	}
+	start := daemon.expectStart()
+	if start.Kind != protocol.KindWiki || start.RoomID != room.ID || start.Agent.Model != "gemini-3.8-flash-medium" {
+		t.Fatalf("job start: %+v", start)
+	}
+	e.do("GET", "/api/rooms/"+room.ID+"/memory", nil, &st)
+	if !st.Running {
+		t.Fatalf("running: %+v", st)
+	}
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "Noted the shed key."})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		e.do("GET", "/api/rooms/"+room.ID+"/memory", nil, &st)
+		if (st.LastJob != nil && st.LastJob.Status == "complete") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if st.LastJob == nil || st.LastJob.Status != "complete" || st.LastJob.FinishedAt == nil || st.Pending != 0 || st.Running {
+		t.Fatalf("after the job: %+v", st)
+	}
+	if code := e.do("POST", "/api/rooms/"+room.ID+"/memory/ingest", nil, &fail); code != http.StatusConflict || !strings.Contains(fail.Error.Message, "Nothing new") {
+		t.Fatalf("nothing new: %d %+v", code, fail)
 	}
 }

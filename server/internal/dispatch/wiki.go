@@ -72,7 +72,7 @@ func (d *Dispatcher) WikiTick(ctx context.Context, force bool) string {
 	}
 	force = d.wikiForce
 	d.mu.Unlock()
-	reason := d.wikiTick(ctx, running, cfg, force)
+	reason := d.wikiTick(ctx, running, cfg, force, "")
 	if reason != "" && running == nil {
 		d.mu.Lock()
 		d.wikiForce = false
@@ -81,7 +81,35 @@ func (d *Dispatcher) WikiTick(ctx context.Context, force bool) string {
 	return reason
 }
 
-func (d *Dispatcher) wikiTick(ctx context.Context, running *turn, cfg WikiConfig, force bool) string {
+// WikiIngestRoom starts a job for one room now, whatever its thresholds
+// (the room panel's "Organize now"). It returns a reason when nothing
+// started.
+func (d *Dispatcher) WikiIngestRoom(ctx context.Context, roomID string) string {
+	room, err := d.store.GetRoom(ctx, roomID)
+	if err != nil {
+		return "No such conversation."
+	}
+	if !room.Memory {
+		return "Memory is off for this conversation."
+	}
+	d.mu.Lock()
+	running := d.wikiTurn
+	cfg := d.wikiCfg
+	d.mu.Unlock()
+	return d.wikiTick(ctx, running, cfg, true, roomID)
+}
+
+// WikiRunningRoom returns the room the running job reads, if any.
+func (d *Dispatcher) WikiRunningRoom() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.wikiTurn == nil {
+		return ""
+	}
+	return d.wikiTurn.roomID
+}
+
+func (d *Dispatcher) wikiTick(ctx context.Context, running *turn, cfg WikiConfig, force bool, only string) string {
 	if cfg.Every == 0 {
 		cfg = DefaultWikiConfig
 	}
@@ -111,7 +139,13 @@ func (d *Dispatcher) wikiTick(ctx context.Context, running *turn, cfg WikiConfig
 		return "Could not read the rooms."
 	}
 	for _, b := range backlogs {
+		if only != "" && b.RoomID != only {
+			continue
+		}
 		if b.Streamed {
+			if only != "" {
+				return "Wait for the replies to finish."
+			}
 			continue // wait until the room's replies finish
 		}
 		if !force {
@@ -159,6 +193,11 @@ func (d *Dispatcher) startWikiJob(ctx context.Context, agent store.Agent, conn C
 	if err != nil {
 		return false, err
 	}
+	computer, err := d.store.GetComputer(ctx, agent.ComputerID)
+	if err != nil {
+		return false, err
+	}
+	profile := LibrarianFor(agent, computer)
 	t := &turn{
 		id: ids.New("turn"), key: agent.ID + "|wiki", agentID: agent.ID, roomID: room.ID,
 		computerID: agent.ComputerID, wikiJob: ids.New("wjob"),
@@ -180,7 +219,7 @@ func (d *Dispatcher) startWikiJob(ctx context.Context, agent store.Agent, conn C
 	d.hub.Publish(hub.Event{Type: EventWikiChanged, Data: map[string]string{"job_id": t.wikiJob}})
 	err = conn.Send(protocol.TypeTurnStart, protocol.TurnStart{
 		TurnID: t.id, Kind: protocol.KindWiki, JobID: t.wikiJob, RoomID: room.ID,
-		Agent:  protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model},
+		Agent:  protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: profile.Model, Effort: profile.Effort},
 		Prompt: LibrarianPrompt(room, msgs, owned),
 	})
 	if err != nil {

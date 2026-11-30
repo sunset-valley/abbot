@@ -33,7 +33,6 @@ const maxHops = 5
 
 // Limits on how much history a turn prompt carries.
 const (
-	freshHistory  = 50  // messages given to an agent with no provider session
 	resumeHistory = 200 // new messages given to an agent resuming a session
 )
 
@@ -73,6 +72,7 @@ type turn struct {
 	messageID  string
 	upToSeq    int64  // last message the prompt included
 	session    string // provider session, once known
+	reset      bool   // the owner asked for a new session; do not save this one
 	hop        int    // position in a chain of mentions; 1 for the owner's
 
 	// A librarian job instead of a room reply.
@@ -250,7 +250,7 @@ func (d *Dispatcher) start(t *turn) {
 	fresh := state.ProviderSession == ""
 	var history []store.Message
 	if fresh {
-		history, err = d.store.MessagesAfter(ctx, room.ID, 0, freshHistory)
+		history, err = d.store.MessagesAfter(ctx, room.ID, 0, LoadContext(ctx, d.store).Messages)
 	} else {
 		history, err = d.store.MessagesAfter(ctx, room.ID, state.LastSeenSeq, resumeHistory)
 	}
@@ -480,6 +480,17 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 		d.mu.Lock()
 		session = t.session
 		d.mu.Unlock()
+	}
+	d.mu.Lock()
+	if t.reset {
+		session = ""
+	}
+	d.mu.Unlock()
+	// A session past the context limit is not resumed: the next turn starts
+	// a new one with the recent messages.
+	if limit, used := LoadContext(ctx, d.store).TokenLimit, ContextTokens(m.Usage); limit > 0 && used >= limit && session != "" {
+		d.logger.Info("dispatch.session_rotated", "turn_id", t.id, "agent_id", t.agentID, "room_id", t.roomID, "context_tokens", used, "limit", limit)
+		session = ""
 	}
 	if err := d.store.SaveAgentRoomState(ctx, t.agentID, t.roomID, store.AgentRoomState{ProviderSession: session, LastSeenSeq: t.upToSeq}); err != nil {
 		d.logger.Error("dispatch.state_failed", "turn_id", t.id, "error", err)

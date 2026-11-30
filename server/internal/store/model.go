@@ -638,6 +638,27 @@ func (s *Store) GetAgentRoomState(ctx context.Context, agentID, roomID string) (
 }
 
 // SaveAgentRoomState upserts the state.
+// LastTurnUsage returns the provider usage of the agent's latest finished
+// reply in the room, or nil if it has none.
+func (s *Store) LastTurnUsage(ctx context.Context, agentID, roomID string) (json.RawMessage, time.Time, error) {
+	var usage, finished string
+	err := s.DB.QueryRowContext(ctx, `SELECT usage, COALESCE(finished_at, created_at) FROM turns
+		WHERE agent_id = ? AND room_id = ? AND status = 'complete' ORDER BY created_at DESC LIMIT 1`, agentID, roomID).Scan(&usage, &finished)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, time.Time{}, nil
+	}
+	return json.RawMessage(usage), parseTime(finished), err
+}
+
+// CountMessagesAfter counts complete messages in the room after seq, leaving
+// out the agent's own when agentID is set.
+func (s *Store) CountMessagesAfter(ctx context.Context, roomID string, afterSeq int64, agentID string) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE room_id = ? AND seq > ? AND status = 'complete'
+		AND (? = '' OR COALESCE(agent_id, '') != ?)`, roomID, afterSeq, agentID, agentID).Scan(&n)
+	return n, err
+}
+
 func (s *Store) SaveAgentRoomState(ctx context.Context, agentID, roomID string, st AgentRoomState) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO agent_room_state (agent_id, room_id, provider_session, last_seen_seq) VALUES (?, ?, ?, ?)
 		ON CONFLICT (agent_id, room_id) DO UPDATE SET provider_session = excluded.provider_session, last_seen_seq = excluded.last_seen_seq`,

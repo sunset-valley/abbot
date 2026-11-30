@@ -4,7 +4,9 @@ import { Composer } from "../components/Composer";
 import { FilePreview } from "../components/FilePreview";
 import { MessageView } from "../components/MessageView";
 import { RoomFiles } from "../components/RoomFiles";
+import { RoomContext } from "../components/RoomContext";
 import { RoomMembers } from "../components/RoomMembers";
+import { RoomMemory } from "../components/RoomMemory";
 import { useData } from "../data";
 import { subscribe } from "../events";
 
@@ -120,12 +122,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setRooms((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));
   }
 
-  async function toggleMemory() {
-    if (!room) return;
-    const updated = await api.updateRoom(room.id, { memory: !room.memory });
-    setRooms((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));
-  }
-
   if (!room) {
     return <p className="center muted">{error || "Room not found."}</p>;
   }
@@ -148,17 +144,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
             aria-expanded={panelOpen}
           >
             {panelOpen ? "Chat" : dm ? "Agent & files" : "Agents & files"}
-          </button>
-          <button
-            className="link"
-            onClick={() => void toggleMemory()}
-            title={
-              room.memory
-                ? "The librarian adds what is said here to the shared wiki"
-                : "The librarian skips this conversation"
-            }
-          >
-            {room.memory ? "Memory on" : "Memory off"}
           </button>
           {!dm && (
             <>
@@ -226,6 +211,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
             onChange={setMembers}
             fixed={dm}
           />
+          <RoomContext roomId={roomId} members={members} />
+          <RoomMemory roomId={roomId} />
           <RoomFiles roomId={roomId} onOpen={setPreview} />
         </aside>
       </div>

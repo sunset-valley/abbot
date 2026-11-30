@@ -71,3 +71,13 @@ func TestAgyArgsAllowBrowserAndWeb(t *testing.T) {
 		}
 	}
 }
+
+func TestAgyArgsEffort(t *testing.T) {
+	args := strings.Join(agyArgs(Request{Prompt: "hi", Effort: "low"}), " ")
+	if !strings.Contains(args, "--effort low") {
+		t.Fatalf("effort missing: %s", args)
+	}
+	if strings.Contains(strings.Join(agyArgs(Request{Prompt: "hi"}), " "), "--effort") {
+		t.Fatal("no effort when unset")
+	}
+}

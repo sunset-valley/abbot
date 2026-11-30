@@ -311,8 +311,12 @@ func (s *Store) FinishWikiJob(ctx context.Context, id, status, errText, summary 
 
 // WikiJobs lists recent jobs, newest first.
 func (s *Store) WikiJobs(ctx context.Context, limit int) ([]WikiJob, error) {
+	return s.wikiJobsWhere(ctx, "", limit)
+}
+
+func (s *Store) wikiJobsWhere(ctx context.Context, where string, limit int, args ...any) ([]WikiJob, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, room_id, COALESCE(agent_id, ''), from_seq, to_seq, status, error, summary, changed, created_at, finished_at
-		FROM wiki_jobs ORDER BY created_at DESC LIMIT ?`, limit)
+		FROM wiki_jobs `+where+` ORDER BY created_at DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -358,4 +362,16 @@ func (s *Store) GetMeta(ctx context.Context, key string) (string, error) {
 func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
+}
+
+// LastWikiJob returns the room's latest librarian job, or ErrNotFound.
+func (s *Store) LastWikiJob(ctx context.Context, roomID string) (WikiJob, error) {
+	jobs, err := s.wikiJobsWhere(ctx, `WHERE room_id = ?`, 1, roomID)
+	if err != nil {
+		return WikiJob{}, err
+	}
+	if len(jobs) == 0 {
+		return WikiJob{}, ErrNotFound
+	}
+	return jobs[0], nil
 }
