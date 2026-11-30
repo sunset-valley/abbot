@@ -17,8 +17,11 @@ dev-server:
 
 # Runs a botd paired with the dev server, keeping its state in data/botd.
 # Pair it once: make dev-botd-pair CODE=<code from Settings>.
+# It runs a built bin/botd, not `go run`: agents start botd itself as their
+# MCP servers (bot tools, browser), and a `go run` binary has no lasting path.
 dev-botd:
-	cd server && BOTD_HOME=../data/botd go run ./cmd/botd run
+	cd server && go build -o ../bin/botd ./cmd/botd
+	BOTD_HOME=$(CURDIR)/data/botd bin/botd run
 
 dev-botd-pair:
 	cd server && BOTD_HOME=../data/botd go run ./cmd/botd pair http://localhost:8091 $(CODE) --name dev
