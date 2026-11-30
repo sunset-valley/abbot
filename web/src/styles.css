@@ -14,8 +14,6 @@
   --input: rgb(244 244 242 / 0.22);
   --hover: rgb(244 244 242 / 0.06);
   --sel: rgb(244 244 242 / 0.09);
-  --user: #3a3a3d;
-  --user-fg: #f4f4f2;
   --primary: #f4f4f2;
   --primary-fg: #121212;
   --link: #5aa2ff;
@@ -58,8 +56,6 @@
     --input: rgb(28 28 28 / 0.24);
     --hover: rgb(28 28 28 / 0.05);
     --sel: rgb(28 28 28 / 0.07);
-    --user: #1c1c1c;
-    --user-fg: #ffffff;
     --primary: #1c1c1c;
     --primary-fg: #fcfcfc;
     --link: #0b6dd3;
@@ -964,33 +960,20 @@ button.pill:hover:not(:disabled) {
   font-weight: 600;
 }
 
+/* Message text sits on the page, not in a bubble: Markdown blocks
+   (code, tables, lists) read better without a tinted box around them. */
 .bubble {
-  border-radius: 20px;
-  padding: 10px 16px;
   font-size: 15px;
   line-height: 22px;
   overflow-wrap: anywhere;
   max-width: 100%;
-}
-
-.from-agent .bubble {
-  background: var(--muted);
-}
-
-.from-owner .bubble {
-  background: var(--user);
-  color: var(--user-fg);
+  min-width: 0;
 }
 
 /* The owner types single line breaks and expects to see them; Markdown
    would join those lines. */
 .from-owner .bubble.markdown p {
   white-space: pre-wrap;
-}
-
-.from-owner .bubble a {
-  color: inherit;
-  text-decoration: underline;
 }
 
 .markdown > :first-child {

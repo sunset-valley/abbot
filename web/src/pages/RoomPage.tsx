@@ -196,12 +196,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
     id
       ? (agents.find((a) => a.id === id) ?? members.find((a) => a.id === id))
       : undefined;
-  // In a DM the owner's bubbles and send button take the agent's color.
+  // In a DM the send button takes the agent's color.
   const tint = dmAgent ? bubbleColor(agentColor(dmAgent)) : undefined;
   const tintStyle = tint
     ? ({
-        "--user": tint,
-        "--user-fg": "#fff",
         "--send": tint,
         "--send-fg": "#fff",
       } as React.CSSProperties)

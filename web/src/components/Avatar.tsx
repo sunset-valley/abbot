@@ -40,7 +40,7 @@ export function inkOn(hex: string): string {
 
 /**
  * The color darkened until white text on it passes 4.5:1, for the owner's
- * bubbles and send button in a DM.
+ * send button in a DM.
  */
 export function bubbleColor(hex: string): string {
   let [r, g, b] = channels(hex);
