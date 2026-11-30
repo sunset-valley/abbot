@@ -289,14 +289,16 @@ func (d *Daemon) browserFor(agentID, dir string) (*provider.MCPServer, []string)
 		return nil, nil
 	}
 	home := d.chrome().Home
-	return &provider.MCPServer{
+	srv := &provider.MCPServer{
 		Command: d.Executable,
 		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", home},
-	}, []string{
+	}
+	env := []string{
 		browser.EnvAgent + "=" + agentID,
 		browser.EnvDir + "=" + dir,
 		browser.EnvHome + "=" + home,
 	}
+	return srv, env
 }
 
 func (d *Daemon) send(typ string, data any) {
