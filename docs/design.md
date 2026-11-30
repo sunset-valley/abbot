@@ -2,11 +2,13 @@
 
 ## Goal
 
-One owner works with AI agents in **rooms**. Each agent is a named persona
-backed by a coding-agent CLI (Claude Code, Codex, Antigravity). Agents chat,
-read and write the room's shared files, search the web, and operate a browser
-that shares the host computer's cookies. Agents are independent of each
-other. The owner uses the
+One owner works with AI agents one to one in **direct messages** and
+together in **rooms**. Each agent is a named persona backed by a coding-agent
+CLI (Claude Code, Codex, Antigravity) and keeps its own memory. Agents chat,
+read and write the conversation's shared files, search the web, and operate
+a browser that shares the host computer's cookies. A room has its own memory
+and a task board that hands work from one agent to the next. Agents run
+independently of each other. The owner uses the
 web app or Slack. The server runs on Dokploy at `bot.ihugo.cc`; agents run on
 the owner's computers (first the Mac mini) through `botd`.
 
@@ -17,19 +19,23 @@ execution, local models, voice, desktop app.
 
 | Concept | Meaning |
 | --- | --- |
-| Room | A conversation with a message history and a file folder. |
+| Conversation | A message history and a file folder. Either a direct message or a room. |
+| Direct message (DM) | The owner and one agent. Every owner message gets a reply; no `@` needed. One per agent. |
+| Room | The owner and several agents working on one thing. Agents reply when `@mentioned` or woken by a task. Has room memory and a task board. |
 | Computer | A machine that runs agents: the Mac mini, a laptop, a VPS. Runs the `botd` daemon, which reports which providers are installed and logged in. |
 | Provider | An agent CLI on a computer: `claude`, `codex`, `agy`. Detected by the daemon (installed, version, logged in, models). |
-| Agent | Belongs to one computer and always runs there. Name, avatar, system prompt, one provider of that computer, model. Can join any room. Independent: own CLI sessions, own browser window, own process. |
-| Message | Author (owner or agent), text, attachments, timestamp, source (web/slack). |
-| Turn | One agent run triggered by a message; streams output into one message. |
-| Wiki | The bot's long-term memory: Markdown pages the server keeps up to date from conversations, readable by every agent. |
+| Agent | Belongs to one computer and always runs there. Name, avatar, system prompt, one provider of that computer, model. Has one DM and can join any room. Independent: own CLI sessions, own process, own memory; shares the computer's agent Chrome. |
+| Message | Author (owner, agent or system), text, attachments, timestamp, source (web/slack). |
+| Turn | One agent run triggered by a message or a task; streams output into one message. |
+| Task | An item on a room's board: title, detail, assignee agent, status, the tasks it depends on, and a result. |
+| Memory | Three layers, see Memory: the shared wiki (about the owner and their world, every agent reads it), agent memory (one agent's own notes), room memory (one room's brief, notes and tasks). |
 
 Relationship: a Computer owns many Providers and many Agents; an Agent uses
-one Provider of its own Computer; a Room has many Agents, which may come from
-different Computers. The owner can chat in one room with agents running on
-several computers at once; each turn runs on the agent's own computer, and
-the room's messages and files are what connects them.
+one Provider of its own Computer; every Agent has exactly one DM; a Room has
+many Agents, which may come from different Computers, and many Tasks. The
+owner can chat in one room with agents running on several computers at once;
+each turn runs on the agent's own computer, and the room's messages, files,
+memory and tasks are what connects them.
 
 ## Architecture
 
@@ -85,10 +91,8 @@ as the working directory, the CLI session ID to resume (stored per agent per
 room), and the prompt: the room messages since that agent's last turn.
 
 Workspace sync: before a turn, `botd` pulls changed room files from the server
-into `~/.bot/rooms/<room-id>/`; after the turn it uploads files the agent
-created or changed. The server copy is the source of truth; when two agents on
-different computers write the same file, the later upload wins and the earlier
-version is kept as a revision.
+into the agent's own copy, `~/.bot/rooms/<room-id>/<agent-id>/`; after the
+turn it uploads files the agent created or changed (see Shared files).
 
 If the agent's computer is offline, the turn fails fast with a message in the
 room instead of queueing.
@@ -100,22 +104,28 @@ Events: `text_delta`, `tool_use` (name + short summary), `file_changed`,
 | --- | --- | --- |
 | Claude | `claude -p --output-format stream-json --resume <id> --mcp-config <browser> --strict-mcp-config` | `--allowedTools Read,Write,Edit,MultiEdit,Glob,Grep,WebSearch,WebFetch,mcp__bot-browser`; no Bash |
 | Codex | `codex exec --json`, `codex exec resume <id>`, browser MCP via `-c mcp_servers.bot-browser.command=… -c mcp_servers.bot-browser.args=[…]` | sandbox `workspace-write` on the room folder; Codex cannot fully disable its shell |
-| Antigravity | `agy -p --output-format stream-json --conversation <id> --model <m> --add-dir <wiki>` (checked with agy 1.5.19/1.5.20) | no per-tool allowlist; browser MCP only through agy's global `~/.gemini/config/mcp_config.json` (see Browser) |
+| Antigravity | `agy -p --output-format stream-json --mode accept-edits --conversation <id> --model <m> --add-dir <wiki> --settings '{"permissions":{"allow":["mcp(bot-browser/*)","read_url(*)"]}}'` (checked with agy 1.5.19/1.5.20) | no per-tool allowlist; browser MCP only through agy's global `~/.gemini/config/mcp_config.json` (see Browser). Print mode cannot answer agy's "Ask" prompts and refuses those tools, so the bot-browser tools and web page reading are allowed per run with `--settings` (never saved). `read_url(*)` also opens the terminal sandbox's network to any host |
 
 Each CLI uses the owner's own login on that computer; the server stores no API
 keys.
 
 ## Agent independence
 
-Agents share nothing at runtime except the room's messages and files and the
-computer's browser cookie jar:
+Agents share nothing at runtime except a room's messages, files, memory and
+tasks, the shared wiki, and the computer's browser cookie jar:
 
-- Each agent keeps its own CLI session per room; one agent never sees another
-  agent's tool calls or reasoning, only the messages it posted.
+- Each agent keeps its own CLI session per conversation; one agent never sees
+  another agent's tool calls or reasoning, only the messages, notes and task
+  results it posted.
+- Each agent has its own memory, which other agents are not given (see
+  Memory for how far that holds on one computer).
+- Each agent works in its own copy of a room's folder on its computer, so
+  the files one agent changes are attributed to that agent's reply even when
+  agents of one computer run in the same room at once.
 - Each turn is its own OS process; agents on the same computer run in
   parallel, and one crashing or timing out does not affect the others.
-- Each agent gets its own browser window, so agents never drive each other's
-  pages.
+- Agents of one computer share one agent Chrome; each works in the pages it
+  opened, by convention (see Browser).
 
 ## Browser
 
@@ -135,26 +145,43 @@ Each computer has one agent Chrome, separate from the owner's own Chrome:
   (loopback only; the chosen port is read from `DevToolsActivePort` in the
   profile) and in its own process session, so stopping a turn never takes
   Chrome or the other agents' windows down with it.
-- **Control.** `botd browser-mcp` is a small stdio MCP server inside botd that
-  speaks the DevTools Protocol directly. Each provider CLI starts it for a turn
-  with the agent ID and room folder. Tools: `browser_navigate`,
-  `browser_snapshot` (numbered interactive elements plus visible text; password
-  values are never read), `browser_click`, `browser_type`,
-  `browser_press_key`, `browser_scroll`, `browser_back` and
-  `browser_screenshot`. Only http and https URLs open.
-- **Isolation.** Each agent gets its own window, created on its first browser
-  call and remembered in `~/.bot/browser/windows.json`, so its tabs stay where
-  they were between turns. A per-agent lock serializes actions when one agent
-  runs in two rooms at once. A link that opens a new tab moves the agent to it.
+- **Control.** Google's Chrome DevTools MCP (`chrome-devtools-mcp`, Apache-2.0,
+  pinned version, installed once per computer; needs Node 20.19+). The
+  provider CLIs still start `botd browser-mcp`, now a launcher: it makes sure
+  the agent Chrome runs, then runs `chrome-devtools-mcp --browserUrl
+  http://127.0.0.1:<port>` on its stdio with the current port, so the port
+  can change between Chrome restarts. Options botd always sets:
+  `--filesystemRoot <agent's room folder>` (screenshots and uploads stay in
+  the room), `--backgroundNewPages` (agents never steal focus from each other
+  or the owner), `--no-usage-statistics`, `--no-performance-crux`, and only
+  the input, navigation, network and debugging tool categories (performance,
+  memory, emulation, extensions, PWA, WebAuthn and the experimental ones
+  off). Tools include `new_page`, `navigate_page`, `take_snapshot` (the
+  accessibility tree with element ids), `click`, `fill`, `fill_form`,
+  `type_text`, `press_key`, `handle_dialog`, `upload_file`, `wait_for`,
+  `take_screenshot`, `list_pages`, `select_page`, `close_page`, and the
+  network and console readers.
+- **No window isolation.** Every agent of a computer sees and can drive every
+  tab of the agent Chrome (`list_pages`); pages are addressed by ID, which is
+  what keeps concurrent agents apart. botd's prompt line tells an agent to
+  open its own pages with `new_page`, work only in those, and close them
+  when done. That is a convention, not enforced.
 - **agy.** agy only reads MCP servers from its global config, so the owner
   opts in once with `botd agy-browser on` (`agy mcp add bot-browser <botd>
-  browser-mcp`). botd passes the agent and room in the environment, which the
-  server inherits; outside a bot turn it offers no tools. Settings shows
-  whether each provider has the browser.
-- **Visibility.** `browser_screenshot` saves a PNG under `screenshots/` in the
-  room files, so it syncs and shows as a file chip. The room's agent list has
-  a live view of each agent's window (a JPEG every 2 seconds, fetched from
-  botd over the daemon connection).
+  browser-mcp`). The registration points at the launcher, so it keeps
+  working across the switch to Chrome DevTools MCP. botd passes the agent and
+  room in the environment; outside a bot turn the launcher offers no tools.
+  Settings shows whether each provider has the browser, and whether Node and
+  `chrome-devtools-mcp` are installed.
+- **Task tools.** The task and note tools (see Tasks and coordination) are a
+  second MCP server inside botd, `bot` (`botd mcp`): Claude's allowlist gains
+  `mcp__bot`, Codex gets it with `-c`, and agy needs `botd agy-mcp on` once,
+  which registers `bot` next to `bot-browser`.
+- **Visibility.** Agents save screenshots with `take_screenshot` and a
+  `filePath` under `screenshots/` in the room folder, so they sync and show
+  as file chips. The room panel's live view shows the agent Chrome's front
+  page (a JPEG every 2 seconds, fetched from botd over the daemon
+  connection); with no window per agent, there is no per-agent view.
 
 Because agents share logins, any agent can act as the owner on every site the
 profile is signed in to. v1 accepts this (single owner); per-agent profiles
@@ -163,25 +190,161 @@ are a later option if needed.
 ## Message flow
 
 1. The owner posts a message (web or Slack). It is saved and broadcast.
-2. The router picks the agents `@mentioned` in the message. A message with
-   no mention is saved and shown but wakes no agent.
-3. Each selected agent gets one turn. At most one turn per agent per room runs
-   at a time; new messages queue behind it.
+2. The router picks who replies:
+   - In a DM, the DM's agent, for every owner message.
+   - In a room, the agents `@mentioned` in the message. A room message with
+     no mention is saved and shown but wakes no agent, and the composer says
+     so before it is sent.
+   - The task board can also wake an agent (see Tasks and coordination).
+3. Each selected agent gets one turn. At most one turn per agent per
+   conversation runs at a time, and at most one waits behind it: a mention
+   and a task wake that arrive while one is waiting are merged into it.
 4. Agent output streams into a new message over SSE (web) and is edited in
    place on Slack.
-5. Agents can `@mention` each other; a per-room hop limit stops loops.
+5. Agents can `@mention` each other in a room; a per-room hop limit stops
+   loops. An `@mention` in a DM wakes nobody, since the DM has no other
+   member.
 
 ## Shared files
 
-Each room owns `data/rooms/<room-id>/files/`, which is the agent's working
-directory. The web app lists, previews (Markdown, images, text), uploads, and
-downloads these files. File changes made by an agent show as a chip on its
-message.
+Each conversation owns `data/rooms/<room-id>/files/` on the server, the
+source of truth. On a computer each agent works in its own copy,
+`~/.bot/rooms/<room-id>/<agent-id>/`, pulled before its turn and diffed and
+uploaded after it, so a file change is attributed to the agent that made it.
+When two agents change the same file, the later upload wins and the earlier
+version is kept as a revision, whether they run on one computer or two. The
+web app lists, previews (Markdown, images, text), uploads, and downloads
+these files. File changes made by an agent show as a chip on its message.
+
+## Direct messages
+
+- A DM is stored as a room with `kind = dm` and its agent; ordinary rooms
+  have `kind = room`. Messages, files, turns, streaming, search and Slack work
+  the same for both. A DM is created when it is first opened and is named
+  after its agent.
+- Every owner message in a DM wakes its agent. A DM has no other members, no
+  task board and no room memory; to bring in another agent, the owner starts
+  a room.
+- The sidebar lists DMs under "Direct messages", one row per agent with its
+  computer's online state, apart from rooms. Search results and wiki sources
+  label them "DM with <agent>". A DM cannot be archived or renamed.
+- Deleting an agent deletes its DM (messages and files) and its agent
+  memory; the web app says so before deleting.
+- DMs feed the shared wiki like rooms do: the memory switch is on by
+  default for every conversation, and the owner can turn it off for one, or
+  "Forget" one message. Anything said in a DM can therefore reach every
+  agent through the wiki. The agent's own memory is separate (see Memory).
+
+## Memory
+
+Three layers. Each turn sees the shared wiki, its agent's memory, and, in a
+room, that room's memory.
+
+| Layer | About | Who writes | Who reads |
+| --- | --- | --- | --- |
+| Shared wiki | The owner and their world: people, projects, preferences, decisions | The librarian, from conversations with memory on; the owner | Every agent |
+| Agent memory | What one agent has learned: the owner's preferences for its kind of work, its own notes and lessons | That agent, during its turns; the owner | That agent, in its DM and every room |
+| Room memory | One room's brief, notes and task board | The owner (brief); member agents and the owner (notes, tasks) | The room's members |
+
+### Shared wiki
+
+The librarian-written wiki described in Wiki memory, unchanged except that
+it is now one layer of three. Every conversation, DMs included, feeds it
+while its memory switch is on (on by default). Only the librarian and the
+owner write it; agents never write the shared wiki directly.
+
+### Agent memory
+
+- **Storage.** On the server, as revisions like the wiki's (scope
+  `agent:<id>`, author `agent` or `owner`), so the owner can read, edit and
+  restore it in the web app. Folder layout is the agent's to choose, starting
+  at `index.md`.
+- **Recall and writing.** Before each turn botd syncs the agent's memory into
+  `~/.bot/agents/<agent-id>/memory/` and passes it as a writable extra
+  directory (`--add-dir` for Claude, Codex and agy; to verify in real runs).
+  botd adds a prompt line naming the folder, saying to read `index.md` first
+  and to write down what is worth keeping for later conversations. After the
+  turn botd uploads changed files through
+  `/api/daemon/agents/<agent-id>/memory/files`, which accepts writes only
+  from the agent's own computer while one of its turns runs.
+- **Concurrency.** One agent can run in several conversations at once; they
+  share the one folder on its computer. The server copy is the source of
+  truth, the later upload of a file wins, and every write is a revision, so
+  nothing is lost.
+- **Privacy.** Other agents are not given the folder or told about it. That
+  is a convention, not a wall, on one computer: Codex can read anywhere its
+  sandbox allows and agy has no tool allowlist, so another agent on the same
+  computer could read it. Agents on other computers cannot.
+
+### Room memory
+
+- **Brief.** The room's goal and ground rules, written by the owner in the
+  room's header. Short; included in every room turn's prompt.
+- **Notes.** Decisions, findings and status worth keeping for the whole
+  room, added by member agents with a `room_note` tool and by the owner in
+  the web app, which can also edit and delete them. Notes are rows on the
+  server, so agents on several computers never conflict over a file.
+- **Tasks.** The board (next section).
+- **Recall.** botd syncs a read-only `~/.bot/rooms/<room-id>/memory/` with
+  `brief.md`, `notes.md` and `tasks.md` (the board rendered as Markdown)
+  before each room turn and names it in the prompt. The brief and the open
+  tasks are also included in the prompt itself, since they are short.
+
+## Tasks and coordination
+
+A room coordinates work through its task board. The server applies fixed
+rules to the board; it never decides with a model what happens next.
+
+**Tasks.** Number within the room (`#3`), title, detail, assignee (one
+member agent, or none), status (`todo`, `doing`, `done`, `blocked`,
+`cancelled`), the tasks it depends on, a result (required when done: a short
+text naming any files), who created it, and when it changed. The owner
+creates and edits tasks in the web app; member agents do it with tools.
+
+**Tools.** botd's `bot` MCP server (see Browser) offers `task_list`, `task_create`, `task_update` (status, assignee, result, detail)
+and `room_note` next to the browser tools. Calls go through botd to the
+server with the running turn's ID; the server accepts them only from the
+computer running that turn, while it runs, for that turn's room. In a DM the
+task and note tools are not offered.
+
+**Rules.**
+
+- **Wake.** A task whose assignee is a member agent, whose status is `todo`,
+  and whose dependencies are all `done` is ready. The server posts a system
+  message ("#3 → @Writer: draft the report") and wakes the assignee with the
+  task, its detail and the results of the tasks it depends on. The task
+  becomes `doing` when that turn starts.
+- **Hand-off.** Marking a task `done` checks every task that depends on it
+  and wakes the ones that became ready. This is how "A finishes, B
+  continues" happens.
+- **Merge, not double.** If the agent already has a turn waiting in that
+  room (for example A marked #1 done and also `@mentioned` B), the wake is
+  merged into it.
+- **Turn ended without an update.** If the turn ends and its task is still
+  `doing`, the server posts "@Writer finished without updating #3" and
+  notifies the owner. No automatic retry.
+- **Failed turn.** The task becomes `blocked` with the error, and the owner
+  is notified.
+- **Offline assignee.** A ready task stays `todo` with a system message and
+  is woken when that computer reconnects.
+- **Refused.** Assigning a task to an agent that is not a room member, or a
+  dependency that would make a cycle.
+- **Budget.** Turns the room starts on its own (agent `@mentions` and task
+  wakes) since the owner's last message in it are capped at 20
+  (`BOT_ROOM_AUTO_TURNS`). At the cap the room pauses with a system message
+  and a notification; the owner's next message resets the count. The 5-hop
+  limit on mention chains stays.
+- **All done.** When every task on the board is `done` or `cancelled`, the
+  server posts a system message and notifies the owner.
+
+**Lead (later).** A room may later name a lead agent that is woken after
+every turn to decide the next step. Not in this design: it spends a turn per
+step and can loop, while the board's rules cost nothing.
 
 ## Wiki memory
 
-The server turns conversations into a wiki that serves as the bot's
-long-term memory, shared by all agents in all rooms.
+The server turns conversations into a wiki that is the shared layer of
+memory (see Memory), read by all agents in all conversations.
 
 **Storage.** One global wiki in SQLite: every revision of every page
 (`wiki_revisions`: path, body, author, note, source messages, job), the
@@ -218,8 +381,9 @@ wiki at `~/.bot/wiki/`. Claude and agy get it with `--add-dir`; Codex already
 reads anywhere in its sandbox, so it is not added as a writable root. botd
 adds one line to the prompt naming the folder and saying to start at
 `index.md`. Agents read pages on demand with their file tools, so nothing is
-stuffed into every prompt. Only the librarian writes; an agent that learns
-something says it in the room, and the next ingest picks it up.
+stuffed into every prompt. Only the librarian and the owner write the shared
+wiki; an agent keeps what it learns in its own memory, or says it in the
+conversation for the next ingest to pick up.
 
 **Owner control.** The Wiki view in the web app browses, searches, edits and
 deletes pages, shows a page's history with each revision's author and source
@@ -236,9 +400,13 @@ switch and a message's "Forget" action keep them out of the wiki.
 - Only the owner's Slack user ID is accepted; messages and commands from
   anyone else are ignored or refused.
 - `/bot link <room>` links a channel or a DM with the app to a room (a room
-  can have several channels); `/bot unlink` and `/bot rooms` manage links.
-  A DM that is not linked goes to the default room "Slack" (created when
-  first needed) and says so once. Settings lists links.
+  can have several channels); `/bot link @<agent>` links it to that agent's
+  DM instead. `/bot unlink` and `/bot rooms` (rooms and DMs) manage links.
+  A Slack DM with the app that is not linked goes to the default room
+  "Slack" (created when first needed) and says so once. Settings lists
+  links.
+- Task wakes, "finished without updating", pauses and "all done" post to a
+  room's linked channels as system messages.
 - Each agent posts as itself: the bot uses `chat:write.customize` to set the
   agent's name (with its emoji avatar) on every message. Owner messages
   written in the web app are mirrored as "owner (web)"; messages that came
@@ -255,14 +423,17 @@ switch and a message's "Forget" action keep them out of the wiki.
 
 ## Web app
 
-- Sidebar: rooms, a search box (messages by text, room files by path), Wiki,
-  Settings. On a phone the sidebar is a drawer behind a menu button and a
+- Sidebar: direct messages (one per agent), rooms, a search box (messages by
+  text, files by path), Wiki, Settings. On a phone the sidebar is a drawer behind a menu button and a
   room's agents and files open over the chat.
 - Main: message list with streaming, composer with `@` autocomplete; each
   message can be kept out of memory ("Forget"), and owner messages from Slack
   are marked.
-- Right panel: room files and room agents, with a live view of each agent's
-  browser window.
+- Right panel: files and agents, with a live view of each agent's browser
+  window; in a room also the brief, the notes and the task board (create,
+  assign, set dependencies, change status, read results).
+- Agent page: the agent's settings and its memory (browse, edit, history,
+  restore).
 - Wiki view: browse, search, edit, page history with source messages,
   restore a revision.
 - Settings: computers (pair, online status, detected providers and whether
@@ -272,13 +443,16 @@ switch and a message's "Forget" action keep them out of the wiki.
   tools); reply notifications for this device; memory (librarian, "Remember
   now", recent jobs); Slack connection status and linked channels.
 - Login: one owner password, session cookie. Wrong passwords are limited to
-  10 per address and 50 overall per 10 minutes.
+  10 per address per 10 minutes.
 
 ## Known limitations
 
-- Agents of one computer in the same room share the room folder. When two
-  of them run at once, files one writes can be uploaded at the end of the
-  other's turn and show as chips (and Slack uploads) on that other reply.
+- Until per-agent room folders land (with tasks), agents of one computer in
+  the same room share the room folder. When two of them run at once, files
+  one writes can be uploaded at the end of the other's turn and show as chips
+  (and Slack uploads) on that other reply.
+- Agent memory is private by convention only among agents of one computer
+  (see Memory).
 
 ## Security notes
 
@@ -287,6 +461,9 @@ switch and a message's "Forget" action keep them out of the wiki.
   it saved the new one; a botd that saved it but could not confirm still
   connects, which promotes the new token.
 - Every agent turn is recorded with its status, usage and the tools it used.
+- Writes that come from a computer (wiki jobs, agent memory, task and note
+  tools) are accepted only from the computer running the matching job or
+  turn, while it runs, and only for its room or agent.
 
 ## Repository layout
 
@@ -299,11 +476,18 @@ Makefile           dev, build, test, check
 
 ## Decisions
 
-- A message with no `@mention` wakes no agent.
+- In a room, a message with no `@mention` wakes no agent. In a DM every owner
+  message does.
+- Memory has three layers: the shared wiki (librarian), agent memory (the
+  agent writes it), room memory (owner brief, notes and tasks written
+  through tools).
+- Rooms coordinate through a task board with fixed server rules, not a lead
+  agent.
 - Start with an empty database; nothing is migrated from the old system.
-- Browser control is botd's own MCP server over CDP rather than Playwright
-  MCP: Playwright attached over CDP cannot keep each agent to its own window,
-  and a Go server needs no Node runtime on the computer.
+- Browser control is Google's Chrome DevTools MCP attached to the computer's
+  dedicated agent Chrome, started through a botd launcher. Its richer,
+  maintained tools outweigh losing a window per agent; botd's own CDP server
+  (one window per agent, no Node) is what it replaces.
 - `agy` has a print mode with `stream-json` output like `claude -p`.
 - The server never calls an LLM; see Wiki memory.
 
@@ -312,3 +496,10 @@ Makefile           dev, build, test, check
 1. `agy`: whether its tools can be limited to files, web and browser, and
    whether a future version takes MCP servers per run. Its own built-in
    browser tools are still offered; the prompt steers agents to bot-browser.
+4. Whether agents keep to their own pages in a shared Chrome in practice, or
+   botd needs to track which pages each agent opened and refuse the rest.
+2. That `--add-dir` makes the agent-memory folder writable in real runs of
+   all three CLIs (their help text says so; Codex 0.170 lists it, older
+   Codex did not).
+3. Whether agents write useful memory unprompted, or the prompt line needs
+   to ask at the end of each turn.

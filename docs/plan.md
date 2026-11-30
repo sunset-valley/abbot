@@ -14,8 +14,14 @@ in [design.md](design.md).
 | M5 Slack | Use rooms from Slack | M2 |
 | M6 Wiki memory | Conversations become a wiki every agent reads | M3 |
 | M7 Polish | Multiple computers, search, mobile, hardening | M4–M6 |
+| M8 Direct messages | Talk to one agent without `@` | M7 |
+| M9 Agent memory | Each agent keeps and uses its own memory | M8 |
+| M10 Room memory | Room brief and notes; the `bot` MCP server; per-agent room folders | M8 |
+| M11 Tasks | A room's task board hands work from one agent to the next | M10 |
+| M12 Chrome DevTools MCP | Agents drive the agent Chrome through Google's Chrome DevTools MCP | M7 |
 
-M4, M5 and M6 are independent of each other and can be built in any order.
+M4, M5 and M6 are independent of each other and can be built in any order,
+and so are M9 and M10. M12 is independent of M8–M11.
 
 ## M0 Skeleton
 
@@ -135,3 +141,87 @@ using it.
 
 **Done when:** the owner uses the bot daily from desktop, phone and Slack with
 agents on two computers, without touching the server.
+
+## M8 Direct messages
+
+- `kind` (`room`, `dm`) and the DM's agent on rooms; a DM created on first
+  open, one per agent; every owner message in a DM wakes its agent.
+- Sidebar "Direct messages" section; DMs left out of the room list, labeled
+  in search and wiki sources; not archivable or renamable; deleted with
+  their agent after a confirmation.
+- DMs feed the shared wiki like rooms (memory switch on by default).
+- Room composer warns before sending a message that mentions no agent.
+- Slack: `/bot link @<agent>`; `/bot rooms` lists DMs.
+
+**Done when:** the owner opens an agent under "Direct messages", writes "hi"
+without `@`, and gets a reply, on the web and from a Slack channel linked to
+that DM.
+
+## M9 Agent memory
+
+- Agent memory stored as revisions (scope `agent:<id>`); daemon endpoint
+  that accepts writes only from the agent's computer during its turns.
+- botd syncs `~/.bot/agents/<agent-id>/memory/`, passes it with `--add-dir`
+  to every provider (verify each CLI), adds the prompt line, uploads changes
+  after the turn.
+- Agent page in the web app: memory browse, edit, history, restore.
+
+**Done when:** the owner tells an agent a preference in its DM, and in a
+room the next day (a fresh session) that agent applies it unasked; the
+memory page shows the revision the agent wrote.
+
+## M10 Room memory
+
+- Room brief (owner, in the room header) and notes (rows; owner edits and
+  deletes in the web app).
+- A second botd MCP server, `bot` (`botd mcp`), with a `room_note` tool;
+  Claude allowlist `mcp__bot`; Codex via `-c`; `botd agy-mcp on` registers it
+  for agy. Tool calls carry the turn ID and are accepted only from that
+  turn's computer while it runs.
+- Read-only `~/.bot/rooms/<room-id>/memory/` (brief, notes) synced before
+  room turns; brief in the prompt.
+- Per-agent room folders (`~/.bot/rooms/<room-id>/<agent-id>/`), fixing
+  file chips landing on the wrong reply.
+
+**Done when:** an agent added to an existing room answers "what did we
+decide?" from the room's notes without reading the history, and two agents
+of one computer writing files at once each get only their own file chips.
+
+## M11 Tasks
+
+- Tasks table and board in the room panel: create, assign, dependencies,
+  status, result.
+- `task_list`, `task_create` and `task_update` tools on the `bot` MCP server.
+- Server rules: wake ready tasks, hand off on `done`, merge with a waiting
+  turn, "finished without updating", `blocked` on failure, wait for an
+  offline computer, refuse non-members and cycles, per-room budget of 20
+  self-started turns (`BOT_ROOM_AUTO_TURNS`), "all done".
+- System messages and notifications for wakes, pauses and completion;
+  posted to linked Slack channels.
+- `tasks.md` in the room memory folder; open tasks in the prompt.
+
+**Done when:** the owner asks one agent to plan "research X, then write a
+report"; it creates #1 for a researcher and #2 for a writer that depends on
+#1; when the researcher marks #1 done the writer starts on its own with #1's
+result, the report shows on the writer's reply, the board shows both done,
+and the owner is notified, all without a second owner message.
+
+## M12 Chrome DevTools MCP
+
+- `botd browser-mcp` becomes a launcher: ensure the agent Chrome, then run a
+  pinned `chrome-devtools-mcp` with `--browserUrl` (current port),
+  `--filesystemRoot` (the agent's room folder), `--backgroundNewPages`,
+  telemetry off, and only the input, navigation, network and debugging
+  categories.
+- botd detects Node 20.19+ and `chrome-devtools-mcp`; Settings shows them per
+  computer; `docs/deploy.md` covers installing them on the Mac mini.
+- Prompt line: open your own pages with `new_page`, work only in those, close
+  them when done; save screenshots under `screenshots/`.
+- Remove botd's own CDP tools and the per-agent window map; live view shows
+  the agent Chrome's front page.
+- The agy registration (`bot-browser`) keeps working unchanged.
+
+**Done when:** a Claude, a Codex and an agy agent each fill in a form on a
+site the owner signed in to in the agent Chrome, two of them at the same
+time without touching each other's pages, and a screenshot shows as a file
+chip.
