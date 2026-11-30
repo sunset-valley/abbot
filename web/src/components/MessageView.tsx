@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Agent, type Message } from "../api";
@@ -25,6 +26,44 @@ export function roomFileFromHref(
   )
     return null;
   return decodeURIComponent(href.replace(/^\.\//, ""));
+}
+
+// Long owner messages fold to this height, like a pasted brief in Claude.
+const FOLD_PX = 240;
+
+// OwnerBubble is the owner's message in a gray rounded bubble; a long one
+// folds behind a fade with a Show more toggle.
+function OwnerBubble({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setLong(el.scrollHeight > FOLD_PX + 48);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const folded = long && !open;
+  return (
+    <div className={`owner-bubble${folded ? " folded" : ""}`}>
+      <div
+        ref={ref}
+        className="bubble markdown"
+        style={folded ? { maxHeight: FOLD_PX } : undefined}
+      >
+        {children}
+      </div>
+      {long && (
+        <button className="show-more" onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function MessageView({
@@ -66,38 +105,43 @@ export function MessageView({
   const color = agentColor(who);
   const done = m.status !== "streaming";
 
-  const body = m.body && (
-    <div className="bubble markdown">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ href, children }) => {
-            const file = roomFileFromHref(href, m.room_id);
-            if (file) {
-              return (
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onOpenFile(file);
-                  }}
-                >
-                  {children}
-                </a>
-              );
-            }
+  const markdown = m.body && (
+    <Markdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children }) => {
+          const file = roomFileFromHref(href, m.room_id);
+          if (file) {
             return (
-              <a href={href} target="_blank" rel="noreferrer noopener">
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenFile(file);
+                }}
+              >
                 {children}
               </a>
             );
-          },
-        }}
-      >
-        {m.body}
-      </Markdown>
-    </div>
+          }
+          return (
+            <a href={href} target="_blank" rel="noreferrer noopener">
+              {children}
+            </a>
+          );
+        },
+      }}
+    >
+      {m.body}
+    </Markdown>
   );
+  const body =
+    markdown &&
+    (isOwner ? (
+      <OwnerBubble>{markdown}</OwnerBubble>
+    ) : (
+      <div className="bubble markdown">{markdown}</div>
+    ));
 
   const time = (
     <time
@@ -162,16 +206,16 @@ export function MessageView({
             <span />
           </span>
           {tool ? (
-            <span className="pill">
-              <Icon name="terminal" size={12} />
-              {tool}
+            <span className="tool-line">
+              <span>{tool}</span>
+              <Icon name="chevronRight" size={13} />
             </span>
           ) : (
             <span>{m.body ? "Writing…" : "Thinking…"}</span>
           )}
           {m.turn_id && (
             <button
-              className="pill"
+              className="stop-btn"
               onClick={() => void api.cancelTurn(m.turn_id!)}
             >
               <Icon name="stop" size={12} />
@@ -225,10 +269,10 @@ export function MessageView({
     <article
       className={`message from-agent status-${m.status}${cont ? " cont" : ""}`}
     >
-      <AgentAvatar agent={who} size={28} />
       <div className="msg-col">
         {!cont && (
           <div className="msg-head">
+            <AgentAvatar agent={who} size={20} />
             <span
               className="author"
               style={{ color: `color-mix(in srgb, ${color} 72%, var(--fg))` }}

@@ -918,22 +918,20 @@ button.pill:hover:not(:disabled) {
   margin-top: 2px;
 }
 
+.message.from-owner + .message.from-agent,
+.message.from-agent + .message.from-owner {
+  margin-top: 22px;
+}
+
 .message.from-owner {
   align-items: flex-end;
 }
 
-.message.from-agent {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.message.from-agent > .avatar {
-  margin-top: 2px;
-}
-
-.message.cont.from-agent > .avatar {
-  visibility: hidden;
+/* Agent replies read like Claude's: plain text across the full column,
+   with only a small name line above the first of a run. */
+.message.from-agent .msg-col {
+  max-width: 100%;
+  width: 100%;
 }
 
 .msg-col {
@@ -946,12 +944,12 @@ button.pill:hover:not(:disabled) {
 
 .from-owner .msg-col {
   align-items: flex-end;
-  max-width: 80%;
+  max-width: 78%;
 }
 
 .msg-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   font-size: 13px;
 }
@@ -964,10 +962,44 @@ button.pill:hover:not(:disabled) {
    (code, tables, lists) read better without a tinted box around them. */
 .bubble {
   font-size: 15px;
-  line-height: 22px;
+  line-height: 24px;
   overflow-wrap: anywhere;
   max-width: 100%;
   min-width: 0;
+}
+
+/* The owner's message sits in a soft gray bubble, as in Claude. */
+.owner-bubble {
+  position: relative;
+  background: var(--muted);
+  border-radius: 18px;
+  padding: 10px 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.owner-bubble .bubble {
+  overflow: hidden;
+}
+
+.owner-bubble.folded .bubble {
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+.owner-bubble .show-more {
+  height: auto;
+  margin-top: 6px;
+  padding: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fg-2);
+}
+
+.owner-bubble .show-more:hover:not(:disabled) {
+  background: none;
+  color: var(--fg);
 }
 
 /* The owner types single line breaks and expects to see them; Markdown
@@ -1118,8 +1150,38 @@ button.pill:hover:not(:disabled) {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 13px;
-  color: var(--fg-2);
+  font-size: 14px;
+  color: var(--fg-3);
+}
+
+/* A running tool shows as a quiet gray line, like Claude's tool steps. */
+.tool-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tool-line > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity .stop-btn {
+  height: 24px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  background: transparent;
+  color: var(--fg-3);
+  border-radius: 6px;
+}
+
+.activity .stop-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
 }
 
 .dots {
