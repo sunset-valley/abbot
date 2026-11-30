@@ -103,6 +103,25 @@ func (o Outgoing) Build() ([]byte, error) {
 	return h.Bytes(), nil
 }
 
+// ReplyAddress makes a From or Reply-To header usable as a recipient: as it
+// is when it parses, else the bare addresses in angle brackets.
+func ReplyAddress(h string) string {
+	h = DecodeHeader(h)
+	if _, err := mail.ParseAddressList(h); err == nil {
+		return h
+	}
+	var out []string
+	for _, m := range reAngle.FindAllStringSubmatch(h, -1) {
+		out = append(out, m[1])
+	}
+	if len(out) == 0 {
+		return strings.TrimSpace(h)
+	}
+	return strings.Join(out, ", ")
+}
+
+var reAngle = regexp.MustCompile(`<([^<>\s]+@[^<>\s]+)>`)
+
 // ReplySubject prefixes "Re: " unless the subject already has it.
 func ReplySubject(s string) string {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(s)), "re:") {

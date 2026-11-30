@@ -128,3 +128,16 @@ func TestAPIUnauthorized(t *testing.T) {
 		t.Fatalf("profile %q %v", email, err)
 	}
 }
+
+func TestReplyAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"Ann <ann@example.com>":                          "Ann <ann@example.com>",
+		"Smith, John <john@example.com>":                 "john@example.com",
+		"=?UTF-8?B?546L?= <wang@example.com>":            "王 <wang@example.com>",
+		"broken \"name <a@example.com>, <b@example.com>": "a@example.com, b@example.com",
+	} {
+		if got := ReplyAddress(in); got != want {
+			t.Errorf("ReplyAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

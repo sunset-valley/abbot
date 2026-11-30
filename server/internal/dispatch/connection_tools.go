@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -425,7 +426,8 @@ func (d *Dispatcher) gmailCompose(ctx context.Context, tok, account string, send
 	if strings.TrimSpace(body) == "" || len(body) > gmailMaxSend {
 		return "", fmt.Errorf("body must be 1 to %d characters", gmailMaxSend)
 	}
-	o := gmail.Outgoing{From: account, To: to, Cc: cc, Bcc: bcc, Body: body}
+	// No From: Gmail fills in the account with the owner's display name.
+	o := gmail.Outgoing{To: to, Cc: cc, Bcc: bcc, Body: body}
 	if subject != nil {
 		o.Subject = strings.TrimSpace(*subject)
 	}
@@ -449,6 +451,7 @@ func (d *Dispatcher) gmailCompose(ctx context.Context, tok, account string, send
 			if o.To == "" {
 				o.To = p.Header("From")
 			}
+			o.To = gmail.ReplyAddress(o.To)
 		}
 	}
 	raw, err := o.Build()
@@ -511,10 +514,32 @@ func (d *Dispatcher) gmailModify(ctx context.Context, tok string, ids, add, remo
 		}
 	}
 	if trash {
+		errs := make([]error, len(ids))
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 5)
 		for i, id := range ids {
-			if err := d.Gmail.Trash(ctx, tok, id); err != nil {
-				return "", fmt.Errorf("moved %d of %d to the trash, then: %w", i, len(ids), err)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				errs[i] = d.Gmail.Trash(ctx, tok, id)
+			}()
+		}
+		wg.Wait()
+		var failed []string
+		var first error
+		for i, err := range errs {
+			if err != nil {
+				failed = append(failed, ids[i])
+				first = cmp.Or(first, err)
 			}
+		}
+		if errors.Is(first, gmail.ErrUnauthorized) && len(failed) == len(ids) {
+			return "", first
+		}
+		if len(failed) > 0 {
+			return "", fmt.Errorf("moved %d of %d to the trash; not %s: %w", len(ids)-len(failed), len(ids), strings.Join(failed, ", "), first)
 		}
 		done = append(done, "moved to the trash")
 	}

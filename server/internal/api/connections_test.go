@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sunset-valley/abbot/server/internal/gmail"
+	"github.com/sunset-valley/abbot/server/internal/protocol"
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
 
@@ -26,6 +27,9 @@ type fakeGoogle struct {
 	revokeAll  bool   // refreshes fail with invalid_grant
 	revoked    []string
 	sent       map[string]any
+	draft      map[string]any
+	modified   map[string]any
+	trashed    []string
 	refreshes  int
 }
 
@@ -91,6 +95,40 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 		json.NewDecoder(r.Body).Decode(&f.sent)
 		f.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]string{"id": "m2", "threadId": "t1"})
+	})
+	api.HandleFunc("GET /labels", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"labels": []map[string]string{
+			{"id": "INBOX", "name": "INBOX", "type": "system"}, {"id": "UNREAD", "name": "UNREAD", "type": "system"},
+			{"id": "Label_7", "name": "客户", "type": "user"},
+		}})
+	})
+	api.HandleFunc("POST /messages/batchModify", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		json.NewDecoder(r.Body).Decode(&f.modified)
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	api.HandleFunc("POST /messages/{id}/trash", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.trashed = append(f.trashed, r.PathValue("id"))
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]string{"id": r.PathValue("id")})
+	})
+	api.HandleFunc("POST /drafts", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		json.NewDecoder(r.Body).Decode(&f.draft)
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]string{"id": "d1"})
+	})
+	api.HandleFunc("GET /threads/t1", func(w http.ResponseWriter, r *http.Request) {
+		part := func(text string) map[string]any {
+			return map[string]any{"mimeType": "text/plain", "body": map[string]any{"data": base64.URLEncoding.EncodeToString([]byte(text))},
+				"headers": []map[string]string{{"name": "Subject", "value": "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte("午饭")) + "?="}}}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"messages": []map[string]any{
+			{"id": "m1", "threadId": "t1", "payload": part("first 你好")},
+			{"id": "m2", "threadId": "t1", "payload": part("second reply")},
+		}})
 	})
 	mux.Handle("/gmail/", http.StripPrefix("/gmail", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -233,6 +271,67 @@ func TestGmailConnection(t *testing.T) {
 		t.Fatalf("sent %v %v %q", sent["threadId"], err, rawMsg)
 	}
 
+	// Drafts, labels, threads and changes.
+	if out := call(start.TurnID, "gmail_draft", `{"to":"bob@example.com","subject":"周报","body":"见附件"}`); !strings.Contains(out, "Saved a draft") {
+		t.Fatalf("draft: %s", out)
+	}
+	g.mu.Lock()
+	draft := g.draft
+	g.mu.Unlock()
+	draftRaw, _ := base64.URLEncoding.DecodeString(draft["message"].(map[string]any)["raw"].(string))
+	if dm, err := mail.ReadMessage(strings.NewReader(string(draftRaw))); err != nil || gmail.DecodeHeader(dm.Header.Get("Subject")) != "周报" || dm.Header.Get("From") != "" {
+		t.Fatalf("draft message %q %v", draftRaw, err)
+	}
+	if out := call(start.TurnID, "gmail_labels", `{}`); !strings.Contains(out, "客户 (id Label_7, user)") {
+		t.Fatalf("labels: %s", out)
+	}
+	if out := call(start.TurnID, "gmail_read", `{"thread_id":"t1"}`); !strings.Contains(out, "2 messages") || !strings.Contains(out, "first 你好") ||
+		!strings.Contains(out, "second reply") || !strings.Contains(out, "Subject: 午饭") {
+		t.Fatalf("thread: %s", out)
+	}
+	if out := call(start.TurnID, "gmail_modify", `{"message_ids":["m1","m2"],"add_labels":["客户"],"remove_labels":["inbox","UNREAD"]}`); !strings.Contains(out, "2 messages") {
+		t.Fatalf("modify: %s", out)
+	}
+	g.mu.Lock()
+	mod, _ := json.Marshal(g.modified)
+	g.mu.Unlock()
+	if string(mod) != `{"addLabelIds":["Label_7"],"ids":["m1","m2"],"removeLabelIds":["INBOX","UNREAD"]}` {
+		t.Fatalf("modify request %s", mod)
+	}
+	if out := call(start.TurnID, "gmail_modify", `{"message_ids":["m1"],"add_labels":["nope"]}`); !strings.Contains(out, "no label") {
+		t.Fatalf("unknown label: %s", out)
+	}
+	if out := call(start.TurnID, "gmail_modify", `{"message_ids":["m1","m2"],"trash":true}`); !strings.Contains(out, "moved to the trash") {
+		t.Fatalf("trash: %s", out)
+	}
+	g.mu.Lock()
+	trashed := len(g.trashed)
+	g.mu.Unlock()
+	if trashed != 2 {
+		t.Fatalf("trashed %d", trashed)
+	}
+
+	// A second account, read-only: reads must name the account, writes go
+	// only to the writable one.
+	work, err := e.store.SaveConnection(t.Context(), store.Connection{Kind: store.ConnGmail, Account: "work@example.com", RefreshToken: "rt1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.store.SetConnectionAgents(t.Context(), work.ID, []store.ConnectionGrant{{AgentID: mia.ID, Access: store.AccessRead}})
+	if tools := turnTools(start.TurnID); !strings.Contains(tools, "work@example.com") {
+		t.Fatalf("two-account tools: %s", tools)
+	}
+	if out := call(start.TurnID, "gmail_search", `{"query":"is:unread"}`); !strings.Contains(out, "give the account") {
+		t.Fatalf("search without account: %s", out)
+	}
+	if out := call(start.TurnID, "gmail_search", `{"query":"is:unread","account":"work@example.com"}`); !strings.Contains(out, "work@example.com, query") {
+		t.Fatalf("search in work: %s", out)
+	}
+	if out := call(start.TurnID, "gmail_send", `{"to":"a@example.com","body":"x","account":"work@example.com"}`); !strings.Contains(out, "may not send") {
+		t.Fatalf("send from read-only account: %s", out)
+	}
+	e.store.DeleteConnection(t.Context(), work.ID)
+
 	// An expired access token is refreshed on use.
 	e.store.UpdateConnectionToken(t.Context(), conn.ID, "at1", time.Now().Add(-time.Hour))
 	if out := call(start.TurnID, "gmail_search", `{"query":"is:unread"}`); !strings.Contains(out, "message m1") {
@@ -282,5 +381,60 @@ func TestGmailNotConfigured(t *testing.T) {
 	}
 	if code := e.do("GET", "/api/connections/gmail/start", nil, nil); code != http.StatusNotFound {
 		t.Fatalf("start: %d", code)
+	}
+}
+
+// TestGmailRoutineOptIn: a routine run gets the Gmail tools only when the
+// routine's connections option is on.
+func TestGmailRoutineOptIn(t *testing.T) {
+	g := newFakeGoogle(t)
+	e := newEnvWith(t, "", func(o *Options) {
+		o.Gmail = g.client()
+		o.Dispatcher.Gmail = o.Gmail
+		o.PublicURL = "https://bot.example.com"
+	})
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	token := e.lastToken
+	var mia store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Mia", "provider": "opencode"}, &mia)
+	var dm store.Room
+	e.do("GET", "/api/agents/"+mia.ID+"/dm", nil, &dm)
+	conn, err := e.store.SaveConnection(t.Context(), store.Connection{Kind: store.ConnGmail, Account: "me@example.com", RefreshToken: "rt1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.store.SetConnectionAgents(t.Context(), conn.ID, []store.ConnectionGrant{{AgentID: mia.ID, Access: store.AccessWrite}})
+
+	var rt store.Routine
+	if code := e.do("POST", "/api/routines", map[string]any{
+		"room_id": dm.ID, "agent_id": mia.ID, "name": "Inbox", "prompt": "Summarize new mail.", "cron": "0 8 * * *",
+	}, &rt); code != http.StatusCreated || rt.Connections {
+		t.Fatalf("create: %d %+v", code, rt)
+	}
+	runTools := func() string {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for e.do("POST", "/api/routines/"+rt.ID+"/run", nil, nil) != http.StatusAccepted {
+			if time.Now().After(deadline) {
+				t.Fatal("routine never became idle")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		start := daemon.expectStart()
+		res := e.raw("GET", "/api/daemon/turns/"+start.TurnID+"/tools", token, "")
+		b, _ := io.ReadAll(res.Body)
+		daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "NOTHING_NEW"})
+		return string(b)
+	}
+	if tools := runTools(); strings.Contains(tools, "gmail_") || !strings.Contains(tools, "routine_update") {
+		t.Fatalf("tools without the option: %s", tools)
+	}
+	var updated store.Routine
+	if code := e.do("PATCH", "/api/routines/"+rt.ID, map[string]any{"connections": true}, &updated); code != http.StatusOK || !updated.Connections {
+		t.Fatalf("patch: %d %+v", code, updated)
+	}
+	if tools := runTools(); !strings.Contains(tools, "gmail_search") || !strings.Contains(tools, "gmail_send") {
+		t.Fatalf("tools with the option: %s", tools)
 	}
 }
