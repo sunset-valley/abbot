@@ -18,7 +18,9 @@ Requires Go (version in `server/go.mod`), Node 24+ and pnpm.
 
 - `make dev`: Go server on `:8091` and Vite on `:5173`; open
   <http://localhost:5173> and sign in with the password `dev`. Data goes to
-  `data/`.
+  `data/`. Server variables for local development (for example the Gmail
+  OAuth client) go in `.env` or `.env.local` (which overrides it) at the repository root:
+  copy `.env.example`.
 - Agents need a paired `botd`: in Settings, generate a pairing code, then run
   `make dev-botd-pair CODE=<code>` once and `make dev-botd` to start it.
 - `make check`: format, lint and unit tests for both sides (CI runs this).

@@ -12,8 +12,13 @@ dev: web-deps
 # The owner password for local development; set BOT_OWNER_PASSWORD to override.
 BOT_OWNER_PASSWORD ?= dev
 
+# Variables in .env and then .env.local at the repository root (both
+# gitignored; see .env.example) are loaded first, so local secrets such as the
+# Google OAuth client live there. .env.local overrides .env.
 dev-server:
-	cd server && BOT_DATA_DIR=../data BOT_OWNER_PASSWORD=$(BOT_OWNER_PASSWORD) go run ./cmd/bot
+	cd server && set -a && { [ ! -f ../.env ] || . ../.env; } && \
+		{ [ ! -f ../.env.local ] || . ../.env.local; } && set +a && \
+		BOT_DATA_DIR=../data BOT_OWNER_PASSWORD=$(BOT_OWNER_PASSWORD) go run ./cmd/bot
 
 # Runs a botd paired with the dev server, keeping its state in data/botd.
 # Pair it once: make dev-botd-pair CODE=<code from Settings>.
