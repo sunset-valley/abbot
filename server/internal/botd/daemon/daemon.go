@@ -312,7 +312,7 @@ func memoryLine(dir string) string {
 	b.WriteString("\n\n(Your own memory: notes only you keep, at " + dir + ". ")
 	switch {
 	case all:
-		b.WriteString("All of it is below; apply it without being asked. ")
+		b.WriteString("All its pages are below; apply them without being asked. ")
 	default:
 		b.WriteString("Its index.md is below; apply what it holds without being asked, and read the pages it lists when they could help. ")
 		text, cut := truncate(string(index), memoryInline)
@@ -349,12 +349,16 @@ func memoryPages(dir string) ([]memoryPage, bool) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 			return nil
 		}
-		data, err := os.ReadFile(path)
+		info, err := e.Info()
 		if err != nil {
 			return err
 		}
-		if size += len(data); size > memoryInline {
+		if size += int(info.Size()); size > memoryInline {
 			return filepath.SkipAll
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
 		}
 		rel, _ := filepath.Rel(dir, path)
 		pages = append(pages, memoryPage{filepath.ToSlash(rel), string(data)})

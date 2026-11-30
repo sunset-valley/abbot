@@ -35,7 +35,7 @@ func TestMemoryLineSmall(t *testing.T) {
 	line := memoryLine(dir)
 	for _, want := range []string{
 		"at " + dir + ".",
-		"All of it is below; apply it without being asked.",
+		"All its pages are below; apply them without being asked.",
 		"keep index.md listing every page",
 		"<memory-page path=\"index.md\">",
 		"<memory-page path=\"owner-preferences.md\">\nThe owner prefers answers in Chinese with bullet points.\n</memory-page>",
