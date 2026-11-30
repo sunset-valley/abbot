@@ -19,7 +19,7 @@ in [design.md](design.md).
 | M10 Room memory | Room brief and notes; the `bot` MCP server; per-agent room folders | M8 |
 | M11 Tasks | A room's task board hands work from one agent to the next | M10 |
 | M12 Chrome DevTools MCP | Agents drive the agent Chrome through Google's Chrome DevTools MCP | M7 |
-| M13 Routines | Agents run on a schedule; the owner or the agent sets them up | M10 |
+| M13 Routines | Agents run on a schedule at the lowest token cost; the owner or the agent sets them up | M10 |
 
 M4, M5 and M6 are independent of each other and can be built in any order,
 and so are M9 and M10. M12 is independent of M8–M11, and M13 of M11 and
@@ -231,24 +231,26 @@ chip.
 ## M13 Routines
 
 - `routines` and `routine_runs` tables; owner time zone in Settings; a
-  30-second scheduler in the server (cron in an IANA time zone, one-offs,
-  15-minute minimum interval) that posts a routine message and wakes the
-  agent through the turn queue.
-- Rules: skip while the previous run is going, merge with a waiting turn,
-  `missed` or run once on reconnect (within 12 hours), pause after 3
-  failures, outside the room's self-started turn budget, daily run limit
-  (default 50) with `capped` runs.
-- `continue` and `fresh` sessions (fresh gets the routine's last three
-  replies); quiet runs on `NOTHING_NEW`: folded in the web app, no
-  notification, no Slack post, left out of the wiki and of later sessions'
-  recent messages.
+  30-second scheduler in the server (cron in an IANA time zone, one-offs)
+  that posts a routine message and starts a turn with the agent's own
+  model.
+- Token savers: a fresh session per run with only the prompt and the
+  routine's state (at most 2,000 characters); no browser MCP
+  unless the routine asks for it; only `routine_update` on the `bot` MCP
+  server during a run; quiet runs on `NOTHING_NEW`; routine messages out of
+  the wiki unless "Remember" is on.
+- Rules: skip while the previous run is going, `missed` or run once on
+  reconnect (within 12 hours), pause after 3 failures with no retry,
+  outside the room's self-started turn budget, `@mentions` in a run's reply
+  wake nobody, daily token budget (default 1,000,000) with `capped` runs.
 - `routine_list`, `routine_create`, `routine_update` and `routine_delete`
   on the `bot` MCP server, in DMs and rooms, limited to the calling agent in
   its current conversation; system message and notification on every
-  change an agent makes.
+  change an agent makes, state updates aside.
 - Routines view (presets, edit, pause, "Run now", run history, usage over 7
-  and 30 days) and a routines list in the conversation panel; `/bot
-  routines` and `/bot routine pause|resume <name>` in Slack.
+  and 30 days, today against the budget) and a routines list in the
+  conversation panel; `/bot routines` and `/bot routine pause|resume
+  <name>` in Slack.
 - Deleting an agent deletes its routines; archiving a room or removing an
   agent from it pauses them.
 - Later, after M11: a routine that creates a task instead of waking an
@@ -256,7 +258,8 @@ chip.
 
 **Done when:** the owner tells an agent in its DM "every weekday at 8, check
 <site> in the browser and tell me what changed"; the agent creates the
-routine and confirms the next three run times; the owner sees it in the
-routines view; the next morning it runs on its own and posts what changed
-(notified on the phone and in the linked Slack channel), and a morning with
-no change shows only a folded "nothing new" line with no notification.
+routine with the browser on and confirms the next three run times; a
+morning when the page changed runs a fresh session that posts what changed
+(notified on the phone and in the linked Slack channel) and saves its
+state; a morning when it did not change shows only a folded "nothing new"
+line with no notification; each run's tokens show in the routines view.

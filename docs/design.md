@@ -28,7 +28,7 @@ execution, local models, voice, desktop app.
 | Message | Author (owner, agent or system), text, attachments, timestamp, source (web/slack). |
 | Turn | One agent run triggered by a message or a task; streams output into one message. |
 | Task | An item on a room's board: title, detail, assignee agent, status, the tasks it depends on, and a result. |
-| Routine | A schedule that wakes one agent in one conversation with a fixed prompt. Created by the owner or by the agent itself. |
+| Routine | A schedule that wakes one agent in one conversation with a fixed prompt, in a fresh, small session. Created by the owner or by the agent itself. |
 | Memory | Three layers, see Memory: the shared wiki (about the owner and their world, every agent reads it), agent memory (one agent's own notes), room memory (one room's brief, notes and tasks). |
 
 Relationship: a Computer owns many Providers and many Agents; an Agent uses
@@ -371,31 +371,51 @@ step and can loop, while the board's rules cost nothing.
 
 A routine wakes one agent in one conversation on a schedule with a fixed
 prompt: a morning brief, checking a site in the agent Chrome, a reminder,
-tidying the conversation's files. A run is an ordinary turn, so its reply
-streams into the conversation and reaches Slack, notifications and the wiki
-like any other. The server only keeps time and applies fixed rules; it never
-decides with a model whether a routine runs.
+tidying the conversation's files. A run's reply streams into the
+conversation and reaches Slack and notifications like any other. The server
+only keeps time and applies fixed rules; it never decides with a model
+whether a routine runs.
+
+**Spending as few tokens as possible.** Routines run unattended and add up,
+so every default is the cheapest one that still does the job:
+
+1. **Fresh, small sessions.** Every run is a new CLI session that is not
+   saved as the conversation's session, like a librarian job. Its prompt is
+   only the routine's prompt and its state (below): no conversation
+   history, no recent messages, no brief or open tasks. A resumed session
+   would resend the whole conversation on every model call of every run.
+2. **State instead of history.** To tell what is new, the agent keeps a
+   short state for the routine (at most 2,000 characters: what it last
+   reported, item IDs, a date), saved with `routine_update` and given to the
+   next run. Past replies are never resent.
+3. **Only the tools it needs.** Tool definitions are sent with every model
+   call. A routine's browser option is off by default; with it off, botd
+   gives the run no browser MCP (Claude and Codex; agy's browser is
+   registered globally and stays). The `bot` MCP server offers only
+   `routine_update` for the run's own routine.
+4. **Short replies.** The prompt asks for a short report, and for exactly
+   `NOTHING_NEW` when there is nothing worth reporting. Such a run is
+   `quiet`: the web app folds its trigger and reply into one line ("⏰
+   Morning brief · nothing new · 08:00"); it sends no notification and
+   posts nothing to Slack.
+5. **Out of the wiki.** Routine messages are not fed to the librarian, so
+   they cost no ingest tokens; a routine's "Remember" option turns that on
+   for routines whose reports are worth keeping.
+6. **Daily budget.** A daily token budget across all routines (Settings →
+   Routines, stored in `meta`, default 1,000,000 input plus output tokens
+   as providers report them; 0 turns it off) is checked before each run; once today's runs reach it,
+   further runs are `capped`, with one notification. "Run now" counts
+   toward it.
 
 **Routine.** Name, conversation (a DM or a room), agent (the DM's agent, or
-a member of the room), prompt, schedule, and options:
+a member of the room), prompt, schedule, state, and options: browser,
+remember, missed runs. Runs use the agent's own provider and model.
 
 - **Schedule.** A five-field cron expression and an IANA time zone (the
   owner's time zone from Settings by default), or a single date and time for
   a one-off ("tomorrow at 9"). The web app offers presets (every day at,
   weekdays at, every week on, every N hours) that fill in the cron
-  expression. Schedules that fire more often than every 15 minutes are
-  refused. A one-off routine disables itself after it runs.
-- **Session.** `continue` (default) runs in the agent's session for the
-  conversation, like a reply to the owner. `fresh` runs in a new session
-  that is not saved as the conversation's session, like a librarian job; its
-  prompt includes the routine's last three replies, so the agent can tell
-  what is new.
-- **Quiet when nothing is new** (on by default). The prompt tells the agent
-  to reply with exactly `NOTHING_NEW` when there is nothing worth reporting.
-  Such a run is stored as `quiet`: the web app folds its trigger and reply
-  into one line ("⏰ Morning brief · nothing new · 08:00"), and it sends no
-  notification, posts nothing to Slack, is left out of the wiki and of the
-  recent messages later sessions are given.
+  expression. A one-off routine disables itself after it runs.
 - **Missed runs.** `skip` (default) or `once`: when the agent's computer was
   offline at the scheduled time, `once` runs the routine when it reconnects,
   if the missed time is less than 12 hours old. Several misses still give one
@@ -403,40 +423,38 @@ a member of the room), prompt, schedule, and options:
 
 **Runs.** Every 30 seconds the server starts routines whose next run time
 has passed. A run posts a routine message (author kind `routine`, showing
-the routine's name and prompt) and wakes the agent through the normal turn
-queue:
+the routine's name) and starts a turn for the agent:
 
 - **Already running.** If the previous run of the same routine has not
-  finished, the run is `skipped`. If the agent has a turn waiting in that
-  conversation, the routine prompt is merged into it.
+  finished, the run is `skipped`.
 - **Offline computer.** The run is `missed` (or deferred, see Missed runs);
   the owner is notified once, not on every miss, until the routine runs
   again.
 - **Failures.** After 3 failed runs in a row the routine is paused with a
-  system message and a notification.
+  system message and a notification. Failed runs are not retried.
 - **Room budget.** Routine runs neither count toward nor reset a room's
-  self-started turn budget (see Tasks and coordination); `@mentions` an agent
-  makes in a routine reply count as usual.
+  self-started turn budget (see Tasks and coordination). `@mentions` in a
+  routine reply wake nobody, so a run never starts other turns.
 - Each run is a row in `routine_runs`: scheduled time, status (`ok`,
-  `quiet`, `failed`, `skipped`, `missed`, `capped`), its turn, and that
-  turn's usage.
+  `quiet`, `failed`, `skipped`, `missed`, `capped`), its turn,
+  and that turn's usage.
 
-**Usage.** The routines view shows, per routine, runs and input and output
-tokens for the last 7 and 30 days. A daily run limit across all routines
-(Settings → Routines, stored in `meta`, default 50; 0 turns it off) stops
-further runs that day as `capped`, with one notification. "Run now" counts
-toward it too.
+**Usage.** The routines view shows, per routine, runs by status and input
+and output tokens for the last 7 and 30 days, and today's total against the
+daily budget.
 
 **Agents create routines.** The `bot` MCP server offers `routine_list`,
-`routine_create`, `routine_update` (prompt, schedule, options, enabled) and
-`routine_delete`, in DMs as well as rooms. An agent can only create and
-change routines that wake itself in the conversation its turn is in, and
-the tools take the same turn-ID check as the task tools. `routine_create`
-validates the schedule and returns the next three run times, so the agent
-can confirm them to the owner. Every create, change or delete by an agent
-posts a system message ("@Scout created Morning brief: every day 08:00
-Asia/Shanghai") and notifies the owner; agent-created routines are on at
-once. The owner can edit, pause or delete any routine.
+`routine_create`, `routine_update` (prompt, schedule, state, options,
+enabled) and `routine_delete`, in DMs as well as rooms. An agent can only
+create and change routines that wake itself in the conversation its turn is
+in, and the tools take the same turn-ID check as the task tools. The tool
+descriptions tell the agent to turn on the browser only when the job needs
+it. `routine_create` validates the
+schedule and returns the next three run times, so the agent can confirm
+them to the owner. Every create, change or delete by an agent (state
+updates aside) posts a system message ("@Scout created Morning brief: every
+day 08:00 Asia/Shanghai") and notifies the owner; agent-created routines are
+on at once. The owner can edit, pause or delete any routine.
 
 **Lifecycle.** Deleting an agent deletes its routines; archiving a room
 pauses its routines; removing an agent from a room pauses that agent's
@@ -502,7 +520,8 @@ deletes pages, shows a page's history with each revision's author and source
 messages, shows an old revision and restores it. Owner edits are marked as
 such and listed to the librarian as text to keep. Memory is always on
 for every conversation; a message's "Forget" action keeps that message out
-of the wiki.
+of the wiki, and routine messages stay out unless their routine's
+"Remember" is on (see Routines).
 
 ## Slack
 
@@ -521,8 +540,8 @@ of the wiki.
 - Task wakes, "finished without updating", pauses and "all done" post to a
   room's linked channels as system messages.
 - Routine runs post to the conversation's linked channels like any reply,
-  except quiet runs. `/bot routines` lists routines with their next run;
-  `/bot routine pause|resume <name>` toggles one.
+  except quiet runs. `/bot routines` lists routines with
+  their next run; `/bot routine pause|resume <name>` toggles one.
 - Each agent posts as itself: the bot uses `chat:write.customize` to set the
   agent's name (with its emoji avatar) on every message. Owner messages
   written in the web app are mirrored as "owner (web)"; messages that came
@@ -610,9 +629,11 @@ Makefile           dev, build, test, check
   (one window per agent, no Node) is what it replaces.
 - `agy` has a print mode with `stream-json` output like `claude -p`.
 - The server never calls an LLM; see Wiki memory.
-- Routines are scheduled turns in an existing conversation, not a separate
-  job runner; agents may create routines for themselves, and every such
-  change is shown to the owner.
+- Routines post into an existing conversation but run in fresh sessions
+  with a short state instead of history and only the tools they need:
+  tokens over convenience.
+  Agents may create routines for themselves, and every such change is shown
+  to the owner.
 
 ## Open questions
 
