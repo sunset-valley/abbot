@@ -1073,7 +1073,6 @@ button.pill:hover:not(:disabled) {
   align-items: center;
   gap: 2px;
   min-height: 24px;
-  padding: 0 6px;
 }
 
 .msg-foot button {
@@ -1093,6 +1092,12 @@ button.pill:hover:not(:disabled) {
 .msg-foot .msg-tools {
   visibility: hidden;
   display: flex;
+}
+
+/* Messages have no bubble, so line the first button's icon up with the
+   text above it; its hover background reaches out past the edge. */
+.msg-foot > .msg-tools:first-child {
+  margin-left: -8px;
 }
 
 .message:hover .msg-tools,
