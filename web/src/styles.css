@@ -325,13 +325,7 @@ pre {
   font-size: 0.8em;
 }
 
-.message.from-owner .body {
-  background: var(--accent-soft);
-  border-radius: var(--radius);
-  padding: 8px 12px;
-  display: inline-block;
-  max-width: 100%;
-  box-sizing: border-box;
+.message .body {
   overflow-wrap: anywhere;
 }
 
