@@ -20,7 +20,8 @@ var routineFields = map[string]any{
 	"prompt": strProp("the job, written as an instruction to yourself; each run sees only this and the state, not the conversation"),
 	"cron": strProp("five-field cron schedule in tz: minute hour day-of-month month day-of-week, " +
 		"for example \"0 8 * * *\" (every day 08:00), \"0 8 * * 1-5\" (weekdays 08:00), \"0 */4 * * *\" (every 4 hours)"),
-	"at":       strProp("instead of cron, a single run at this local time in tz: YYYY-MM-DD HH:MM; the routine turns itself off after it"),
+	"at": strProp("instead of cron, a single run at this local time in tz: YYYY-MM-DD HH:MM, or after a delay from now: " +
+		"\"in 5m\", \"in 2h30m\"; the routine turns itself off after it"),
 	"tz":       strProp("IANA time zone such as Asia/Shanghai; leave out for the owner's"),
 	"browser":  boolProp("give runs the browser tools; turn on only when the job needs a web page, since tools cost tokens on every call"),
 	"remember": boolProp("let the librarian file the reports in the wiki; off by default"),

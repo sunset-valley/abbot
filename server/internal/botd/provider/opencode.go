@@ -18,9 +18,9 @@ import (
 //
 // Each run uses a private server (--standalone) so the per-run config in
 // OPENCODE_CONFIG_CONTENT applies: an agent named abbotAgent with no shell
-// and writes only inside the room folder, plus the browser MCP server. The
-// owner's own OpenCode config (providers, models, other MCP servers) still
-// loads underneath it.
+// and writes only inside the room folder, plus the browser MCP server, and
+// OpenCode's own automations off. The owner's own OpenCode config (providers,
+// models, other MCP servers) still loads underneath it.
 type OpenCode struct{}
 
 // abbotAgent is the OpenCode agent every run uses.
@@ -94,6 +94,11 @@ func openCodeConfig(req Request) string {
 		}
 	}
 	cfg := map[string]any{
+		// OpenCode's automations wake the run's session, which lives in a
+		// private server that exits with the run, so they never reach the
+		// conversation (and could run shell commands). Agents schedule with
+		// the bot's routine tools instead.
+		"automations": false,
 		"agents": map[string]any{abbotAgent: map[string]any{
 			"mode":        "primary",
 			"permissions": rules,

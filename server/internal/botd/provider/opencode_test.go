@@ -84,7 +84,7 @@ func TestOpenCodeArgsAndConfig(t *testing.T) {
 	})
 	for _, s := range []string{`"shell","resource":"*","effect":"deny"`, `"../*"`, `"bot-browser":{"command":["/bin/botd","browser-mcp","--agent","a1"],"type":"local"}`,
 		`"resource":"/h/agents/a1/memory/*","effect":"allow"`, `"resource":"../../agents/a1/memory/*","effect":"allow"`,
-		`"bot":{"command":["/bin/botd","mcp","--turn","t1"],"type":"local"}`} {
+		`"bot":{"command":["/bin/botd","mcp","--turn","t1"],"type":"local"}`, `"automations":false`} {
 		if !strings.Contains(cfg, s) {
 			t.Fatalf("config %s lacks %s", cfg, s)
 		}
