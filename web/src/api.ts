@@ -13,6 +13,18 @@ export interface Room {
   /** The owner's statement of the room's goal and ground rules. */
   brief: string;
   created_at: string;
+  /** The newest message, from the room list only. */
+  last_message?: RoomPreview;
+}
+
+/** What the room list carries of a room's newest message. */
+export interface RoomPreview {
+  author_kind: "owner" | "agent" | "system";
+  author_name: string;
+  /** The first 200 characters. */
+  body: string;
+  status: MessageStatus;
+  created_at: string;
 }
 
 export type TaskStatus = "todo" | "doing" | "done" | "blocked" | "cancelled";
@@ -90,6 +102,8 @@ export interface Agent {
   computer_id: string;
   name: string;
   avatar: string;
+  /** "#rrggbb", or empty: the app derives one from the id. */
+  color: string;
   system_prompt: string;
   provider: string;
   model: string;
@@ -398,6 +412,7 @@ export interface AgentInput {
   computer_id?: string;
   name?: string;
   avatar?: string;
+  color?: string;
   system_prompt?: string;
   provider?: string;
   model?: string;

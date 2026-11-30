@@ -1006,3 +1006,54 @@ func TestLibrarianIsSystemAgent(t *testing.T) {
 		t.Fatalf("DM after unsetting librarian: %d", code)
 	}
 }
+
+func TestAgentColorAndRoomPreview(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, _ := e.pairAndConnect()
+
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy", "color": "red"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("bad color: %d", code)
+	}
+	var agent store.Agent
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy", "color": "#6A6BF5"}, &agent); code != 201 || agent.Color != "#6a6bf5" {
+		t.Fatalf("create with color: %d %+v", code, agent)
+	}
+	var updated store.Agent
+	if code := e.do("PATCH", "/api/agents/"+agent.ID, map[string]string{"color": ""}, &updated); code != 200 || updated.Color != "" {
+		t.Fatalf("clear color: %d %+v", code, updated)
+	}
+
+	// The room list carries each room's newest message; empty rooms none.
+	var room, empty store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "plans"}, &room)
+	e.do("POST", "/api/rooms", map[string]string{"name": "quiet"}, &empty)
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "first"}, nil)
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "second"}, nil)
+	var rooms []store.Room
+	e.do("GET", "/api/rooms", nil, &rooms)
+	for _, r := range rooms {
+		switch r.ID {
+		case room.ID:
+			if r.LastMessage == nil || r.LastMessage.Body != "second" || r.LastMessage.AuthorKind != "owner" {
+				t.Fatalf("preview: %+v", r.LastMessage)
+			}
+		case empty.ID:
+			if r.LastMessage != nil {
+				t.Fatalf("empty room preview: %+v", r.LastMessage)
+			}
+		}
+	}
+}
+
+func TestValidAgentName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Ada": true, "bob-2": true, "test opencode": true, "a": true,
+		"": false, " ada": false, "ada ": false, "-ada": false, "ada-": false,
+		"ada!": false, "123456789012345678901234567890123": false,
+	} {
+		if got := validAgentName(name); got != want {
+			t.Errorf("validAgentName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

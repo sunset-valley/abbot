@@ -26,7 +26,8 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
 
   return (
     <form className="login" onSubmit={submit}>
-      <h1>Bot</h1>
+      <span className="brand-mark">B</span>
+      <h1>Sign in to Bot</h1>
       <label>
         Password
         <input
@@ -41,7 +42,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
         />
       </label>
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>
+      <button type="submit" className="primary" disabled={busy}>
         {busy ? "Signing in…" : "Sign in"}
       </button>
     </form>

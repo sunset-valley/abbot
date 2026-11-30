@@ -1,18 +1,42 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AgentAvatar } from "./Avatar";
+import { Icon } from "./Icon";
 import { errorMessage, type Agent } from "../api";
 
 // mentionQuery returns the partial name after an "@" right before the caret,
-// or null when the caret is not in a mention.
+// or null when the caret is not in a mention. Names may contain spaces, so
+// the partial may too.
 export function mentionQuery(text: string, caret: number): string | null {
-  const m = /(?:^|[^\w@])@([A-Za-z0-9_-]*)$/.exec(text.slice(0, caret));
+  const m = /(?:^|[^\w@-])@([A-Za-z0-9_-][A-Za-z0-9 _-]{0,31}|)$/.exec(
+    text.slice(0, caret),
+  );
   return m ? m[1] : null;
 }
 
-/** Whether body @mentions one of the agents, matched like the server does. */
+const nameChar = /[A-Za-z0-9_-]/;
+
+/**
+ * Whether body @mentions one of the agents, matched like the server does:
+ * at each "@" the longest agent name that follows, ignoring case.
+ */
 export function mentionsAny(body: string, agents: Agent[]): boolean {
-  const names = new Set(agents.map((a) => a.name.toLowerCase()));
-  for (const m of body.matchAll(/(?:^|[^\w@])@([A-Za-z0-9][A-Za-z0-9_-]*)/g)) {
-    if (names.has(m[1].toLowerCase())) return true;
+  const names = agents
+    .map((a) => a.name.toLowerCase())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  const lower = body.toLowerCase();
+  for (let i = 0; i < lower.length; i++) {
+    if (lower[i] !== "@") continue;
+    const prev = lower[i - 1];
+    if (prev && (nameChar.test(prev) || prev === "@")) continue;
+    for (const n of names) {
+      const next = lower[i + 1 + n.length];
+      if (
+        lower.startsWith(n, i + 1) &&
+        (next === undefined || !nameChar.test(next))
+      )
+        return true;
+    }
   }
   return false;
 }
@@ -20,19 +44,46 @@ export function mentionsAny(body: string, agents: Agent[]): boolean {
 export function Composer({
   agents,
   onSend,
+  onAttach,
   dm,
+  roomName,
 }: {
   agents: Agent[];
   onSend: (body: string) => Promise<void>;
+  /** Uploads files into the room; returns a note to show. */
+  onAttach?: (files: FileList) => Promise<string>;
   /** In a DM the agent answers every message, so no mentions are needed. */
   dm?: boolean;
+  roomName: string;
 }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [note, setNote] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // Grow with the text up to the CSS max-height, then scroll.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+
+  async function attach(list: FileList | null) {
+    if (!list?.length || !onAttach) return;
+    setError("");
+    try {
+      setNote(await onAttach(list));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
 
   const query = dm ? null : mentionQuery(text, caret);
   const unaddressed =
@@ -51,9 +102,8 @@ export function Composer({
   );
 
   function pick(agent: Agent) {
-    const before = text
-      .slice(0, caret)
-      .replace(/@[A-Za-z0-9_-]*$/, `@${agent.name} `);
+    const start = caret - (query?.length ?? 0) - 1;
+    const before = `${text.slice(0, start)}@${agent.name} `;
     const next = before + text.slice(caret);
     setText(next);
     setActive(0);
@@ -115,52 +165,73 @@ export function Composer({
                   pick(a);
                 }}
               >
-                {a.avatar && <span className="avatar">{a.avatar}</span>}@
-                {a.name}
-                <span className="muted small"> {a.provider}</span>
+                <AgentAvatar agent={a} size={26} />
+                <span>@{a.name}</span>
+                <span className="meta">{a.provider}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      <textarea
-        ref={ref}
-        rows={3}
-        placeholder={
-          dm
-            ? `Message ${agents[0]?.name ?? "the agent"}`
-            : agents.length
-              ? `Message the room. @${agents[0].name} to ask an agent.`
-              : "Message the room"
-        }
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setCaret(e.target.selectionStart);
-          setActive(0);
-          setError("");
-        }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onKeyDown={onKeyDown}
-      />
-      <div className="composer-bar">
-        {error ? (
-          <span className="error small">{error}</span>
-        ) : unaddressed ? (
-          <span className="notice-text small">
-            No @mention: no agent will reply to this.
-          </span>
-        ) : (
-          <span className="muted small">
-            Enter to send, Shift+Enter for a new line
-          </span>
-        )}
+      <div className="composer-box">
         <button
+          type="button"
+          className="icon-btn"
+          aria-label="Add files to the room"
+          title="Add files to the room"
+          onClick={() => fileInput.current?.click()}
+          disabled={!onAttach}
+        >
+          <Icon name="plus" />
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => void attach(e.target.files)}
+        />
+        <textarea
+          ref={ref}
+          rows={1}
+          aria-label={`Message ${roomName}`}
+          placeholder={`Message ${roomName}`}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setCaret(e.target.selectionStart);
+            setActive(0);
+            setError("");
+            setNote("");
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onKeyDown={onKeyDown}
+        />
+        <button
+          type="button"
+          className="send"
           onClick={() => void submit()}
           disabled={sending || !text.trim()}
+          aria-label="Send"
+          title="Send (Enter)"
         >
-          Send
+          <Icon name="arrowUp" />
         </button>
+      </div>
+      <div
+        className={`composer-note${error ? " error" : unaddressed ? " warn" : ""}`}
+        aria-live="polite"
+      >
+        {error
+          ? error
+          : unaddressed
+            ? "No @mention: no agent will reply to this."
+            : note ||
+              (text
+                ? "Enter to send, Shift+Enter for a new line"
+                : !dm && agents.length
+                  ? `@${agents[0].name} to ask an agent`
+                  : "")}
       </div>
     </div>
   );

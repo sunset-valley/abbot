@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, type Agent, type Message } from "../api";
 import { Composer } from "../components/Composer";
 import { FilePreview } from "../components/FilePreview";
@@ -13,11 +13,35 @@ import { RoomRoutines } from "../components/RoomRoutines";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { promptDialog } from "../components/Dialog";
+import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
+import { Icon } from "../components/Icon";
+import { clock, dayLabel } from "../time";
 
 const PAGE = 100;
+const PANEL_KEY = "bot.room.panel";
+
+type Tab = "agents" | "work" | "context" | "memory" | "files";
+const TABS: { key: Tab; label: string }[] = [
+  { key: "agents", label: "Agents" },
+  { key: "work", label: "Work" },
+  { key: "context", label: "Context" },
+  { key: "memory", label: "Memory" },
+  { key: "files", label: "Files" },
+];
+
+/** The panel starts open on wide screens unless the owner closed it. */
+function readPanel(): boolean {
+  try {
+    const saved = localStorage.getItem(PANEL_KEY);
+    if (saved !== null) return saved === "1" && window.innerWidth > 960;
+  } catch {
+    // Fall through to the default.
+  }
+  return window.innerWidth > 1200;
+}
 
 export function RoomPage({ roomId }: { roomId: string }) {
-  const { rooms, setRooms } = useData();
+  const { rooms, setRooms, agents, computers } = useData();
   const room = rooms.find((r) => r.id === roomId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -27,7 +51,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [preview, setPreview] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get("file"),
   );
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(readPanel);
+  const [tab, setTab] = useState<Tab>("agents");
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menu]);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -113,63 +149,149 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }
 
   async function rename() {
+    setMenu(false);
     if (!room) return;
     const name = (await promptDialog("Room name", room.name))?.trim();
     if (!name || name === room.name) return;
     const updated = await api.updateRoom(room.id, { name });
-    setRooms((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));
+    setRooms((rs) =>
+      rs.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)),
+    );
   }
 
   async function toggleArchive() {
+    setMenu(false);
     if (!room) return;
     const updated = await api.updateRoom(room.id, { archived: !room.archived });
-    setRooms((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));
+    setRooms((rs) =>
+      rs.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)),
+    );
+  }
+
+  async function attach(list: FileList) {
+    const names = Array.from(list).map((f) => f.name);
+    for (const f of Array.from(list)) await api.uploadFile(roomId, f.name, f);
+    return `Added ${names.join(", ")} to the room files.`;
+  }
+
+  function togglePanel(next = !panelOpen) {
+    setPanelOpen(next);
+    try {
+      localStorage.setItem(PANEL_KEY, next ? "1" : "0");
+    } catch {
+      // The choice just won't stick.
+    }
   }
 
   if (!room) {
     return <p className="center muted">{error || "Room not found."}</p>;
   }
   const dm = room.kind === "dm";
+  const dmAgent = dm
+    ? (agents.find((a) => a.id === room.agent_id) ?? members[0])
+    : undefined;
+  const dmComputer =
+    dmAgent && computers.find((c) => c.id === dmAgent.computer_id);
+  const agentOf = (id?: string) =>
+    id
+      ? (agents.find((a) => a.id === id) ?? members.find((a) => a.id === id))
+      : undefined;
+  // In a DM the owner's bubbles and send button take the agent's color.
+  const tint = dmAgent ? bubbleColor(agentColor(dmAgent)) : undefined;
+  const tintStyle = tint
+    ? ({
+        "--user": tint,
+        "--user-fg": "#fff",
+        "--send": tint,
+        "--send-fg": "#fff",
+      } as React.CSSProperties)
+    : undefined;
 
   return (
     <div className="room">
-      <header className="room-head">
-        <h2>
-          {dm && members[0]?.avatar && (
-            <span className="avatar">{members[0].avatar}</span>
-          )}
-          {room.name}
-          {dm && <span className="muted small"> · direct message</span>}
-          {!dm && room.brief && (
-            <span className="room-brief muted small" title={room.brief}>
-              {room.brief}
-            </span>
-          )}
-        </h2>
-        <div className="actions">
-          <button
-            className="link panel-toggle"
-            onClick={() => setPanelOpen((v) => !v)}
-            aria-expanded={panelOpen}
-          >
-            {panelOpen ? "Chat" : dm ? "Agent & files" : "Agents & files"}
-          </button>
-          {!dm && (
-            <>
-              <button className="link" onClick={() => void rename()}>
-                Rename
-              </button>
-              <button className="link" onClick={() => void toggleArchive()}>
-                {room.archived ? "Unarchive" : "Archive"}
-              </button>
-            </>
-          )}
-        </div>
-      </header>
       <div className="room-body">
-        <div className="conversation">
+        <div className="conversation" style={tintStyle}>
+          <header className="room-head">
+            <span className="head-left" />
+            <div className="title-wrap" ref={menuRef}>
+              <button
+                className="title-pill glass"
+                onClick={() => setMenu((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={menu}
+              >
+                {dmAgent ? (
+                  <AgentAvatar agent={dmAgent} size={28} />
+                ) : (
+                  <span className="avatar room-icon">
+                    <Icon name={room.archived ? "archive" : "hash"} />
+                  </span>
+                )}
+                <span
+                  className="trunc"
+                  title={!dm && room.brief ? room.brief : undefined}
+                >
+                  {room.name}
+                </span>
+                <span className="meta">
+                  {dm
+                    ? dmComputer
+                      ? `${dmAgent?.provider} · ${dmComputer.name}`
+                      : dmAgent?.provider
+                    : room.archived
+                      ? "archived"
+                      : `${members.length} agent${members.length === 1 ? "" : "s"}`}
+                </span>
+                <Icon name="chevronDown" size={14} className="muted" />
+              </button>
+              {menu && (
+                <div className="menu" role="menu">
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(false);
+                      togglePanel(true);
+                    }}
+                  >
+                    <Icon name="panelRight" />
+                    {dm
+                      ? "Agent, routines, context and files"
+                      : "Agents, work, context and files"}
+                  </button>
+                  {!dm && (
+                    <>
+                      <button role="menuitem" onClick={() => void rename()}>
+                        <Icon name="pencil" />
+                        Rename
+                      </button>
+                      <button
+                        role="menuitem"
+                        onClick={() => void toggleArchive()}
+                      >
+                        <Icon name="archive" />
+                        {room.archived ? "Unarchive" : "Archive"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="head-right">
+              <button
+                className="round-btn glass"
+                onClick={() => togglePanel()}
+                aria-pressed={panelOpen}
+                aria-label={
+                  panelOpen ? "Hide the room panel" : "Show the room panel"
+                }
+                title={panelOpen ? "Hide panel" : "Show panel"}
+              >
+                <Icon name="panelRight" />
+              </button>
+            </div>
+          </header>
           <div
-            className="messages"
+            className="messages scroll"
             ref={listRef}
             onScroll={(e) => {
               const el = e.currentTarget;
@@ -180,53 +302,150 @@ export function RoomPage({ roomId }: { roomId: string }) {
               }
             }}
           >
-            {hasMore && (
-              <button
-                className="link load-earlier"
-                onClick={() => void loadEarlier()}
-              >
-                Load earlier messages
-              </button>
-            )}
-            {messages.length === 0 && (
-              <p className="muted center">
-                {dm
-                  ? `No messages yet. Write to ${room.name}; every message gets a reply.`
-                  : "No messages yet. Add agents on the right, then write @name to ask one."}
-              </p>
-            )}
-            {messages.map((m) => (
-              <MessageView
-                key={m.id}
-                message={m}
-                tool={tools[m.id]}
-                onOpenFile={setPreview}
-              />
-            ))}
+            <div className="thread">
+              {hasMore && (
+                <button
+                  className="ghost small load-earlier"
+                  onClick={() => void loadEarlier()}
+                >
+                  Load earlier messages
+                </button>
+              )}
+              {messages.length === 0 && (
+                <div className="empty" style={{ margin: "18vh auto 0" }}>
+                  {dmAgent ? (
+                    <AgentAvatar agent={dmAgent} size={44} />
+                  ) : (
+                    <span className="empty-icon">
+                      <Icon name="hash" size={20} />
+                    </span>
+                  )}
+                  <h2>
+                    {dm ? `Start with ${room.name}` : `Welcome to ${room.name}`}
+                  </h2>
+                  <p className="muted">
+                    {dm
+                      ? "Every message here gets a reply."
+                      : members.length
+                        ? "Write @name to ask an agent."
+                        : "Add agents from the panel, then write @name to ask one."}
+                  </p>
+                </div>
+              )}
+              {messages.map((m, i) => {
+                const prev = messages[i - 1];
+                const newDay =
+                  !prev ||
+                  new Date(prev.created_at).toDateString() !==
+                    new Date(m.created_at).toDateString();
+                const cont =
+                  !newDay &&
+                  !!prev &&
+                  prev.author_kind === m.author_kind &&
+                  prev.author_name === m.author_name &&
+                  new Date(m.created_at).getTime() -
+                    new Date(prev.created_at).getTime() <
+                    5 * 60_000;
+                return (
+                  <Fragment key={m.id}>
+                    {newDay && (
+                      <div className="day meta">
+                        {dayLabel(m.created_at)} {clock(m.created_at)}
+                      </div>
+                    )}
+                    <MessageView
+                      message={m}
+                      tool={tools[m.id]}
+                      agent={agentOf(m.agent_id)}
+                      cont={cont}
+                      onOpenFile={setPreview}
+                    />
+                  </Fragment>
+                );
+              })}
+            </div>
           </div>
-          {error && <p className="error">{error}</p>}
-          {room.archived ? (
-            <p className="muted composer-note">
-              This room is archived. Unarchive it to post.
+          {error && (
+            <p className="error center" style={{ margin: 8 }}>
+              {error}
             </p>
-          ) : (
-            <Composer agents={members} onSend={send} dm={dm} />
           )}
+          <div className="composer-wrap">
+            {room.archived ? (
+              <p className="composer-archived">
+                This room is archived.{" "}
+                <button className="link" onClick={() => void toggleArchive()}>
+                  Unarchive
+                </button>{" "}
+                to post.
+              </p>
+            ) : (
+              <Composer
+                agents={members}
+                onSend={send}
+                onAttach={attach}
+                dm={dm}
+                roomName={room.name}
+              />
+            )}
+          </div>
         </div>
-        <aside className={`side-panel ${panelOpen ? "open" : ""}`}>
-          <RoomMembers
-            roomId={roomId}
-            members={members}
-            onChange={setMembers}
-            fixed={dm}
-          />
-          {!dm && <RoomTasks roomId={roomId} members={members} />}
-          {!dm && <RoomNotes room={room} />}
-          <RoomRoutines roomId={roomId} />
-          <RoomContext roomId={roomId} members={members} />
-          <RoomMemory roomId={roomId} />
-          <RoomFiles roomId={roomId} onOpen={setPreview} />
-        </aside>
+        {panelOpen && (
+          <aside className="side-panel" aria-label="Room panel">
+            <div className="panel-head">
+              <div className="seg" role="tablist">
+                {TABS.map((t) => (
+                  <button
+                    key={t.key}
+                    role="tab"
+                    aria-selected={tab === t.key}
+                    onClick={() => setTab(t.key)}
+                  >
+                    {t.key === "agents" && dm ? "Agent" : t.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="icon-btn"
+                onClick={() => togglePanel(false)}
+                aria-label="Close panel"
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="panel-body scroll" role="tabpanel">
+              {tab === "agents" && (
+                <RoomMembers
+                  roomId={roomId}
+                  members={members}
+                  onChange={setMembers}
+                  fixed={dm}
+                  working={
+                    new Set(
+                      messages
+                        .filter((m) => m.status === "streaming" && m.agent_id)
+                        .map((m) => m.agent_id!),
+                    )
+                  }
+                />
+              )}
+              {tab === "work" && (
+                <>
+                  {!dm && <RoomTasks roomId={roomId} members={members} />}
+                  {!dm && <RoomNotes room={room} />}
+                  <RoomRoutines roomId={roomId} />
+                </>
+              )}
+              {tab === "context" && (
+                <RoomContext roomId={roomId} members={members} />
+              )}
+              {tab === "memory" && <RoomMemory roomId={roomId} />}
+              {tab === "files" && (
+                <RoomFiles roomId={roomId} onOpen={setPreview} />
+              )}
+            </div>
+          </aside>
+        )}
       </div>
       {preview && (
         <FilePreview

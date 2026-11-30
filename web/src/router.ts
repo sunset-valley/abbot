@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { name: "home" }
   | { name: "room"; id: string }
-  | { name: "settings" }
+  | { name: "settings"; section?: string }
   | { name: "wiki"; path: string }
   | { name: "memory"; agentId: string; path: string }
   | { name: "search"; q: string }
@@ -29,6 +29,8 @@ export function parseRoute(path: string, search = ""): Route {
       agentId: decodeURIComponent(memory[1]),
       path: decodeURIComponent(memory[2] ?? ""),
     };
+  const section = /^\/settings\/([a-z-]+)$/.exec(path);
+  if (section) return { name: "settings", section: section[1] };
   if (path === "/wiki" || path.startsWith("/wiki/"))
     return {
       name: "wiki",
@@ -48,7 +50,18 @@ export function useRoute(): Route {
     () => window.location.pathname + window.location.search,
   );
   const i = loc.indexOf("?");
-  return i < 0 ? parseRoute(loc) : parseRoute(loc.slice(0, i), loc.slice(i));
+  const route =
+    i < 0 ? parseRoute(loc) : parseRoute(loc.slice(0, i), loc.slice(i));
+  if (route.name === "room")
+    lastChat = `/rooms/${encodeURIComponent(route.id)}`;
+  return route;
+}
+
+let lastChat: string | null = null;
+
+/** The last conversation opened, for "Back to chats". */
+export function lastChatPath(): string | null {
+  return lastChat;
 }
 
 export function navigate(path: string) {

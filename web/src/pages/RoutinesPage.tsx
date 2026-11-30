@@ -435,7 +435,7 @@ function RoutineForm({
   const set = (p: Partial<ScheduleForm>) => setSched((s) => ({ ...s, ...p }));
   return (
     <form
-      className="card routine-form"
+      className="group routine-form"
       onSubmit={(e) => {
         e.preventDefault();
         void save();

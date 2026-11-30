@@ -14,6 +14,7 @@ import { useData } from "../data";
 import { subscribe, type ServerEvent } from "../events";
 import { navigate } from "../router";
 import { alertDialog, confirmDialog, promptDialog } from "../components/Dialog";
+import { Icon } from "../components/Icon";
 
 const encodePath = (path: string) =>
   path.split("/").map(encodeURIComponent).join("/");
@@ -116,21 +117,29 @@ export function Pages({ path, space }: { path: string; space: PageSpace }) {
   return (
     <div className="wiki">
       <aside className="wiki-nav">
-        <div className="section-head">
-          <h3>{space.title}</h3>
-          <button className="link small" onClick={() => void newPage()}>
-            New page
+        <div className="section-head" style={{ padding: "0 2px 0 6px" }}>
+          <h2 style={{ fontSize: 15 }}>{space.title}</h2>
+          <button
+            className="icon-btn"
+            onClick={() => void newPage()}
+            aria-label="New page"
+            title="New page"
+          >
+            <Icon name="plus" />
           </button>
         </div>
-        <input
-          type="search"
-          placeholder={`Search ${space.searchLabel}`}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label={`Search ${space.searchLabel}`}
-        />
+        <label className="search-box">
+          <Icon name="search" size={15} />
+          <input
+            type="search"
+            placeholder={`Search ${pages.length} pages`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label={`Search ${space.searchLabel}`}
+          />
+        </label>
         {hits ? (
-          <ul className="wiki-list">
+          <ul className="wiki-list scroll">
             {hits.length === 0 && <li className="muted small">No matches.</li>}
             {hits.map((h) => (
               <li key={h.path}>
@@ -143,27 +152,41 @@ export function Pages({ path, space }: { path: string; space: PageSpace }) {
                 >
                   {h.path}
                 </a>
-                <span className="muted small">{h.snippet}</span>
+                <span className="snippet">{h.snippet}</span>
               </li>
             ))}
           </ul>
         ) : (
-          <ul className="wiki-list">
+          <ul className="wiki-list scroll">
             {pages.length === 0 && <li className="muted small">Empty.</li>}
-            {pages.map((p) => (
-              <li key={p.path}>
-                <a
-                  href={space.url(p.path)}
-                  className={p.path === current ? "active" : ""}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate(space.url(p.path));
-                  }}
-                >
-                  {p.path}
-                </a>
-              </li>
-            ))}
+            {[...pages]
+              .sort((x, y) => x.path.localeCompare(y.path))
+              .map((p, i, all) => {
+                const folder = p.path.includes("/")
+                  ? p.path.replace(/\/[^/]*$/, "")
+                  : "";
+                const prev = all[i - 1]?.path ?? "";
+                const prevFolder = prev.includes("/")
+                  ? prev.replace(/\/[^/]*$/, "")
+                  : "";
+                return (
+                  <li key={p.path}>
+                    {folder && (i === 0 || folder !== prevFolder) && (
+                      <div className="folder">{folder}</div>
+                    )}
+                    <a
+                      href={space.url(p.path)}
+                      className={p.path === current ? "active" : ""}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(space.url(p.path));
+                      }}
+                    >
+                      {p.path.replace(/^.*\//, "").replace(/\.md$/, "")}
+                    </a>
+                  </li>
+                );
+              })}
           </ul>
         )}
       </aside>
@@ -268,8 +291,8 @@ function PageView({
 
   if (missing && editing === null) {
     return (
-      <section className="wiki-page">
-        <h2>{path}</h2>
+      <section className="wiki-page scroll">
+        <h2 style={{ marginBottom: 12 }}>{path}</h2>
         <p className="muted">
           {path === "index.md" ? space.empty : "This page does not exist."}
         </p>
@@ -279,20 +302,24 @@ function PageView({
   }
 
   return (
-    <section className="wiki-page">
+    <section className="wiki-page scroll">
+      <div className="meta" style={{ marginBottom: 4 }}>
+        {path.split("/").slice(0, -1).join(" / ") || "wiki"}
+      </div>
       <header className="wiki-head">
-        <h2 title={path}>{path}</h2>
+        <h2 title={path}>{path.replace(/^.*\//, "").replace(/\.md$/, "")}</h2>
         <div className="actions">
           {editing === null ? (
             <>
               <button
-                className="link small"
+                className="small"
                 onClick={() => setEditing(page?.body ?? "")}
               >
+                <Icon name="pencil" size={14} />
                 Edit
               </button>
               <button
-                className="link small"
+                className="ghost small"
                 onClick={() =>
                   history ? setHistory(null) : void showHistory()
                 }
@@ -300,16 +327,20 @@ function PageView({
                 {history ? "Hide history" : "History"}
               </button>
               <button
-                className="link small danger"
+                className="icon-btn danger"
                 onClick={() => void remove()}
+                aria-label="Delete page"
+                title="Delete page"
               >
-                Delete
+                <Icon name="trash" />
               </button>
             </>
           ) : (
             <>
-              <button onClick={() => void save()}>Save</button>
-              <button className="link small" onClick={() => setEditing(null)}>
+              <button className="primary" onClick={() => void save()}>
+                Save
+              </button>
+              <button className="ghost" onClick={() => setEditing(null)}>
                 Cancel
               </button>
             </>
@@ -317,7 +348,7 @@ function PageView({
         </div>
       </header>
       {page && editing === null && (
-        <p className="muted small">
+        <p className="meta" style={{ margin: "0 auto 24px", fontSize: 13 }}>
           {page.author === "owner"
             ? "Edited by you"
             : `Written by ${space.writer}`}{" "}
