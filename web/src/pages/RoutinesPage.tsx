@@ -203,6 +203,7 @@ export function RoutinesPage({ roomId }: { roomId: string }) {
                 {agentName(r.agent_id)} in{" "}
                 {conversationName(rooms.find((x) => x.id === r.room_id))} ·{" "}
                 {routineSchedule(r)} ({r.tz}){r.browser && " · browser"}
+                {r.connections && " · Gmail"}
                 {r.remember && " · remembered"}
                 {r.created_by !== "owner" &&
                   ` · created by ${agentName(r.created_by)}`}
@@ -353,6 +354,7 @@ function RoutineForm({
       : defaultSchedule,
   );
   const [browser, setBrowser] = useState(routine?.browser ?? false);
+  const [connections, setConnections] = useState(routine?.connections ?? false);
   const [remember, setRemember] = useState(routine?.remember ?? false);
   const [missedOnce, setMissedOnce] = useState(routine?.missed === "once");
   const [state, setState] = useState(routine?.state ?? "");
@@ -409,6 +411,7 @@ function RoutineForm({
       at,
       tz,
       browser,
+      connections,
       remember,
       missed: missedOnce ? "once" : "skip",
     };
@@ -603,6 +606,15 @@ function RoutineForm({
         />
         Browser: give runs the browser tools (costs tokens on every model call;
         only when the job needs a web page)
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={connections}
+          onChange={(e) => setConnections(e.target.checked)}
+        />
+        Connections: give runs the Gmail tools the agent is allowed (costs
+        tokens on every model call; only when the job reads or sends mail)
       </label>
       <label className="check">
         <input

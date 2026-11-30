@@ -4,9 +4,11 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -33,7 +35,17 @@ type Config struct {
 	// task wakes) between two owner messages (BOT_ROOM_AUTO_TURNS; default
 	// 20).
 	RoomAutoTurns int
+	// Google OAuth client for connections (Gmail); both or neither.
+	GoogleClientID     string
+	GoogleClientSecret string
+	// PublicURL is the address the owner opens the web app at, such as
+	// https://bot.ihugo.cc (BOT_PUBLIC_URL). OAuth redirects come back to
+	// it, so it must match the redirect URI registered with Google.
+	PublicURL string
 }
+
+// GoogleEnabled reports whether Google connections can be made.
+func (c Config) GoogleEnabled() bool { return c.GoogleClientID != "" }
 
 // SlackEnabled reports whether the Slack bridge is configured.
 func (c Config) SlackEnabled() bool { return c.SlackAppToken != "" }
@@ -71,6 +83,22 @@ func load(getenv func(string) string) (Config, error) {
 		SlackAppToken: getenv("BOT_SLACK_APP_TOKEN"),
 		SlackBotToken: getenv("BOT_SLACK_BOT_TOKEN"),
 		SlackOwnerID:  getenv("BOT_SLACK_OWNER_ID"),
+
+		GoogleClientID:     getenv("BOT_GOOGLE_CLIENT_ID"),
+		GoogleClientSecret: getenv("BOT_GOOGLE_CLIENT_SECRET"),
+		PublicURL:          strings.TrimRight(getenv("BOT_PUBLIC_URL"), "/"),
+	}
+	if (cfg.GoogleClientID == "") != (cfg.GoogleClientSecret == "") {
+		return Config{}, fmt.Errorf("set both BOT_GOOGLE_CLIENT_ID and BOT_GOOGLE_CLIENT_SECRET, or neither")
+	}
+	if cfg.GoogleClientID != "" && cfg.PublicURL == "" {
+		return Config{}, fmt.Errorf("BOT_PUBLIC_URL is required with BOT_GOOGLE_CLIENT_ID (OAuth redirects come back to it)")
+	}
+	if cfg.PublicURL != "" {
+		u, err := url.Parse(cfg.PublicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("BOT_PUBLIC_URL %q is not an http(s) URL", cfg.PublicURL)
+		}
 	}
 	slack := 0
 	for _, v := range []string{cfg.SlackAppToken, cfg.SlackBotToken, cfg.SlackOwnerID} {

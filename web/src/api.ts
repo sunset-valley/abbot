@@ -154,6 +154,8 @@ export interface RoutineInput {
   tz?: string;
   state?: string;
   browser?: boolean;
+  /** Give runs the agent's connection tools (Gmail). */
+  connections?: boolean;
   remember?: boolean;
   missed?: "skip" | "once";
   enabled?: boolean;
@@ -176,6 +178,7 @@ export interface Routine {
   tz: string;
   state: string;
   browser: boolean;
+  connections: boolean;
   remember: boolean;
   missed: "skip" | "once";
   enabled: boolean;
@@ -383,6 +386,34 @@ export interface SlackStatus {
   links: { channel_id: string; room_id: string; room_name: string }[];
 }
 
+export type ConnectionAccess = "read" | "write";
+
+export interface ConnectionGrant {
+  agent_id: string;
+  access: ConnectionAccess;
+}
+
+/** One of the owner's accounts on an outside service; tokens stay on the server. */
+export interface Connection {
+  id: string;
+  kind: "gmail";
+  /** The email address. */
+  account: string;
+  scope: string;
+  /** "reconnect" once Google refused the refresh token. */
+  status: "ok" | "reconnect";
+  created_at: string;
+  updated_at: string;
+  agents: ConnectionGrant[];
+}
+
+export interface Connections {
+  google_configured: boolean;
+  /** The redirect URI to register with Google, when configured. */
+  redirect_uri?: string;
+  connections: Connection[];
+}
+
 export interface AgentUsage {
   agent_id: string;
   turns: number;
@@ -532,6 +563,15 @@ export const api = {
   turns: () => request<TurnRecord[]>("GET", "/api/turns"),
   rotateToken: (computerId: string) =>
     request<void>("POST", `/api/computers/${computerId}/token`),
+  connections: () => request<Connections>("GET", "/api/connections"),
+  /** Where the browser goes to connect a Gmail account. */
+  gmailConnectUrl: (account = "") =>
+    "/api/connections/gmail/start" +
+    (account ? `?account=${encodeURIComponent(account)}` : ""),
+  setConnectionAgents: (id: string, agents: ConnectionGrant[]) =>
+    request<void>("PUT", `/api/connections/${id}/agents`, { agents }),
+  deleteConnection: (id: string) =>
+    request<void>("DELETE", `/api/connections/${id}`),
   slack: () => request<SlackStatus>("GET", "/api/slack"),
   slackUnlink: (channel: string) =>
     request<void>("DELETE", `/api/slack/links/${channel}`),

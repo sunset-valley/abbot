@@ -39,6 +39,12 @@ type env struct {
 
 func newEnv(t *testing.T, webDir string) *env {
 	t.Helper()
+	return newEnvWith(t, webDir, nil)
+}
+
+// newEnvWith is newEnv with a hook to change the options and dispatcher.
+func newEnvWith(t *testing.T, webDir string, setup func(*Options)) *env {
+	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "bot.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -48,10 +54,14 @@ func newEnv(t *testing.T, webDir string) *env {
 	h := hub.New()
 	filesDir := t.TempDir()
 	d := dispatch.New(st, h, logger)
-	handler := New(Options{
+	opts := Options{
 		Store: st, Hub: h, Dispatcher: d, Files: files.New(filesDir),
 		OwnerPassword: testPassword, WebDir: webDir, Logger: logger,
-	})
+	}
+	if setup != nil {
+		setup(&opts)
+	}
+	handler := New(opts)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)

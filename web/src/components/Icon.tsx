@@ -22,6 +22,7 @@ import {
   Hash,
   KeyRound,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
   Monitor,
@@ -76,6 +77,7 @@ const icons = {
   check: Check,
   key: KeyRound,
   clock: Clock,
+  mail: Mail,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.

@@ -38,6 +38,12 @@ Requires Go (version in `server/go.mod`), Node 24+ and pnpm.
 | `BOT_SLACK_BOT_TOKEN` | empty | Slack bot token (`xoxb-`) |
 | `BOT_SLACK_OWNER_ID` | empty | The owner's Slack member ID; the only user the bridge answers |
 
+| `BOT_GOOGLE_CLIENT_ID` | empty | Google OAuth client ID, for Gmail connections |
+| `BOT_GOOGLE_CLIENT_SECRET` | empty | Google OAuth client secret |
+| `BOT_PUBLIC_URL` | empty | Address the web app is opened at, such as `https://bot.ihugo.cc`; OAuth redirects return to it. Required with the Google settings |
+
+The two Google settings go together; with neither set, Gmail connections are
+off (see [docs/deploy.md](docs/deploy.md#gmail-optional)).
 The three Slack settings go together; with none set, Slack is off. The app
 manifest is [slack/manifest.yaml](slack/manifest.yaml).
 

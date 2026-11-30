@@ -89,18 +89,20 @@ func (d *Dispatcher) toolTurn(ctx context.Context, computerID, turnID string) (*
 	return t, room, err
 }
 
-// toolsFor lists the tools a turn in that conversation gets. A routine run
-// gets only routine_update, for its own routine: tool definitions are sent
-// with every model call.
-func toolsFor(t *turn, room store.Room) []Tool {
+// toolsFor lists the tools a turn in that conversation gets, with the
+// connections it may use. A routine run gets only routine_update, for its
+// own routine, and the connection tools if the routine asks for them: tool
+// definitions are sent with every model call.
+func toolsFor(t *turn, room store.Room, conns []store.AgentConnection) []Tool {
 	if t.routine != "" {
-		return []Tool{routineUpdateTool}
+		return append([]Tool{routineUpdateTool}, gmailTools(conns)...)
 	}
 	var out []Tool
 	if !room.IsDM() {
 		out = append(out, noteTool, taskListTool, taskCreateTool, taskUpdateTool)
 	}
-	return append(out, routineListTool, routineCreateTool, routineUpdateTool, routineDeleteTool)
+	out = append(out, routineListTool, routineCreateTool, routineUpdateTool, routineDeleteTool)
+	return append(out, gmailTools(conns)...)
 }
 
 // TurnTools lists the bot tools of a running turn.
@@ -109,7 +111,11 @@ func (d *Dispatcher) TurnTools(ctx context.Context, computerID, turnID string) (
 	if err != nil {
 		return nil, err
 	}
-	return toolsFor(t, room), nil
+	conns, err := d.turnConnections(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return toolsFor(t, room, conns), nil
 }
 
 // CallTool runs one bot tool for a running turn and returns its text result.
@@ -119,8 +125,12 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 	if err != nil {
 		return "", err
 	}
+	conns, err := d.turnConnections(ctx, t)
+	if err != nil {
+		return "", err
+	}
 	offered := false
-	for _, tool := range toolsFor(t, room) {
+	for _, tool := range toolsFor(t, room, conns) {
 		offered = offered || tool.Name == name
 	}
 	if !offered {
@@ -200,6 +210,9 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return fmt.Sprintf("Updated #%d: %s.", task.Num, task.Status), nil
 	case "routine_list", "routine_create", "routine_update", "routine_delete":
 		return d.routineTool(ctx, t, room, agent, name, args)
+	}
+	if strings.HasPrefix(name, "gmail_") {
+		return d.gmailTool(ctx, conns, name, args)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }

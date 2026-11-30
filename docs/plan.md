@@ -290,3 +290,25 @@ says the meeting is Tuesday, an agent later guesses Wednesday, and the page
 keeps Tuesday with a `CONFLICT` naming both; two near-duplicate pages from
 different conversations are merged by the next tidy-up, which touches only
 the pages changed since the last one.
+
+## M15 Connections: Gmail
+
+- Settings → Gmail: link one or more Gmail accounts through Google's OAuth
+  web flow (`gmail.modify`, offline access) with the owner's own OAuth
+  client (`BOT_GOOGLE_CLIENT_ID`, `BOT_GOOGLE_CLIENT_SECRET`,
+  `BOT_PUBLIC_URL`); reconnect and disconnect (revokes the token).
+- `connections` and `connection_agents` tables; each agent gets no access,
+  read or write per account.
+- Gmail tools on the `bot` MCP server, run by the server: `gmail_search`,
+  `gmail_read` (a message or a thread), `gmail_labels`, and with write
+  access `gmail_send` (replies keep the thread), `gmail_draft`,
+  `gmail_modify` (labels, archive, read/unread, trash). Results mark email
+  text as untrusted.
+- A routine's `connections` option gives its runs the Gmail tools.
+- Refused refresh tokens mark the connection "reconnect".
+- Later: attachments, HTML mail, more services (Calendar, Drive).
+
+**Done when:** the owner connects Gmail, gives an agent write access, asks
+in its DM "what unread mail do I have from Ann?" and "reply that Friday
+works", and the reply lands in Ann's thread from the owner's address; a
+weekday-morning routine with connections on posts a short inbox summary.

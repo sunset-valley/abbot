@@ -18,6 +18,7 @@ import (
 
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
 	"github.com/sunset-valley/abbot/server/internal/files"
+	"github.com/sunset-valley/abbot/server/internal/gmail"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/store"
 	"github.com/sunset-valley/abbot/server/internal/version"
@@ -40,11 +41,17 @@ type Options struct {
 	Logger        *slog.Logger
 	// Slack is the bridge, or nil when Slack is not configured.
 	Slack interface{ Connected() bool }
+	// Gmail is Google's client for Gmail connections, or nil when no
+	// Google OAuth client is configured.
+	Gmail *gmail.Client
+	// PublicURL is the web app's address, which OAuth redirects return to.
+	PublicURL string
 }
 
 type server struct {
 	Options
 	limiter *loginLimiter
+	states  oauthStates
 }
 
 // New returns the root handler.
@@ -89,6 +96,7 @@ func New(opts Options) http.Handler {
 	s.registerWikiRoutes(mux)
 	s.registerActivityRoutes(mux)
 	s.registerSettingsRoutes(mux)
+	s.registerConnectionRoutes(mux)
 	mux.HandleFunc("GET /api/slack", s.owner(s.slackStatus))
 	mux.HandleFunc("DELETE /api/slack/links/{channel}", s.owner(s.slackUnlink))
 

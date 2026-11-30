@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sunset-valley/abbot/server/internal/gmail"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/ids"
 	"github.com/sunset-valley/abbot/server/internal/protocol"
@@ -54,6 +55,9 @@ type Dispatcher struct {
 	// AutoTurns caps the turns a room starts on its own between two owner
 	// messages (BOT_ROOM_AUTO_TURNS); 0 means the default, 20.
 	AutoTurns int
+	// Gmail is Google's API for Gmail connections, or nil when no Google
+	// OAuth client is configured (then agents get no Gmail tools).
+	Gmail *gmail.Client
 
 	mu      sync.Mutex
 	conns   map[string]Conn  // computer ID -> daemon connection
@@ -74,6 +78,8 @@ type Dispatcher struct {
 	wikiForce    bool // the owner asked to ingest everything now
 
 	routineWaited map[string]bool // routine ID -> its due run waits for a busy agent
+
+	connLocks map[string]*sync.Mutex // connection ID -> held while refreshing its token
 }
 
 type turn struct {

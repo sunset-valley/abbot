@@ -121,22 +121,24 @@ func (d *Dispatcher) RoutineTokensToday(ctx context.Context, now time.Time) (int
 // RoutineInput is a routine's settings as the owner or an agent sends them.
 // Nil fields keep their value on update.
 type RoutineInput struct {
-	Name     *string `json:"name"`
-	Prompt   *string `json:"prompt"`
-	Cron     *string `json:"cron"`
-	At       *string `json:"at"` // "2026-12-01 09:00" in TZ, RFC 3339, or "in 5m"
-	TZ       *string `json:"tz"`
-	State    *string `json:"state"`
-	Browser  *bool   `json:"browser"`
-	Remember *bool   `json:"remember"`
-	Missed   *string `json:"missed"`
-	Enabled  *bool   `json:"enabled"`
+	Name    *string `json:"name"`
+	Prompt  *string `json:"prompt"`
+	Cron    *string `json:"cron"`
+	At      *string `json:"at"` // "2026-12-01 09:00" in TZ, RFC 3339, or "in 5m"
+	TZ      *string `json:"tz"`
+	State   *string `json:"state"`
+	Browser *bool   `json:"browser"`
+	// Connections gives runs the agent's connection tools (Gmail).
+	Connections *bool   `json:"connections"`
+	Remember    *bool   `json:"remember"`
+	Missed      *string `json:"missed"`
+	Enabled     *bool   `json:"enabled"`
 }
 
 // onlyState reports whether the input changes nothing but the state.
 func (in RoutineInput) onlyState() bool {
 	return in.Name == nil && in.Prompt == nil && in.Cron == nil && in.At == nil && in.TZ == nil &&
-		in.Browser == nil && in.Remember == nil && in.Missed == nil && in.Enabled == nil
+		in.Browser == nil && in.Connections == nil && in.Remember == nil && in.Missed == nil && in.Enabled == nil
 }
 
 // parseAt reads a one-off time in loc, or a delay from now such as "in 5m".
@@ -173,6 +175,9 @@ func (d *Dispatcher) applyRoutine(ctx context.Context, r *store.Routine, in Rout
 	}
 	if in.Browser != nil {
 		r.Browser = *in.Browser
+	}
+	if in.Connections != nil {
+		r.Connections = *in.Connections
 	}
 	if in.Remember != nil {
 		r.Remember = *in.Remember
