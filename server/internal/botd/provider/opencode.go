@@ -18,9 +18,11 @@ import (
 //
 // Each run uses a private server (--standalone) so the per-run config in
 // OPENCODE_CONFIG_CONTENT applies: an agent named abbotAgent with no shell
-// and writes only inside the room folder, plus the browser MCP server, and
-// OpenCode's own automations off. The owner's own OpenCode config (providers,
-// models, other MCP servers) still loads underneath it.
+// and writes only inside the room folder, the turn's own MCP servers, and
+// OpenCode's own automations off. The owner's own OpenCode config still loads
+// underneath it for providers and models, but its MCP servers are blocked by
+// policy and the agent sees only the tools on its allowlist (plus OpenCode's
+// worktree_remove, which is gated by the edit rules and cannot be hidden).
 type OpenCode struct{}
 
 // abbotAgent is the OpenCode agent every run uses.
@@ -75,18 +77,54 @@ type openCodeRule struct {
 	Effect   string `json:"effect"`
 }
 
+// openCodeAllowed are the tools an agent keeps: files and the web. Every
+// other tool (shell, subagents, skills, image and video generation,
+// OpenCode's own session and worktree tools, the owner's MCP servers) is
+// denied by a "*" rule before them, so tools OpenCode adds later stay off too.
+// external_directory lets it read the wiki and memory copies outside the
+// room folder; writes there are still governed by the edit rules.
+var openCodeAllowed = []string{"read", "glob", "grep", "list", "edit", "webfetch", "websearch", "external_directory"}
+
 // openCodeConfig is the per-run config. Edit resources are paths relative to
 // the room folder, so denying "../*" and "/*" keeps writes inside it. The
 // writable directories (the agent's memory) are allowed after the denials,
 // both relative to the room folder and absolute, since the last matching
 // rule wins.
+//
+// Two layers keep the agent to the turn's own MCP servers. The "mcp.use"
+// policies stop every other server (such as the owner's own) from even
+// connecting, which also keeps their tools out of the prompt. The agent's
+// permissions deny every tool but openCodeAllowed and the turn's servers'
+// tools (OpenCode names an MCP tool "<server>_<tool>"), plus execute, the
+// code-mode tool that calls MCP tools, when the turn has servers.
 func openCodeConfig(req Request) string {
 	dir, writable := req.Dir, req.WritableDirs
-	rules := []openCodeRule{
-		{Action: "shell", Resource: "*", Effect: "deny"},
-		{Action: "edit", Resource: "../*", Effect: "deny"},
-		{Action: "edit", Resource: "/*", Effect: "deny"},
+	servers := map[string]any{}
+	policies := []openCodeRule{{Action: "mcp.use", Resource: "*", Effect: "deny"}}
+	rules := []openCodeRule{{Action: "*", Resource: "*", Effect: "deny"}}
+	for _, a := range openCodeAllowed {
+		rules = append(rules, openCodeRule{Action: a, Resource: "*", Effect: "allow"})
 	}
+	// Keep OpenCode's default for env files, which the read allow above
+	// overrides: ask, which a run without anyone to ask refuses.
+	rules = append(rules,
+		openCodeRule{Action: "read", Resource: "*.env", Effect: "ask"},
+		openCodeRule{Action: "read", Resource: "*.env.*", Effect: "ask"},
+		openCodeRule{Action: "read", Resource: "*.env.example", Effect: "allow"},
+	)
+	for _, s := range mcpServers(req) {
+		servers[s.Name] = map[string]any{"type": "local", "command": append([]string{s.Server.Command}, s.Server.Args...)}
+		policies = append(policies, openCodeRule{Action: "mcp.use", Resource: s.Name, Effect: "allow"})
+		rules = append(rules, openCodeRule{Action: s.Name + "_*", Resource: "*", Effect: "allow"})
+	}
+	if len(servers) > 0 {
+		rules = append(rules, openCodeRule{Action: "execute", Resource: "*", Effect: "allow"})
+	}
+	rules = append(rules,
+		openCodeRule{Action: "shell", Resource: "*", Effect: "deny"},
+		openCodeRule{Action: "edit", Resource: "../*", Effect: "deny"},
+		openCodeRule{Action: "edit", Resource: "/*", Effect: "deny"},
+	)
 	for _, w := range writable {
 		rules = append(rules, openCodeRule{Action: "edit", Resource: w + "/*", Effect: "allow"})
 		if rel, err := filepath.Rel(dir, w); err == nil && dir != "" {
@@ -99,14 +137,11 @@ func openCodeConfig(req Request) string {
 		// conversation (and could run shell commands). Agents schedule with
 		// the bot's routine tools instead.
 		"automations": false,
+		"policies":    policies,
 		"agents": map[string]any{abbotAgent: map[string]any{
 			"mode":        "primary",
 			"permissions": rules,
 		}},
-	}
-	servers := map[string]any{}
-	for _, s := range mcpServers(req) {
-		servers[s.Name] = map[string]any{"type": "local", "command": append([]string{s.Server.Command}, s.Server.Args...)}
 	}
 	if len(servers) > 0 {
 		cfg["mcp"] = map[string]any{"servers": servers}

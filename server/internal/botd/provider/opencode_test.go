@@ -82,15 +82,56 @@ func TestOpenCodeArgsAndConfig(t *testing.T) {
 		Bot:     &MCPServer{Command: "/bin/botd", Args: []string{"mcp", "--turn", "t1"}},
 		Dir:     "/h/rooms/r1", WritableDirs: []string{"/h/agents/a1/memory"},
 	})
-	for _, s := range []string{`"shell","resource":"*","effect":"deny"`, `"../*"`, `"bot-browser":{"command":["/bin/botd","browser-mcp","--agent","a1"],"type":"local"}`,
-		`"resource":"/h/agents/a1/memory/*","effect":"allow"`, `"resource":"../../agents/a1/memory/*","effect":"allow"`,
+	for _, s := range []string{`"bot-browser":{"command":["/bin/botd","browser-mcp","--agent","a1"],"type":"local"}`,
 		`"bot":{"command":["/bin/botd","mcp","--turn","t1"],"type":"local"}`, `"automations":false`} {
 		if !strings.Contains(cfg, s) {
 			t.Fatalf("config %s lacks %s", cfg, s)
 		}
 	}
-	if strings.Contains(openCodeConfig(Request{}), "mcp") {
-		t.Fatal("no browser, no mcp")
+	rules := func(cfg, path string) []string {
+		var c map[string]any
+		if err := json.Unmarshal([]byte(cfg), &c); err != nil {
+			t.Fatal(err)
+		}
+		var list []any
+		if path == "policies" {
+			list, _ = c["policies"].([]any)
+		} else {
+			list = c["agents"].(map[string]any)["abbot"].(map[string]any)["permissions"].([]any)
+		}
+		var out []string
+		for _, r := range list {
+			m := r.(map[string]any)
+			out = append(out, m["action"].(string)+" "+m["resource"].(string)+" "+m["effect"].(string))
+		}
+		return out
+	}
+	if got := rules(cfg, "policies"); !slices.Equal(got, []string{"mcp.use * deny", "mcp.use bot-browser allow", "mcp.use bot allow"}) {
+		t.Fatalf("policies %v", got)
+	}
+	want = []string{"* * deny", "read * allow", "glob * allow", "grep * allow", "list * allow", "edit * allow",
+		"webfetch * allow", "websearch * allow", "external_directory * allow",
+		"read *.env ask", "read *.env.* ask", "read *.env.example allow", "bot-browser_* * allow", "bot_* * allow",
+		"execute * allow", "shell * deny", "edit ../* deny", "edit /* deny",
+		"edit /h/agents/a1/memory/* allow", "edit ../../agents/a1/memory/* allow"}
+	if got := rules(cfg, "agent"); !slices.Equal(got, want) {
+		t.Fatalf("permissions %v", got)
+	}
+	// A routine run gets only the bot server.
+	cfg = openCodeConfig(Request{Bot: &MCPServer{Command: "/bin/botd"}, Dir: "/h/rooms/r1"})
+	if got := rules(cfg, "policies"); !slices.Equal(got, []string{"mcp.use * deny", "mcp.use bot allow"}) {
+		t.Fatalf("routine policies %v", got)
+	}
+	if got := rules(cfg, "agent"); slices.Contains(got, "bot-browser_* * allow") || !slices.Contains(got, "bot_* * allow") {
+		t.Fatalf("routine permissions %v", got)
+	}
+	// No servers: none configured, every MCP server blocked, no code mode.
+	cfg = openCodeConfig(Request{})
+	if strings.Contains(cfg, `"servers"`) || slices.Contains(rules(cfg, "agent"), "execute * allow") {
+		t.Fatalf("no servers: %s", cfg)
+	}
+	if got := rules(cfg, "policies"); !slices.Equal(got, []string{"mcp.use * deny"}) {
+		t.Fatalf("no-server policies %v", got)
 	}
 	m := parseOpenCodeModels("opencode/b\n\nopencode-go/a\nWARN something\n")
 	if len(m) != 2 || m[0].ID != "opencode-go/a" {
