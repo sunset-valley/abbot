@@ -61,6 +61,54 @@ func (c *Client) do(ctx context.Context, method, base, suffix string, body io.Re
 	return res, nil
 }
 
+// GetJSON reads a JSON document from the daemon API.
+func (c *Client) GetJSON(ctx context.Context, path string, out any) error {
+	res, err := c.do(ctx, http.MethodGet, path, "", nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	return json.NewDecoder(res.Body).Decode(out)
+}
+
+// WriteFiles makes dir hold exactly files (path -> text), for a folder botd
+// renders from the server (a room's memory). Writes go through a temporary
+// file so a reader never sees half a file.
+func WriteFiles(dir string, files map[string]string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if _, keep := files[e.Name()]; !keep && !e.IsDir() {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+	for name, text := range files {
+		if name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+			continue // flat, visible files only
+		}
+		tmp, err := os.CreateTemp(dir, ".write-*")
+		if err != nil {
+			return err
+		}
+		_, werr := tmp.WriteString(text)
+		cerr := tmp.Close()
+		if werr != nil || cerr != nil {
+			os.Remove(tmp.Name())
+			return errors.Join(werr, cerr)
+		}
+		if err := os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {
+			os.Remove(tmp.Name())
+			return err
+		}
+	}
+	return nil
+}
+
 func contentSuffix(p string) string { return "/content?path=" + url.QueryEscape(p) }
 
 // Workspace is one room's local folder plus what was last synced.
@@ -72,6 +120,11 @@ type Workspace struct {
 	// Endpoint overrides the server path of the file API, for the wiki
 	// (/api/daemon/wiki/files). Empty means the room's files.
 	Endpoint string
+	// KeepLocal makes Pull leave alone local files changed since the last
+	// sync, for a folder that several turns write at once (an agent's
+	// memory): another turn's edit is uploaded by its own Push instead of
+	// being overwritten with the server's copy.
+	KeepLocal bool
 }
 
 func (w *Workspace) base() string {
@@ -144,17 +197,27 @@ func (w *Workspace) Pull(ctx context.Context) error {
 	next := map[string]string{}
 	for _, f := range remote {
 		next[f.Path] = f.SHA256
-		if sum, err := hashFile(w.local(f.Path)); err == nil && sum == f.SHA256 {
+		sum, err := hashFile(w.local(f.Path))
+		if err == nil && sum == f.SHA256 {
 			continue
+		}
+		if w.KeepLocal && err == nil && sum != prev[f.Path] {
+			continue // changed here and not uploaded yet
 		}
 		if err := w.download(ctx, f.Path); err != nil {
 			return err
 		}
 	}
 	for p := range prev {
-		if _, still := next[p]; !still {
-			os.Remove(w.local(p))
+		if _, still := next[p]; still {
+			continue
 		}
+		if w.KeepLocal {
+			if sum, err := hashFile(w.local(p)); err == nil && sum != prev[p] {
+				continue // changed here since; its Push uploads it again
+			}
+		}
+		os.Remove(w.local(p))
 	}
 	return w.saveState(next)
 }

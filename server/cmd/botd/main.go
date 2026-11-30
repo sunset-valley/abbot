@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sunset-valley/abbot/server/internal/botd/botmcp"
 	"github.com/sunset-valley/abbot/server/internal/botd/browser"
 	"github.com/sunset-valley/abbot/server/internal/botd/config"
 	"github.com/sunset-valley/abbot/server/internal/botd/daemon"
@@ -66,6 +67,8 @@ func main() {
 		}
 	case "browser-mcp":
 		err = browserMCP(os.Args[2:])
+	case "mcp":
+		err = botMCP(os.Args[2:])
 	case "version":
 		fmt.Println(version.Version)
 	default:
@@ -236,8 +239,9 @@ func mustHome() string {
 	return abs
 }
 
-// browserMCP is the stdio MCP server a provider CLI starts during a turn,
-// told the agent and room by flags.
+// browserMCP is the stdio MCP server a provider CLI starts during a turn: a
+// launcher for Chrome DevTools MCP attached to the agent Chrome, told the
+// agent and room by flags.
 func browserMCP(args []string) error {
 	fs := flag.NewFlagSet("browser-mcp", flag.ContinueOnError)
 	agent := fs.String("agent", "", "agent ID")
@@ -249,6 +253,26 @@ func browserMCP(args []string) error {
 	if *home == "" {
 		*home = mustHome()
 	}
-	m := &browser.MCP{Chrome: browser.Chrome{Home: *home}, AgentID: *agent, Dir: *dir, Version: version.Version}
-	return m.Serve(context.Background(), os.Stdin, os.Stdout)
+	return browser.Launch(context.Background(), browser.Chrome{Home: *home}, *agent, *dir, version.Version, os.Stderr)
+}
+
+// botMCP is the bot MCP server a provider CLI starts during a turn, told the
+// turn by a flag.
+func botMCP(args []string) error {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	turn := fs.String("turn", "", "turn ID")
+	home := fs.String("home", "", "botd home (default: BOTD_HOME or ~/.bot)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *home == "" {
+		*home = mustHome()
+	}
+	srv := &botmcp.Server{TurnID: *turn, Version: version.Version}
+	if p, err := config.LoadPairing(*home); err == nil {
+		srv.ServerURL, srv.Token = p.ServerURL, p.Token
+	} else {
+		srv.TurnID = "" // not paired: serve no tools
+	}
+	return srv.Serve(context.Background(), os.Stdin, os.Stdout)
 }

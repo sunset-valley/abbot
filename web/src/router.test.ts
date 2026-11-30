@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { parseRoute } from "./router";
+
+describe("parseRoute", () => {
+  it("parses an agent's memory pages", () => {
+    expect(parseRoute("/agents/agent_1/memory")).toEqual({
+      name: "memory",
+      agentId: "agent_1",
+      path: "",
+    });
+    expect(parseRoute("/agents/agent_1/memory/notes/owner.md")).toEqual({
+      name: "memory",
+      agentId: "agent_1",
+      path: "notes/owner.md",
+    });
+  });
+  it("keeps the other routes", () => {
+    expect(parseRoute("/wiki/index.md")).toEqual({
+      name: "wiki",
+      path: "index.md",
+    });
+    expect(parseRoute("/rooms/r1")).toEqual({ name: "room", id: "r1" });
+  });
+});

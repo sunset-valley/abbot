@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type SearchResults } from "../api";
+import { api, wikiApi, type SearchResults } from "../api";
 import { useData } from "../data";
 import { navigate } from "../router";
 import { plainLine, shortTime } from "../time";
@@ -66,7 +66,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
         (r) => !cancelled && setResults(r),
         () => !cancelled && setResults(null),
       );
-      api.searchWiki(query).then(
+      wikiApi.search(query).then(
         (r) => !cancelled && setWiki(r),
         () => !cancelled && setWiki([]),
       );

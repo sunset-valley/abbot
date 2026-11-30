@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Download,
   Ellipsis,
@@ -74,6 +75,7 @@ const icons = {
   stop: Square,
   check: Check,
   key: KeyRound,
+  clock: Clock,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.

@@ -34,6 +34,7 @@ type env struct {
 	store     *store.Store
 	lastToken string // token of the most recently paired computer
 	filesDir  string // root of room folders
+	dispatch  *dispatch.Dispatcher
 }
 
 func newEnv(t *testing.T, webDir string) *env {
@@ -46,14 +47,15 @@ func newEnv(t *testing.T, webDir string) *env {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := hub.New()
 	filesDir := t.TempDir()
+	d := dispatch.New(st, h, logger)
 	handler := New(Options{
-		Store: st, Hub: h, Dispatcher: dispatch.New(st, h, logger), Files: files.New(filesDir),
+		Store: st, Hub: h, Dispatcher: d, Files: files.New(filesDir),
 		OwnerPassword: testPassword, WebDir: webDir, Logger: logger,
 	})
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
-	return &env{t: t, srv: srv, client: &http.Client{Jar: jar}, store: st, filesDir: filesDir}
+	return &env{t: t, srv: srv, client: &http.Client{Jar: jar}, store: st, filesDir: filesDir, dispatch: d}
 }
 
 // do sends a JSON request and decodes a JSON response into out (if non-nil),
@@ -203,6 +205,17 @@ func (d *fakeDaemon) expectStart() protocol.TurnStart {
 	var s protocol.TurnStart
 	json.Unmarshal(env.Data, &s)
 	return s
+}
+
+// expectNothing fails if botd is sent a frame within a short wait. A read
+// that times out closes the WebSocket, so call it last.
+func (d *fakeDaemon) expectNothing() {
+	d.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, data, err := d.conn.Read(ctx); err == nil {
+		d.t.Fatalf("unexpected frame %s", data)
+	}
 }
 
 func (e *env) waitMessage(roomID string, ok func([]store.Message) bool) []store.Message {

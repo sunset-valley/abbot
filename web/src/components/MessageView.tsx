@@ -43,6 +43,21 @@ export function MessageView({
   onOpenFile: (path: string) => void;
 }) {
   const isOwner = m.author_kind === "owner";
+  if (m.routine_id && m.author_kind === "system") {
+    // A routine run's trigger: one line, which also stands for a quiet
+    // run's reply.
+    return (
+      <div
+        className={`routine-line small${m.quiet ? " muted" : ""}`}
+        title={m.body}
+      >
+        <Icon name="clock" size={13} /> {m.author_name}
+        {m.quiet && " · nothing new"} ·{" "}
+        <time dateTime={m.created_at}>{clock(m.created_at)}</time>
+      </div>
+    );
+  }
+  if (m.routine_id && m.quiet) return null; // folded into the trigger line
   const who = agent ?? {
     id: m.agent_id ?? m.author_name,
     color: "",

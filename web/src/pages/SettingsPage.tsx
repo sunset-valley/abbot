@@ -9,6 +9,7 @@ import {
   type AgentUsage,
   type TurnRecord,
   type ContextSettings,
+  type RoutineSettings,
 } from "../api";
 import {
   notificationsOn,
@@ -22,6 +23,8 @@ import { confirmDialog, promptDialog } from "../components/Dialog";
 import { AGENT_COLORS, AgentAvatar, agentColor } from "../components/Avatar";
 import { Icon, type IconName } from "../components/Icon";
 import { WikiPage } from "./WikiPage";
+import { MemoryPage, memoryUrl } from "./MemoryPage";
+import { RoutinesPage, browserZone } from "./RoutinesPage";
 import { clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
 
@@ -54,6 +57,13 @@ const SECTIONS: {
     path: "/settings/memory",
   },
   {
+    key: "routines",
+    label: "Routines",
+    icon: "clock",
+    group: "Workspace",
+    path: "/routines",
+  },
+  {
     key: "usage",
     label: "Usage",
     icon: "chart",
@@ -79,15 +89,27 @@ const SECTIONS: {
 export function SettingsPage({
   section = "computers",
   wikiPath = "",
+  agentId = "",
+  roomId = "",
   onSignedOut,
 }: {
   section?: string;
+  /** The page, for the wiki and for an agent's memory. */
   wikiPath?: string;
+  /** The agent, for "agent-memory". */
+  agentId?: string;
+  /** The conversation routines are filtered to, if any. */
+  roomId?: string;
   onSignedOut: () => void;
 }) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  // The wiki lives under "Memory & wiki".
-  const navKey = section === "wiki" ? "memory" : section;
+  // The wiki lives under "Memory & wiki", an agent's memory under its agent.
+  const navKey =
+    section === "wiki"
+      ? "memory"
+      : section === "agent-memory"
+        ? "computers"
+        : section;
   useEffect(() => setSheet(null), [section]);
   let lastGroup = "";
   return (
@@ -134,9 +156,13 @@ export function SettingsPage({
           Sign out
         </button>
       </nav>
-      {section === "wiki" ? (
+      {section === "wiki" || section === "agent-memory" ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          <WikiPage path={wikiPath} />
+          {section === "wiki" ? (
+            <WikiPage path={wikiPath} />
+          ) : (
+            <MemoryPage agentId={agentId} path={wikiPath} />
+          )}
         </div>
       ) : (
         <div className="settings-main scroll">
@@ -146,6 +172,12 @@ export function SettingsPage({
             )}
             {section === "context" && <ContextSection />}
             {section === "memory" && <MemorySection />}
+            {section === "routines" && (
+              <>
+                <RoutinesPage roomId={roomId} />
+                <RoutinesSection />
+              </>
+            )}
             {section === "usage" && <ActivitySection />}
             {section === "slack" && <SlackSection />}
             {section === "notifications" && <NotificationsSection />}
@@ -515,6 +547,102 @@ function ContextSection() {
   );
 }
 
+function RoutinesSection() {
+  const [saved, setSaved] = useState<RoutineSettings | null>(null);
+  const [tz, setTz] = useState("");
+  const [budget, setBudget] = useState("");
+  const [note, setNote] = useState("");
+
+  const show = (r: RoutineSettings) => {
+    setSaved(r);
+    setTz(r.timezone);
+    setBudget(String(r.budget));
+  };
+  useEffect(() => {
+    api
+      .routineSettings()
+      .then(show, (err: unknown) => setNote(errorMessage(err)));
+  }, []);
+
+  async function save() {
+    setNote("");
+    try {
+      show(
+        await api.saveRoutineSettings({ timezone: tz, budget: Number(budget) }),
+      );
+      setNote("Saved.");
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }
+
+  const here = browserZone();
+  const changed =
+    saved !== null &&
+    (saved.timezone !== tz || String(saved.budget) !== budget);
+  return (
+    <section className="settings-section">
+      <h3>Schedule and budget</h3>
+      <form
+        className="group"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <label className="group-row wrap">
+          <span className="row-text">
+            <span className="row-title">Time zone</span>
+            <span className="row-sub">
+              The default for new routines; also when &ldquo;today&rdquo; starts
+              for the budget
+              {here && here !== tz && (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    className="link small"
+                    onClick={() => setTz(here)}
+                  >
+                    Use {here}
+                  </button>
+                </>
+              )}
+            </span>
+          </span>
+          <input
+            value={tz}
+            onChange={(e) => setTz(e.target.value)}
+            style={{ width: 200 }}
+          />
+        </label>
+        <label className="group-row wrap">
+          <span className="row-text">
+            <span className="row-title">Daily token budget</span>
+            <span className="row-sub">
+              Input plus output; later runs that day are capped. 0 is none
+            </span>
+          </span>
+          <input
+            type="number"
+            min={0}
+            step={100000}
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+            style={{ width: 200 }}
+          />
+        </label>
+        <div className="group-row actions">
+          <button type="submit" className="primary" disabled={!changed}>
+            Save
+          </button>
+        </div>
+      </form>
+      {note && <p className="small muted">{note}</p>}
+    </section>
+  );
+}
+
 function MemorySection() {
   const { agents, rooms, refresh } = useData();
   const [status, setStatus] = useState<WikiStatus | null>(null);
@@ -556,7 +684,19 @@ function MemorySection() {
     }
   }
 
+  async function tidy() {
+    setNote("");
+    try {
+      await api.tidyWiki();
+      setNote("The librarian is tidying up.");
+      await load();
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }
+
   const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
+  const lastTidy = status?.tidy.last;
   return (
     <>
       <PageHead
@@ -605,6 +745,32 @@ function MemorySection() {
             {status?.running ? "Reading…" : "Remember now"}
           </button>
         </div>
+        {status && (
+          <div className="group-row wrap">
+            <span className="row-text">
+              <span className="row-title">Tidy up</span>
+              <span className="row-sub">
+                {status.tidy.changed} page{status.tidy.changed === 1 ? "" : "s"}{" "}
+                changed since the last tidy-up; it starts on its own at{" "}
+                {status.tidy.threshold}.
+                {lastTidy &&
+                  ` Last: ${new Date(lastTidy.created_at).toLocaleString()}, ${lastTidy.status}${
+                    lastTidy.summary ? `: ${lastTidy.summary}` : ""
+                  }${lastTidy.error ? `: ${lastTidy.error}` : ""}.`}
+              </span>
+            </span>
+            <button
+              onClick={() => void tidy()}
+              disabled={
+                !status.librarian_agent_id ||
+                status.running ||
+                status.tidy.changed === 0
+              }
+            >
+              Tidy up now
+            </button>
+          </div>
+        )}
       </div>
       {note && <p className="small muted">{note}</p>}
       {status && status.jobs.length > 0 && (
@@ -615,7 +781,9 @@ function MemorySection() {
               <div className="group-row" key={j.id} style={{ minHeight: 0 }}>
                 <span className="row-text">
                   <span className="small">
-                    {roomName(j.room_id)} · messages {j.from_seq}–{j.to_seq}
+                    {j.kind === "tidy"
+                      ? "Tidy-up"
+                      : `${roomName(j.room_id)} · messages ${j.from_seq}–${j.to_seq}`}
                   </span>
                   {j.error && (
                     <span className="row-sub error trunc">{j.error}</span>
@@ -943,7 +1111,8 @@ function ComputerCard({
                     title={
                       p.browser
                         ? "Its agents get the browser tools"
-                        : "Chrome was not found on this computer"
+                        : (p.browser_missing ??
+                          "Chrome was not found on this computer")
                     }
                   >
                     {p.browser ? "Browser" : "No browser"}
@@ -1083,7 +1252,7 @@ function AgentForm({
   async function remove() {
     if (!agent) return;
     const yes = await confirmDialog(
-      `Delete ${agent.name}? Its messages in rooms stay, but its direct messages and their files are deleted.`,
+      `Delete ${agent.name}? Its messages in rooms stay, but its direct messages, their files and its memory are deleted.`,
       { danger: true },
     );
     if (!yes) return;
@@ -1179,6 +1348,16 @@ function AgentForm({
         <button type="button" className="ghost" onClick={onDone}>
           Cancel
         </button>
+        {agent && !agent.system && (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => navigate(memoryUrl(agent.id))}
+          >
+            <Icon name="book" size={14} />
+            Memory
+          </button>
+        )}
         <span style={{ flex: 1 }} />
         {agent && (
           <button
@@ -1193,7 +1372,7 @@ function AgentForm({
       {agent && (
         <p className="row-sub sheet-note">
           Deleting keeps {agent.name}&apos;s messages in rooms. Its direct
-          messages and their files go.
+          messages, their files and its memory go.
         </p>
       )}
     </form>

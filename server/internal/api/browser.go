@@ -17,8 +17,8 @@ func (s *server) registerBrowserRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rooms/{id}/browsers", s.owner(s.roomBrowsers))
 }
 
-// roomBrowsers reports which member agents have a browser window open, so
-// the web app shows their live view only then. An agent whose computer is
+// roomBrowsers reports, per member agent, whether its computer's agent
+// Chrome has a web page open, so the web app shows the live view only then. An agent whose computer is
 // offline, or does not answer, counts as having none.
 func (s *server) roomBrowsers(w http.ResponseWriter, r *http.Request) {
 	room, ok := s.room(w, r)
@@ -67,7 +67,9 @@ func (s *server) openBrowser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// agentScreenshot returns a JPEG of what the agent's window shows now.
+// agentScreenshot returns a JPEG of the most recently used web page in the
+// agent's computer's agent Chrome. Agents of one computer share that Chrome,
+// so this is not necessarily the agent's own page.
 func (s *server) agentScreenshot(w http.ResponseWriter, r *http.Request) {
 	a, err := s.Store.GetAgent(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
@@ -84,7 +86,7 @@ func (s *server) agentScreenshot(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case res.NoWindow:
-		writeError(w, http.StatusNotFound, "NO_WINDOW", a.Name+" has not opened the browser yet")
+		writeError(w, http.StatusNotFound, "NO_WINDOW", "no web page is open in the agent browser")
 	case res.Error != "":
 		writeError(w, http.StatusBadGateway, "BROWSER_FAILED", res.Error)
 	default:

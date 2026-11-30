@@ -3,6 +3,8 @@ import { api, errorMessage, type Agent } from "../api";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { BrowserView } from "./BrowserView";
+import { memoryUrl } from "../pages/MemoryPage";
+import { navigate } from "../router";
 import { AgentAvatar } from "./Avatar";
 import { Icon } from "./Icon";
 
@@ -26,7 +28,8 @@ export function RoomMembers({
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<Agent | null>(null);
   const [browsers, setBrowsers] = useState<Record<string, boolean>>({});
-  // The live view is offered only for agents whose browser window is open.
+
+  // The live view is offered only while the agent Chrome has a page open.
   // A reply that used the browser, or a computer coming online, can change
   // that, so recheck after replies and now and then.
   const checkBrowsers = useCallback(() => {
@@ -117,11 +120,19 @@ export function RoomMembers({
                     className="icon-btn"
                     onClick={() => setViewing(a)}
                     aria-label={`Watch ${a.name}'s browser`}
-                    title="Watch this agent's browser window live"
+                    title="Watch the agent Chrome on this computer live (agents of one computer share it)"
                   >
                     <Icon name="globe" />
                   </button>
                 )}
+                <button
+                  className="icon-btn"
+                  onClick={() => navigate(memoryUrl(a.id))}
+                  aria-label={`${a.name}'s memory`}
+                  title={`What ${a.name} keeps in its own memory`}
+                >
+                  <Icon name="book" />
+                </button>
                 {!fixed && (
                   <button
                     className="icon-btn"

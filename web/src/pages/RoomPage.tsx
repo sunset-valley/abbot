@@ -7,6 +7,9 @@ import { RoomFiles } from "../components/RoomFiles";
 import { RoomContext } from "../components/RoomContext";
 import { RoomMembers } from "../components/RoomMembers";
 import { RoomMemory } from "../components/RoomMemory";
+import { RoomNotes } from "../components/RoomNotes";
+import { RoomTasks } from "../components/RoomTasks";
+import { RoomRoutines } from "../components/RoomRoutines";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { promptDialog } from "../components/Dialog";
@@ -17,9 +20,10 @@ import { clock, dayLabel } from "../time";
 const PAGE = 100;
 const PANEL_KEY = "bot.room.panel";
 
-type Tab = "agents" | "context" | "memory" | "files";
+type Tab = "agents" | "work" | "context" | "memory" | "files";
 const TABS: { key: Tab; label: string }[] = [
   { key: "agents", label: "Agents" },
+  { key: "work", label: "Work" },
   { key: "context", label: "Context" },
   { key: "memory", label: "Memory" },
   { key: "files", label: "Files" },
@@ -223,7 +227,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     <Icon name={room.archived ? "archive" : "hash"} />
                   </span>
                 )}
-                <span className="trunc">{room.name}</span>
+                <span
+                  className="trunc"
+                  title={!dm && room.brief ? room.brief : undefined}
+                >
+                  {room.name}
+                </span>
                 <span className="meta">
                   {dm
                     ? dmComputer
@@ -246,8 +255,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   >
                     <Icon name="panelRight" />
                     {dm
-                      ? "Agent, context and files"
-                      : "Agents, context and files"}
+                      ? "Agent, routines, context and files"
+                      : "Agents, work, context and files"}
                   </button>
                   {!dm && (
                     <>
@@ -419,6 +428,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     )
                   }
                 />
+              )}
+              {tab === "work" && (
+                <>
+                  {!dm && <RoomTasks roomId={roomId} members={members} />}
+                  {!dm && <RoomNotes room={room} />}
+                  <RoomRoutines roomId={roomId} />
+                </>
               )}
               {tab === "context" && (
                 <RoomContext roomId={roomId} members={members} />

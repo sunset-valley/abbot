@@ -341,6 +341,25 @@ export function Sidebar({
         />
         <span style={{ flex: 1 }} />
         <a
+          href="/routines"
+          className="icon-btn"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 8,
+            color: route.name === "routines" ? "var(--fg)" : undefined,
+          }}
+          aria-label="Routines"
+          title="Routines"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/routines");
+          }}
+        >
+          <Icon name="clock" />
+        </a>
+        <a
           href="/settings"
           className="icon-btn"
           style={{
@@ -349,7 +368,9 @@ export function Sidebar({
             justifyContent: "center",
             borderRadius: 8,
             color:
-              route.name === "settings" || route.name === "wiki"
+              route.name === "settings" ||
+              route.name === "wiki" ||
+              route.name === "memory"
                 ? "var(--fg)"
                 : undefined,
           }}

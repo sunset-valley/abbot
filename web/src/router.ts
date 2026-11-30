@@ -7,7 +7,9 @@ export type Route =
   | { name: "room"; id: string }
   | { name: "settings"; section?: string }
   | { name: "wiki"; path: string }
-  | { name: "search"; q: string };
+  | { name: "memory"; agentId: string; path: string }
+  | { name: "search"; q: string }
+  | { name: "routines"; roomId: string };
 
 export function parseRoute(path: string, search = ""): Route {
   if (path === "/search")
@@ -15,6 +17,18 @@ export function parseRoute(path: string, search = ""): Route {
   const room = /^\/rooms\/([^/]+)$/.exec(path);
   if (room) return { name: "room", id: decodeURIComponent(room[1]) };
   if (path === "/settings") return { name: "settings" };
+  if (path === "/routines")
+    return {
+      name: "routines",
+      roomId: new URLSearchParams(search).get("room") ?? "",
+    };
+  const memory = /^\/agents\/([^/]+)\/memory(?:\/(.*))?$/.exec(path);
+  if (memory)
+    return {
+      name: "memory",
+      agentId: decodeURIComponent(memory[1]),
+      path: decodeURIComponent(memory[2] ?? ""),
+    };
   const section = /^\/settings\/([a-z-]+)$/.exec(path);
   if (section) return { name: "settings", section: section[1] };
   if (path === "/wiki" || path.startsWith("/wiki/"))
