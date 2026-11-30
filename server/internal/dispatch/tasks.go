@@ -82,6 +82,12 @@ func ready(t store.Task, byNum map[int]store.Task, members map[string]store.Agen
 // whose assignee's computer is offline waits for it to reconnect. A paused
 // room wakes nobody until the owner writes.
 func (d *Dispatcher) WakeReady(ctx context.Context, roomID string) {
+	d.wakeReady(ctx, roomID, nil)
+}
+
+// wakeReady is WakeReady; from is the running turn whose tool call made the
+// tasks ready, if any: it remembers whom it handed a task to.
+func (d *Dispatcher) wakeReady(ctx context.Context, roomID string, from *turn) {
 	room, err := d.store.GetRoom(ctx, roomID)
 	if err != nil || room.IsDM() || room.Archived {
 		return
@@ -123,6 +129,12 @@ func (d *Dispatcher) WakeReady(ctx context.Context, roomID string) {
 		}
 		d.queued[t.ID] = true
 		delete(d.offlineNoted, t.ID)
+		if from != nil {
+			if from.handed == nil {
+				from.handed = map[string]bool{}
+			}
+			from.handed[agent.ID] = true
+		}
 		d.mu.Unlock()
 		d.postSystem(ctx, room.ID, fmt.Sprintf("#%d → @%s: %s", t.Num, agent.Name, t.Title))
 		d.wakeAgent(agent.ID, room.ID, wake{hop: 1, auto: true, tasks: []string{t.ID}})
@@ -346,6 +358,11 @@ func (d *Dispatcher) checkTask(ctx context.Context, room store.Room, t store.Tas
 // CreateTask adds a task to a room's board and wakes it if ready. by names
 // who created it ("owner" or the agent's name).
 func (d *Dispatcher) CreateTask(ctx context.Context, room store.Room, in TaskInput, by string) (store.Task, error) {
+	return d.createTask(ctx, room, in, by, nil)
+}
+
+// createTask is CreateTask; from is the turn whose tool call creates it.
+func (d *Dispatcher) createTask(ctx context.Context, room store.Room, in TaskInput, by string, from *turn) (store.Task, error) {
 	all, err := d.store.RoomTasks(ctx, room.ID)
 	if err != nil {
 		return store.Task{}, err
@@ -361,13 +378,18 @@ func (d *Dispatcher) CreateTask(ctx context.Context, room store.Room, in TaskInp
 		return store.Task{}, err
 	}
 	d.publishTasks(room.ID)
-	d.WakeReady(ctx, room.ID)
+	d.wakeReady(ctx, room.ID, from)
 	return t, nil
 }
 
 // UpdateTask changes a task, then hands off: tasks that became ready wake,
 // and the owner hears when the whole board is done.
 func (d *Dispatcher) UpdateTask(ctx context.Context, room store.Room, num int, p TaskPatch) (store.Task, error) {
+	return d.updateTask(ctx, room, num, p, nil)
+}
+
+// updateTask is UpdateTask; from is the turn whose tool call changes it.
+func (d *Dispatcher) updateTask(ctx context.Context, room store.Room, num int, p TaskPatch, from *turn) (store.Task, error) {
 	all, err := d.store.RoomTasks(ctx, room.ID)
 	if err != nil {
 		return store.Task{}, err
@@ -413,7 +435,7 @@ func (d *Dispatcher) UpdateTask(ctx context.Context, room store.Room, num int, p
 	if before.Open() && !t.Open() && !slices.ContainsFunc(all, store.Task.Open) {
 		d.postSystem(ctx, room.ID, fmt.Sprintf("All %d tasks on the board are done.", len(all)))
 	}
-	d.WakeReady(ctx, room.ID)
+	d.wakeReady(ctx, room.ID, from)
 	return t, nil
 }
 

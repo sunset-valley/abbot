@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -287,11 +289,102 @@ func wikiLine(dir string) string {
 		"It is read-only; the librarian writes it from conversations.)"
 }
 
+// memoryInline caps the memory text put in the prompt. Four KB is about a
+// thousand tokens per turn: room for a full index and a few short pages,
+// small next to the rest of a turn, and a nudge to keep the index terse.
+const memoryInline = 4 << 10
+
+// memoryLine tells the agent where its memory is and puts what it holds in
+// the prompt, so the agent applies it without first deciding to look. When
+// every page fits under memoryInline they are all inlined, index.md first;
+// otherwise only index.md is, cut at memoryInline. Nothing is inlined when
+// index.md is missing or empty.
 func memoryLine(dir string) string {
-	return "\n\n(Your own memory: notes only you keep, at " + dir + ". Read index.md there first. " +
-		"When you learn something worth keeping for later conversations (the owner's preferences for your kind of work, " +
+	const keep = "When you learn something worth keeping for later conversations (the owner's preferences for your kind of work, " +
 		"lessons, your own notes), write it there in Markdown and keep index.md listing every page with one line each. " +
-		"Never write secrets.)"
+		"Never write secrets."
+	index, _ := os.ReadFile(filepath.Join(dir, "index.md"))
+	if strings.TrimSpace(string(index)) == "" {
+		return "\n\n(Your own memory: notes only you keep, at " + dir + ". Its index.md is empty so far. " + keep + ")"
+	}
+	pages, all := memoryPages(dir)
+	var b strings.Builder
+	b.WriteString("\n\n(Your own memory: notes only you keep, at " + dir + ". ")
+	switch {
+	case all:
+		b.WriteString("All its pages are below; apply them without being asked. ")
+	default:
+		b.WriteString("Its index.md is below; apply what it holds without being asked, and read the pages it lists when they could help. ")
+		text, cut := truncate(string(index), memoryInline)
+		if cut {
+			b.WriteString("The index is longer than the " + fmt.Sprint(memoryInline/1024) + " KB shown, so read index.md for the rest. ")
+		}
+		pages = []memoryPage{{"index.md", text}}
+	}
+	b.WriteString(keep + ")")
+	for _, p := range pages {
+		b.WriteString("\n\n<memory-page path=\"" + p.name + "\">\n" + strings.TrimSpace(p.text) + "\n</memory-page>")
+	}
+	return b.String()
+}
+
+type memoryPage struct{ name, text string }
+
+// memoryPages reads the Markdown pages of a memory folder, index.md first,
+// and reports whether they all fit in memoryInline together. It stops
+// reading once they do not.
+func memoryPages(dir string) ([]memoryPage, bool) {
+	var pages []memoryPage
+	size := 0
+	err := filepath.WalkDir(dir, func(path string, e os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(e.Name(), ".") && path != dir {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			return nil
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if size += int(info.Size()); size > memoryInline {
+			return filepath.SkipAll
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		pages = append(pages, memoryPage{filepath.ToSlash(rel), string(data)})
+		return nil
+	})
+	if err != nil || size > memoryInline {
+		return nil, false
+	}
+	sort.SliceStable(pages, func(i, j int) bool { return pages[i].name == "index.md" && pages[j].name != "index.md" })
+	return pages, true
+}
+
+// truncate cuts s to at most n bytes, at the last line break if there is
+// one in the second half, and never inside a UTF-8 character.
+func truncate(s string, n int) (string, bool) {
+	if len(s) <= n {
+		return s, false
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	s = s[:n]
+	if i := strings.LastIndexByte(s, '\n'); i > n/2 {
+		s = s[:i]
+	}
+	return s, true
 }
 
 // maxShot keeps a live-view JPEG well inside the daemon frame limit.
