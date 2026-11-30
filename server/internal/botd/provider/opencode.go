@@ -178,9 +178,79 @@ func (OpenCode) Run(ctx context.Context, req Request, emit func(Event)) (Result,
 		"OPENCODE_CONFIG_CONTENT="+openCodeConfig(req),
 		"OPENCODE_DISABLE_AUTOUPDATE=1",
 	)
-	return runStreaming(ctx, bin, openCodeArgs(req), req, "opencode", func(r io.Reader) (*Result, error) {
-		return parseOpenCodeStream(r, emit)
+	return runOpenCodeTurn(req, emit, func(req Request) (openCodeTurn, error) {
+		var turn openCodeTurn
+		_, err := runStreaming(ctx, bin, openCodeArgs(req), req, "opencode", func(r io.Reader) (*Result, error) {
+			t, err := readOpenCodeStream(r, emit)
+			if err != nil || t == nil {
+				return nil, err
+			}
+			turn = *t
+			return &Result{}, nil
+		})
+		return turn, err
 	})
+}
+
+// openCodePatchRetry is sent when a reply printed a patch instead of
+// applying it.
+const openCodePatchRetry = "Your last reply printed an apply_patch block (*** Begin Patch ... *** End Patch) as text instead of calling your patch tool, so no file was changed. Apply that change now with your patch tool, then give your real reply to the previous message, without the patch text."
+
+// runOpenCodeTurn runs a turn and, once, resumes its session when the
+// reply printed a patch instead of applying it (GPT models sometimes write
+// the apply_patch envelope as reply text). The retry's reply is posted when
+// it called a file tool, so its text says what happened; otherwise (it
+// failed, said nothing, or the patch was meant to be shown) the first reply
+// is. Usage covers every run made.
+func runOpenCodeTurn(req Request, emit func(Event), run func(Request) (openCodeTurn, error)) (Result, error) {
+	first, err := run(req)
+	if err != nil {
+		return Result{}, err
+	}
+	if !printedPatch(first.text, first.edited) {
+		return first.result(), nil
+	}
+	retry := req
+	retry.Session, retry.Prompt = first.session, openCodePatchRetry
+	emit(Event{Text: "\n\n"})
+	second, err := run(retry)
+	if errors.Is(err, ErrCancelled) {
+		return Result{}, err
+	}
+	if err != nil {
+		return first.result(), nil
+	}
+	out := first
+	out.usage = first.usage.add(second.usage)
+	if second.fileTool && strings.TrimSpace(second.text) != "" {
+		out.text = second.text
+	}
+	return out.result(), nil
+}
+
+// openCodeFileTools are the tools that write files.
+var openCodeFileTools = map[string]bool{"patch": true, "edit": true, "write": true}
+
+// printedPatch reports whether a reply holds an apply_patch envelope (a
+// "*** Begin Patch" line, a file header line, then "*** End Patch") although
+// the turn changed no file.
+func printedPatch(text string, edited bool) bool {
+	if edited {
+		return false
+	}
+	stage := 0
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "*** Begin Patch":
+			stage = 1
+		case stage == 1 && (strings.HasPrefix(line, "*** Add File:") || strings.HasPrefix(line, "*** Update File:") || strings.HasPrefix(line, "*** Delete File:")):
+			stage = 2
+		case stage == 2 && line == "*** End Patch":
+			return true
+		}
+	}
+	return false
 }
 
 type openCodeTokens struct {
@@ -197,9 +267,12 @@ type openCodeLine struct {
 	Type      string `json:"type"`
 	SessionID string `json:"sessionID"`
 	Part      *struct {
-		Type   string          `json:"type"`
-		Text   string          `json:"text"`
-		Tool   string          `json:"tool"`
+		Type  string `json:"type"`
+		Text  string `json:"text"`
+		Tool  string `json:"tool"`
+		State *struct {
+			Status string `json:"status"`
+		} `json:"state"`
 		Cost   float64         `json:"cost"`
 		Tokens *openCodeTokens `json:"tokens"`
 	} `json:"part"`
@@ -220,15 +293,47 @@ type openCodeUsage struct {
 	Cost       float64 `json:"cost,omitempty"`
 }
 
-// parseOpenCodeStream reads the JSON events. OpenCode sends whole text
+func (u openCodeUsage) add(v openCodeUsage) openCodeUsage {
+	return openCodeUsage{
+		Input: u.Input + v.Input, Output: u.Output + v.Output,
+		CacheRead: u.CacheRead + v.CacheRead, CacheWrite: u.CacheWrite + v.CacheWrite,
+		Thinking: u.Thinking + v.Thinking, Cost: u.Cost + v.Cost,
+	}
+}
+
+// openCodeTurn is one finished run. fileTool is whether it called a file
+// tool at all, edited whether one of those calls succeeded.
+type openCodeTurn struct {
+	session  string
+	text     string
+	usage    openCodeUsage
+	fileTool bool
+	edited   bool
+}
+
+func (t openCodeTurn) result() Result {
+	raw, _ := json.Marshal(t.usage)
+	return Result{Session: t.session, Text: t.text, Usage: raw}
+}
+
+// parseOpenCodeStream reads the JSON events into a Result.
+func parseOpenCodeStream(r io.Reader, emit func(Event)) (*Result, error) {
+	t, err := readOpenCodeStream(r, emit)
+	if err != nil || t == nil {
+		return nil, err
+	}
+	res := t.result()
+	return &res, nil
+}
+
+// readOpenCodeStream reads the JSON events. OpenCode sends whole text
 // parts and finished tool calls, one step at a time, and no final result
 // line: the reply ends when the stream does.
-func parseOpenCodeStream(r io.Reader, emit func(Event)) (*Result, error) {
+func readOpenCodeStream(r io.Reader, emit func(Event)) (*openCodeTurn, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 16<<20)
-	var session string
+	var turn openCodeTurn
 	var texts []string
-	var usage openCodeUsage
 	steps := 0
 	for sc.Scan() {
 		var line openCodeLine
@@ -245,9 +350,9 @@ func parseOpenCodeStream(r io.Reader, emit func(Event)) (*Result, error) {
 			}
 			return nil, errors.New("opencode: " + msg)
 		}
-		if line.SessionID != "" && session == "" {
-			session = line.SessionID
-			emit(Event{Session: session})
+		if line.SessionID != "" && turn.session == "" {
+			turn.session = line.SessionID
+			emit(Event{Session: turn.session})
 		}
 		if line.Part == nil {
 			continue
@@ -267,24 +372,30 @@ func parseOpenCodeStream(r io.Reader, emit func(Event)) (*Result, error) {
 				emit(Event{Tool: &Tool{Name: line.Part.Tool, State: "start"}})
 				emit(Event{Tool: &Tool{Name: line.Part.Tool, State: "done"}})
 			}
+			if openCodeFileTools[line.Part.Tool] {
+				turn.fileTool = true
+				if line.Part.State != nil && line.Part.State.Status == "completed" {
+					turn.edited = true
+				}
+			}
 		case "step_finish":
 			steps++
-			usage.Cost += line.Part.Cost
+			turn.usage.Cost += line.Part.Cost
 			if t := line.Part.Tokens; t != nil {
-				usage.Input += t.Input
-				usage.Output += t.Output
-				usage.Thinking += t.Reasoning
-				usage.CacheRead += t.Cache.Read
-				usage.CacheWrite += t.Cache.Write
+				turn.usage.Input += t.Input
+				turn.usage.Output += t.Output
+				turn.usage.Thinking += t.Reasoning
+				turn.usage.CacheRead += t.Cache.Read
+				turn.usage.CacheWrite += t.Cache.Write
 			}
 		}
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
-	if session == "" || steps == 0 {
+	if turn.session == "" || steps == 0 {
 		return nil, nil
 	}
-	raw, _ := json.Marshal(usage)
-	return &Result{Session: session, Text: strings.Join(texts, "\n\n"), Usage: raw}, nil
+	turn.text = strings.Join(texts, "\n\n")
+	return &turn, nil
 }
