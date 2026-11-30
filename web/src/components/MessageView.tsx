@@ -84,8 +84,21 @@ export function MessageView({
     </div>
   );
 
+  const time = (
+    <time
+      className="meta"
+      dateTime={m.created_at}
+      title={new Date(m.created_at).toLocaleString()}
+    >
+      {clock(m.created_at)}
+    </time>
+  );
+
+  // Agent messages show the time in the header; a follow-up without one
+  // shows it first in the footer, before the hover-only buttons.
   const foot = (
     <div className="msg-foot">
+      {!isOwner && cont && time}
       {isOwner && m.source === "slack" && (
         <span className="msg-flag">via Slack</span>
       )}
@@ -120,9 +133,7 @@ export function MessageView({
           </button>
         )}
       </span>
-      <time className="meta" dateTime={m.created_at}>
-        {clock(m.created_at)}
-      </time>
+      {isOwner && time}
     </div>
   );
 
@@ -209,12 +220,16 @@ export function MessageView({
             >
               {m.author_name}
             </span>
-            {agent && (
-              <span className="meta">
-                {agent.provider}
-                {agent.model && ` · ${agent.model}`}
-              </span>
-            )}
+            <span className="meta">
+              {agent && (
+                <>
+                  {agent.provider}
+                  {agent.model && ` · ${agent.model}`}
+                  {" · "}
+                </>
+              )}
+              {time}
+            </span>
           </div>
         )}
         {body}

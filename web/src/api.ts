@@ -257,6 +257,7 @@ export interface TurnRecord {
   agent_id: string;
   message_id: string;
   status: "running" | "complete" | "failed" | "cancelled";
+  usage: { input_tokens?: number; output_tokens?: number } | null;
   tools: string[];
   created_at: string;
   finished_at: string | null;

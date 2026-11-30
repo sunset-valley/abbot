@@ -364,8 +364,7 @@ function ActivitySection() {
                   <span className="row-title">{name(u.agent_id)}</span>
                   <span className="row-sub">
                     {u.turns} turns{u.failed > 0 && ` · ${u.failed} failed`}
-                    {u.last_at &&
-                      ` · last ${new Date(u.last_at).toLocaleString()}`}
+                    {u.last_at && ` · last ${shortTime(u.last_at)}`}
                   </span>
                 </span>
                 <span className="meta num">
@@ -390,6 +389,8 @@ function ActivitySection() {
                       {name(t.agent_id)}
                     </strong>{" "}
                     in {room(t.room_id)} · {t.status}
+                    {t.usage?.input_tokens != null &&
+                      ` · ${tokens(t.usage.input_tokens)} in · ${tokens(t.usage.output_tokens ?? 0)} out`}
                   </span>
                   {t.tools.length > 0 && (
                     <span className="row-sub trunc">
@@ -397,8 +398,11 @@ function ActivitySection() {
                     </span>
                   )}
                 </span>
-                <span className="meta">
-                  {new Date(t.created_at).toLocaleString()}
+                <span
+                  className="meta"
+                  title={new Date(t.created_at).toLocaleString()}
+                >
+                  {shortTime(t.created_at)}
                 </span>
               </div>
             ))}
