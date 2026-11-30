@@ -212,3 +212,26 @@ func TestRoomBudget(t *testing.T) {
 		t.Fatalf("after the owner wrote: %s", s3.Prompt)
 	}
 }
+
+// TestTaskHandOffMention: a turn that hands a task to an agent and then
+// addresses that agent in its reply ("@Writer, #2 is ready") wakes it once,
+// for the task, not a second time for the mention.
+func TestTaskHandOffMention(t *testing.T) {
+	te := newTaskEnv(t, "Lead", "Writer")
+	te.do("POST", "/api/rooms/"+te.room.ID+"/messages", map[string]string{"body": "@Lead make #1 for you, #2 after it for the writer, and do #1"}, nil)
+	lead := te.daemon.expectStart()
+	te.tool(lead.TurnID, "task_create", `{"title":"Outline","assignee":"Lead"}`)
+	te.tool(lead.TurnID, "task_create", `{"title":"Draft","assignee":"Writer","depends_on":[1]}`)
+	te.tool(lead.TurnID, "task_update", `{"task":1,"status":"done","result":"outline.md"}`)
+	write := te.daemon.expectStart()
+	if write.Agent.Name != "Writer" || !strings.Contains(write.Prompt, "task #2: Draft") {
+		t.Fatalf("writer start %+v", write)
+	}
+	te.done(lead.TurnID, "Board set up and #1 is done. @Writer, task #2 is ready for you.")
+	te.waitBody("task #2 is ready for you")
+	te.tool(write.TurnID, "task_update", `{"task":2,"status":"done","result":"draft.md"}`)
+	te.done(write.TurnID, "The draft is in draft.md.")
+	te.waitBody("All 2 tasks on the board are done.")
+	// Neither the Writer (mentioned) nor the Lead (its done #1) runs again.
+	te.daemon.expectNothing()
+}

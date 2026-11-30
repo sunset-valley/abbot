@@ -169,11 +169,11 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		if err != nil {
 			return "", err
 		}
-		t, err := d.CreateTask(ctx, room, TaskInput{Title: a.Title, Detail: a.Detail, Assignee: assignee, Deps: a.DependsOn}, agent.Name)
+		task, err := d.createTask(ctx, room, TaskInput{Title: a.Title, Detail: a.Detail, Assignee: assignee, Deps: a.DependsOn}, agent.Name, t)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Created #%d.", t.Num), nil
+		return fmt.Sprintf("Created #%d.", task.Num), nil
 	case "task_update":
 		var a struct {
 			Task     int     `json:"task"`
@@ -193,11 +193,11 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 			}
 			p.Assignee = &id
 		}
-		t, err := d.UpdateTask(ctx, room, a.Task, p)
+		task, err := d.updateTask(ctx, room, a.Task, p, t)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Updated #%d: %s.", t.Num, t.Status), nil
+		return fmt.Sprintf("Updated #%d: %s.", task.Num, task.Status), nil
 	case "routine_list", "routine_create", "routine_update", "routine_delete":
 		return d.routineTool(ctx, t, room, agent, name, args)
 	}

@@ -90,6 +90,7 @@ type turn struct {
 	auto       bool   // the room started it (an agent's mention, a task), not the owner
 	mention    bool   // a message asked for it (not only tasks)
 	tasks      []string
+	handed     map[string]bool // agents this turn's tool calls handed a ready task to
 
 	// A routine run instead of a reply to the conversation.
 	routine   string
@@ -673,14 +674,19 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 }
 
 // routeAgentMentions starts turns for the other agents an agent's reply
-// addresses, one hop further down the chain.
+// addresses, one hop further down the chain. An agent the turn already
+// handed a ready task to is not woken again: its task turn is the answer
+// (a reply saying "@writer, #2 is ready" would otherwise cost a second one).
 func (d *Dispatcher) routeAgentMentions(t *turn, body string) {
 	agents, err := d.store.RoomAgents(context.Background(), t.roomID)
 	if err != nil {
 		return
 	}
+	d.mu.Lock()
+	handed := t.handed
+	d.mu.Unlock()
 	for _, a := range Mentions(body, agents) {
-		if a.ID != t.agentID {
+		if a.ID != t.agentID && !handed[a.ID] {
 			d.request(a.ID, t.roomID, t.hop+1)
 		}
 	}
