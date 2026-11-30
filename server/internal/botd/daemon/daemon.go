@@ -177,12 +177,7 @@ func (d *Daemon) detect(ctx context.Context) []protocol.ProviderStatus {
 	wg.Wait()
 	chrome := d.Executable != "" && browser.Installed()
 	for i := range out {
-		if pt, ok := d.Providers[i].(interface{ BrowserPerTurn() bool }); ok && !pt.BrowserPerTurn() {
-			// agy's print mode only reads MCP servers from its global config.
-			out[i].Browser = chrome && browser.AgyRegistered()
-		} else {
-			out[i].Browser = chrome
-		}
+		out[i].Browser = chrome
 	}
 	return out
 }
@@ -281,24 +276,16 @@ func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 	d.send(protocol.TypeBrowserDone, res)
 }
 
-// browserFor describes the browser MCP server for one turn. Codex and Claude
-// get the agent and room as arguments; agy, whose MCP config is global, gets
-// them through the environment.
-func (d *Daemon) browserFor(agentID, dir string) (*provider.MCPServer, []string) {
+// browserFor describes the browser MCP server for one turn; the agent and
+// room are passed as arguments.
+func (d *Daemon) browserFor(agentID, dir string) *provider.MCPServer {
 	if d.Executable == "" {
-		return nil, nil
+		return nil
 	}
-	home := d.chrome().Home
-	srv := &provider.MCPServer{
+	return &provider.MCPServer{
 		Command: d.Executable,
-		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", home},
+		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", d.chrome().Home},
 	}
-	env := []string{
-		browser.EnvAgent + "=" + agentID,
-		browser.EnvDir + "=" + dir,
-		browser.EnvHome + "=" + home,
-	}
-	return srv, env
 }
 
 func (d *Daemon) send(typ string, data any) {
@@ -395,7 +382,7 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		}
 		req := provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Effort: m.Agent.Effort, Dir: dir}
 		if !wiki {
-			req.Browser, req.Env = d.browserFor(m.Agent.ID, dir)
+			req.Browser = d.browserFor(m.Agent.ID, dir)
 			if wikiDir, ok := d.syncWiki(turnCtx, client); ok {
 				req.ExtraDirs = []string{wikiDir}
 				req.Prompt += "\n\n(Your long-term memory is a wiki of what earlier conversations established, at " + wikiDir +

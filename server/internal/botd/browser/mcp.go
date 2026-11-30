@@ -17,14 +17,6 @@ import (
 // mcp__bot-browser__browser_navigate and so on.
 const ServerName = "bot-browser"
 
-// Environment botd sets on agy, whose global MCP config cannot carry
-// per-turn arguments; the MCP server inherits it.
-const (
-	EnvAgent = "BOT_AGENT_ID"
-	EnvDir   = "BOT_ROOM_DIR"
-	EnvHome  = "BOTD_HOME"
-)
-
 // MCP serves the browser tools to a provider CLI over stdio (newline-delimited
 // JSON-RPC, the MCP stdio transport). The CLI starts one per turn.
 type MCP struct {

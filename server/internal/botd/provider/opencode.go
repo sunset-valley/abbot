@@ -156,7 +156,7 @@ type openCodeLine struct {
 }
 
 // openCodeUsage is a reply's usage summed over its steps, under the names
-// the server reads (input excludes cache reads, as with Claude).
+// the server reads (input excludes cache reads).
 type openCodeUsage struct {
 	Input      int     `json:"input_tokens"`
 	Output     int     `json:"output_tokens"`
