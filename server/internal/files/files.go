@@ -187,6 +187,15 @@ func (s *Store) Write(roomID, p string, r io.Reader) (File, error) {
 	return describe(abs, clean)
 }
 
+// RemoveRoom deletes a room's whole folder, files and revisions, for a room
+// that is gone.
+func (s *Store) RemoveRoom(roomID string) error {
+	if roomID == "" || strings.ContainsAny(roomID, `/\.`) {
+		return ErrInvalidPath
+	}
+	return os.RemoveAll(filepath.Join(s.root, roomID))
+}
+
 // Delete removes a file, keeping its last content as a revision.
 func (s *Store) Delete(roomID, p string) error {
 	abs, clean, err := s.abs(roomID, p)

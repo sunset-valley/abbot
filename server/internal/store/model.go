@@ -85,37 +85,103 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 
 // ---- Rooms ----
 
-// Room is a conversation.
+// Room kinds: an ordinary room, or the owner's direct messages with one agent.
+const (
+	KindRoom = "room"
+	KindDM   = "dm"
+)
+
+// Room is a conversation: a room, or a DM (kind "dm") with AgentID set.
 type Room struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
+	Kind      string    `json:"kind"`
+	AgentID   string    `json:"agent_id,omitempty"` // the DM's agent
 	Archived  bool      `json:"archived"`
 	Memory    bool      `json:"memory"` // the librarian reads this room
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// IsDM reports whether the room is a direct message.
+func (r Room) IsDM() bool { return r.Kind == KindDM }
+
+// Label is how lists name the room: its name, or "DM with <agent>".
+func (r Room) Label() string {
+	if r.IsDM() {
+		return "DM with " + r.Name
+	}
+	return r.Name
+}
+
+const roomColumns = `id, name, kind, COALESCE(agent_id, ''), archived, memory, created_at`
+
+func scanRoom(scan func(...any) error) (Room, error) {
+	var r Room
+	var created string
+	if err := scan(&r.ID, &r.Name, &r.Kind, &r.AgentID, &r.Archived, &r.Memory, &created); err != nil {
+		return Room{}, notFound(err)
+	}
+	r.CreatedAt = parseTime(created)
+	return r, nil
+}
+
 // CreateRoom inserts a room.
 func (s *Store) CreateRoom(ctx context.Context, name string) (Room, error) {
-	r := Room{ID: ids.New("room"), Name: name, Memory: true, CreatedAt: time.Now().UTC()}
+	r := Room{ID: ids.New("room"), Name: name, Kind: KindRoom, Memory: true, CreatedAt: time.Now().UTC()}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO rooms (id, name, created_at) VALUES (?, ?, ?)`, r.ID, r.Name, formatTime(r.CreatedAt))
 	return r, err
 }
 
-// ListRooms returns all rooms, newest first.
+// FindDM returns the agent's DM if it has been opened, or ErrNotFound.
+func (s *Store) FindDM(ctx context.Context, agentID string) (Room, error) {
+	return scanRoom(s.DB.QueryRowContext(ctx, `SELECT `+roomColumns+` FROM rooms WHERE kind = 'dm' AND agent_id = ?`, agentID).Scan)
+}
+
+// DM returns the agent's direct-message room, creating it (with the agent
+// as its one member) the first time.
+func (s *Store) DM(ctx context.Context, agentID string) (Room, error) {
+	if r, err := s.FindDM(ctx, agentID); err == nil || !errors.Is(err, ErrNotFound) {
+		return r, err
+	}
+	agent, err := s.GetAgent(ctx, agentID)
+	if err != nil {
+		return Room{}, err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Room{}, err
+	}
+	defer tx.Rollback()
+	id := ids.New("room")
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO rooms (id, name, kind, agent_id, created_at) VALUES (?, ?, 'dm', ?, ?)`,
+		id, agent.Name, agent.ID, formatTime(time.Now().UTC()))
+	if err != nil {
+		return Room{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO room_agents (room_id, agent_id) VALUES (?, ?)`, id, agent.ID); err != nil {
+			return Room{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Room{}, err
+	}
+	return s.FindDM(ctx, agentID)
+}
+
+// ListRooms returns all rooms and DMs, newest first.
 func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, archived, memory, created_at FROM rooms ORDER BY created_at DESC`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+roomColumns+` FROM rooms ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Room{}
 	for rows.Next() {
-		var r Room
-		var created string
-		if err := rows.Scan(&r.ID, &r.Name, &r.Archived, &r.Memory, &created); err != nil {
+		r, err := scanRoom(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
-		r.CreatedAt = parseTime(created)
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -123,11 +189,7 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 
 // GetRoom returns one room.
 func (s *Store) GetRoom(ctx context.Context, id string) (Room, error) {
-	var r Room
-	var created string
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, archived, memory, created_at FROM rooms WHERE id = ?`, id).Scan(&r.ID, &r.Name, &r.Archived, &r.Memory, &created)
-	r.CreatedAt = parseTime(created)
-	return r, notFound(err)
+	return scanRoom(s.DB.QueryRowContext(ctx, `SELECT `+roomColumns+` FROM rooms WHERE id = ?`, id).Scan)
 }
 
 // UpdateRoom changes a room's name and archived flag.
@@ -325,10 +387,14 @@ func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 func (s *Store) UpdateAgent(ctx context.Context, a Agent) error {
 	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, system_prompt = ?, provider = ?, model = ? WHERE id = ?`,
 		a.Name, a.Avatar, a.SystemPrompt, a.Provider, a.Model, a.ID))
-	return conflict(err)
+	if err != nil {
+		return conflict(err)
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE rooms SET name = ? WHERE kind = 'dm' AND agent_id = ?`, a.Name, a.ID)
+	return err
 }
 
-// DeleteAgent removes an agent; its past messages stay.
+// DeleteAgent removes an agent and its DM; its messages in rooms stay.
 func (s *Store) DeleteAgent(ctx context.Context, id string) error {
 	return affected(s.DB.ExecContext(ctx, `DELETE FROM agents WHERE id = ?`, id))
 }

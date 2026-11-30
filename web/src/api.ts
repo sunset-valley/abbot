@@ -3,6 +3,10 @@
 export interface Room {
   id: string;
   name: string;
+  /** "dm" is the owner's direct messages with one agent. */
+  kind: "room" | "dm";
+  /** The DM's agent. */
+  agent_id?: string;
   archived: boolean;
   /** Whether the librarian reads this room into the wiki. */
   memory: boolean;
@@ -212,6 +216,9 @@ export const api = {
 
   rooms: () => request<Room[]>("GET", "/api/rooms"),
   createRoom: (name: string) => request<Room>("POST", "/api/rooms", { name }),
+  /** The agent's DM, opened on first use. */
+  agentDM: (agentId: string) =>
+    request<Room>("GET", `/api/agents/${agentId}/dm`),
   updateRoom: (
     id: string,
     patch: { name?: string; archived?: boolean; memory?: boolean },

@@ -190,6 +190,30 @@ pre {
   flex: 1;
 }
 
+.sidebar-heading {
+  margin: 8px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.dm-list {
+  flex: 0 1 auto;
+  max-height: 40%;
+}
+
+.dm-list a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dm-list .presence {
+  margin-top: 0;
+}
+
 .room-list a,
 .sidebar-foot a {
   display: block;
@@ -733,6 +757,10 @@ pre {
 .wiki-history ul {
   list-style: none;
   padding: 0;
+}
+
+.notice-text {
+  color: var(--accent);
 }
 
 .notice {

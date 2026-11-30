@@ -168,16 +168,21 @@ func Mentions(body string, agents []store.Agent) []store.Agent {
 	return out
 }
 
-// PostOwnerMessage stores an owner message and starts turns for the agents it
-// mentions. A message without mentions wakes no agent.
+// PostOwnerMessage stores an owner message and wakes who should reply: the
+// agent of a DM, or the agents a room message mentions. A room message
+// without mentions wakes no agent.
 func (d *Dispatcher) PostOwnerMessage(ctx context.Context, roomID, body string) (store.Message, error) {
 	return d.PostOwner(ctx, store.Message{RoomID: roomID, Body: body})
 }
 
 // PostOwner saves an owner message with its source and files (from Slack)
-// and wakes the agents it mentions.
+// and wakes who should reply (see PostOwnerMessage).
 func (d *Dispatcher) PostOwner(ctx context.Context, in store.Message) (store.Message, error) {
 	roomID, body := in.RoomID, in.Body
+	room, err := d.store.GetRoom(ctx, roomID)
+	if err != nil {
+		return store.Message{}, err
+	}
 	m, err := d.store.InsertMessage(ctx, store.Message{
 		RoomID: roomID, AuthorKind: "owner", AuthorName: "owner", Body: body, Status: store.StatusComplete,
 		Source: in.Source, Files: in.Files,
@@ -186,6 +191,10 @@ func (d *Dispatcher) PostOwner(ctx context.Context, in store.Message) (store.Mes
 		return store.Message{}, err
 	}
 	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: m})
+	if room.IsDM() {
+		d.request(room.AgentID, roomID, 1)
+		return m, nil
+	}
 	agents, err := d.store.RoomAgents(ctx, roomID)
 	if err != nil {
 		return m, err
@@ -293,14 +302,23 @@ func (d *Dispatcher) start(t *turn) {
 // session also gets its role and the agent's own instructions.
 func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fresh bool) string {
 	var b strings.Builder
+	where := "the room"
 	if fresh {
-		b.WriteString("You are " + agent.Name + ", an AI agent in the chat room \"" + room.Name + "\". ")
-		b.WriteString("The room is a group chat between the owner and AI agents. ")
-		b.WriteString("Each message below is shown as \"name: text\". ")
-		b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
-		b.WriteString("in the language the owner writes in. Other agents can be addressed with @name.\n")
-		b.WriteString("Your working directory holds the room's shared files: read them when relevant, and save documents ")
-		b.WriteString("you produce there so the owner and other agents can use them. Refer to files by their path relative ")
+		if room.IsDM() {
+			where = "this conversation"
+			b.WriteString("You are " + agent.Name + ", an AI agent talking one to one with the owner in a direct message. ")
+			b.WriteString("Each message below is shown as \"name: text\". ")
+			b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
+			b.WriteString("in the language the owner writes in.\n")
+		} else {
+			b.WriteString("You are " + agent.Name + ", an AI agent in the chat room \"" + room.Name + "\". ")
+			b.WriteString("The room is a group chat between the owner and AI agents. ")
+			b.WriteString("Each message below is shown as \"name: text\". ")
+			b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
+			b.WriteString("in the language the owner writes in. Other agents can be addressed with @name.\n")
+		}
+		b.WriteString("Your working directory holds the shared files of " + where + ": read them when relevant, and save documents ")
+		b.WriteString("you produce there so the owner (and in a room, other agents) can use them. Refer to files by their path relative ")
 		b.WriteString("to that directory (for example notes/plan.md), never by absolute path or file:// link.\n")
 		b.WriteString("If you have the bot-browser tools (browser_navigate, browser_snapshot, browser_click and so on), they drive ")
 		b.WriteString("your own window of a real Chrome that shares the owner's signed-in sessions; prefer them over any other ")
@@ -308,9 +326,12 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 		if p := strings.TrimSpace(agent.SystemPrompt); p != "" {
 			b.WriteString("\nYour instructions:\n" + p + "\n")
 		}
-		b.WriteString("\nRecent messages in the room:\n")
+		b.WriteString("\nRecent messages in " + where + ":\n")
 	} else {
-		b.WriteString("New messages in the room since your last reply:\n")
+		if room.IsDM() {
+			where = "this conversation"
+		}
+		b.WriteString("New messages in " + where + " since your last reply:\n")
 	}
 	for _, m := range history {
 		if !fresh && m.AgentID == agent.ID {

@@ -8,12 +8,24 @@ export function mentionQuery(text: string, caret: number): string | null {
   return m ? m[1] : null;
 }
 
+/** Whether body @mentions one of the agents, matched like the server does. */
+export function mentionsAny(body: string, agents: Agent[]): boolean {
+  const names = new Set(agents.map((a) => a.name.toLowerCase()));
+  for (const m of body.matchAll(/(?:^|[^\w@])@([A-Za-z0-9][A-Za-z0-9_-]*)/g)) {
+    if (names.has(m[1].toLowerCase())) return true;
+  }
+  return false;
+}
+
 export function Composer({
   agents,
   onSend,
+  dm,
 }: {
   agents: Agent[];
   onSend: (body: string) => Promise<void>;
+  /** In a DM the agent answers every message, so no mentions are needed. */
+  dm?: boolean;
 }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -22,7 +34,12 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
 
-  const query = mentionQuery(text, caret);
+  const query = dm ? null : mentionQuery(text, caret);
+  const unaddressed =
+    !dm &&
+    agents.length > 0 &&
+    text.trim() !== "" &&
+    !mentionsAny(text, agents);
   const suggestions = useMemo(
     () =>
       query === null
@@ -110,9 +127,11 @@ export function Composer({
         ref={ref}
         rows={3}
         placeholder={
-          agents.length
-            ? `Message the room. @${agents[0].name} to ask an agent.`
-            : "Message the room"
+          dm
+            ? `Message ${agents[0]?.name ?? "the agent"}`
+            : agents.length
+              ? `Message the room. @${agents[0].name} to ask an agent.`
+              : "Message the room"
         }
         value={text}
         onChange={(e) => {
@@ -127,6 +146,10 @@ export function Composer({
       <div className="composer-bar">
         {error ? (
           <span className="error small">{error}</span>
+        ) : unaddressed ? (
+          <span className="notice-text small">
+            No @mention: no agent will reply to this.
+          </span>
         ) : (
           <span className="muted small">
             Enter to send, Shift+Enter for a new line

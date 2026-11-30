@@ -7,10 +7,13 @@ export function RoomMembers({
   roomId,
   members,
   onChange,
+  fixed,
 }: {
   roomId: string;
   members: Agent[];
   onChange: (agents: Agent[]) => void;
+  /** A DM: its one agent cannot be removed and no one can be added. */
+  fixed?: boolean;
 }) {
   const { agents, computers } = useData();
   const [pick, setPick] = useState("");
@@ -40,7 +43,7 @@ export function RoomMembers({
 
   return (
     <section className="members">
-      <h3>Agents</h3>
+      <h3>{fixed ? "Agent" : "Agents"}</h3>
       {members.length === 0 && (
         <p className="muted small">No agents in this room yet.</p>
       )}
@@ -71,18 +74,20 @@ export function RoomMembers({
               >
                 Browser
               </button>
-              <button
-                className="link small"
-                onClick={() => void remove(a.id)}
-                aria-label={`Remove ${a.name}`}
-              >
-                Remove
-              </button>
+              {!fixed && (
+                <button
+                  className="link small"
+                  onClick={() => void remove(a.id)}
+                  aria-label={`Remove ${a.name}`}
+                >
+                  Remove
+                </button>
+              )}
             </li>
           );
         })}
       </ul>
-      {candidates.length > 0 ? (
+      {fixed ? null : candidates.length > 0 ? (
         <div className="add-member">
           <select
             value={pick}

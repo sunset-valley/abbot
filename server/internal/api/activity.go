@@ -106,7 +106,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	names := map[string]string{}
 	for _, room := range rooms {
-		names[room.ID] = room.Name
+		names[room.ID] = room.Label()
 	}
 	msgs, err := s.Store.SearchMessages(r.Context(), q, 50)
 	if err != nil {
@@ -126,7 +126,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, f := range list {
 			if strings.Contains(strings.ToLower(f.Path), lower) && len(fileHits) < 50 {
-				fileHits = append(fileHits, fileHit{RoomID: room.ID, RoomName: room.Name, Path: f.Path})
+				fileHits = append(fileHits, fileHit{RoomID: room.ID, RoomName: room.Label(), Path: f.Path})
 			}
 		}
 	}

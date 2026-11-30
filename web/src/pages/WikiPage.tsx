@@ -211,7 +211,11 @@ function PageView({
     }
   }
 
-  const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
+  const roomName = (id: string) => {
+    const r = rooms.find((x) => x.id === id);
+    if (!r) return id;
+    return r.kind === "dm" ? `DM with ${r.name}` : r.name;
+  };
   const shown = viewing ?? page;
 
   if (missing && editing === null) {

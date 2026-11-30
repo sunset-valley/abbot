@@ -287,6 +287,30 @@ func TestBridge(t *testing.T) {
 	if n := slack.count("files.completeUploadExternal", func(map[string]string) bool { return true }); n != uploads {
 		t.Fatalf("files shared again: %d -> %d", uploads, n)
 	}
+	// A channel linked to Ada's DM wakes her without a mention; /bot rooms
+	// lists the DM apart from rooms, and a room name never matches a DM.
+	if r := reply(slack.send("slash_commands", map[string]string{"user_id": owner, "channel_id": "C2", "text": "link @ada"})); !strings.Contains(r, "direct messages with *Ada*") {
+		t.Fatalf("link DM reply %q", r)
+	}
+	if r := reply(slack.send("slash_commands", map[string]string{"user_id": owner, "channel_id": "C2", "text": "link @nobody"})); !strings.Contains(r, "No agent named") {
+		t.Fatalf("link unknown agent %q", r)
+	}
+	if r := reply(slack.send("slash_commands", map[string]string{"user_id": owner, "channel_id": "C2", "text": "rooms"})); !strings.Contains(r, "*Direct messages*\n• @Ada (linked here)") || !strings.Contains(r, "• Kitchen") {
+		t.Fatalf("rooms reply %q", r)
+	}
+	if r := reply(slack.send("slash_commands", map[string]string{"user_id": owner, "channel_id": "C3", "text": "link ada"})); !strings.Contains(r, "No room named") {
+		t.Fatalf("room name matched a DM: %q", r)
+	}
+	slack.send("events_api", map[string]any{"event": map[string]any{"type": "message", "channel": "C2", "channel_type": "channel", "user": owner, "ts": "3.1", "text": "no mention here"}})
+	select {
+	case start = <-daemon.starts:
+	case <-time.After(5 * time.Second):
+		t.Fatal("DM message started no turn")
+	}
+	if dmRoom, _ := st.FindDM(ctx, ada.ID); start.RoomID != dmRoom.ID {
+		t.Fatalf("turn in %s, want the DM %s", start.RoomID, dmRoom.ID)
+	}
+
 	if !b.Connected() {
 		t.Fatal("bridge should report connected")
 	}

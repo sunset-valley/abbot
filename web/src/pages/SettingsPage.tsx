@@ -496,7 +496,9 @@ function AgentRow({ agent, computer }: { agent: Agent; computer: Computer }) {
           className="link small danger"
           onClick={() => {
             if (
-              window.confirm(`Delete ${agent.name}? Its past messages stay.`)
+              window.confirm(
+                `Delete ${agent.name}? Its messages in rooms stay, but its direct messages and their files are deleted.`,
+              )
             ) {
               void api.deleteAgent(agent.id).then(refresh);
             }

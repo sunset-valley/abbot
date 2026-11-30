@@ -129,36 +129,47 @@ export function RoomPage({ roomId }: { roomId: string }) {
   if (!room) {
     return <p className="center muted">{error || "Room not found."}</p>;
   }
+  const dm = room.kind === "dm";
 
   return (
     <div className="room">
       <header className="room-head">
-        <h2>{room.name}</h2>
+        <h2>
+          {dm && members[0]?.avatar && (
+            <span className="avatar">{members[0].avatar}</span>
+          )}
+          {room.name}
+          {dm && <span className="muted small"> · direct message</span>}
+        </h2>
         <div className="actions">
           <button
             className="link panel-toggle"
             onClick={() => setPanelOpen((v) => !v)}
             aria-expanded={panelOpen}
           >
-            {panelOpen ? "Chat" : "Agents & files"}
+            {panelOpen ? "Chat" : dm ? "Agent & files" : "Agents & files"}
           </button>
           <button
             className="link"
             onClick={() => void toggleMemory()}
             title={
               room.memory
-                ? "The librarian adds what is said here to the wiki"
-                : "The librarian skips this room"
+                ? "The librarian adds what is said here to the shared wiki"
+                : "The librarian skips this conversation"
             }
           >
             {room.memory ? "Memory on" : "Memory off"}
           </button>
-          <button className="link" onClick={() => void rename()}>
-            Rename
-          </button>
-          <button className="link" onClick={() => void toggleArchive()}>
-            {room.archived ? "Unarchive" : "Archive"}
-          </button>
+          {!dm && (
+            <>
+              <button className="link" onClick={() => void rename()}>
+                Rename
+              </button>
+              <button className="link" onClick={() => void toggleArchive()}>
+                {room.archived ? "Unarchive" : "Archive"}
+              </button>
+            </>
+          )}
         </div>
       </header>
       <div className="room-body">
@@ -185,8 +196,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             )}
             {messages.length === 0 && (
               <p className="muted center">
-                No messages yet. Add agents on the right, then write @name to
-                ask one.
+                {dm
+                  ? `No messages yet. Write to ${room.name}; every message gets a reply.`
+                  : "No messages yet. Add agents on the right, then write @name to ask one."}
               </p>
             )}
             {messages.map((m) => (
@@ -204,7 +216,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               This room is archived. Unarchive it to post.
             </p>
           ) : (
-            <Composer agents={members} onSend={send} />
+            <Composer agents={members} onSend={send} dm={dm} />
           )}
         </div>
         <aside className={`side-panel ${panelOpen ? "open" : ""}`}>
@@ -212,6 +224,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
             roomId={roomId}
             members={members}
             onChange={setMembers}
+            fixed={dm}
           />
           <RoomFiles roomId={roomId} onOpen={setPreview} />
         </aside>

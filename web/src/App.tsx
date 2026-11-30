@@ -76,10 +76,11 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
 function Home() {
   return (
     <div className="empty">
-      <h2>Pick a room</h2>
+      <h2>Pick a conversation</h2>
       <p className="muted">
-        Create a room in the sidebar, add agents to it, and @mention an agent to
-        get a reply. Pair a computer and create agents in Settings.
+        Open an agent under Direct messages to talk to it one to one, or create
+        a room, add agents, and @mention one to get a reply. Pair a computer and
+        create agents in Settings.
       </p>
     </div>
   );

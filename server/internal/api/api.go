@@ -77,6 +77,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("POST /api/agents", s.owner(s.createAgent))
 	mux.HandleFunc("PATCH /api/agents/{id}", s.owner(s.updateAgent))
 	mux.HandleFunc("DELETE /api/agents/{id}", s.owner(s.deleteAgent))
+	mux.HandleFunc("GET /api/agents/{id}/dm", s.owner(s.agentDM))
 
 	mux.HandleFunc("POST /api/turns/{id}/cancel", s.owner(s.cancelTurn))
 
@@ -256,6 +257,10 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	if room.IsDM() && (req.Name != nil || req.Archived != nil) {
+		writeError(w, http.StatusConflict, "DM_FIXED", "a direct message cannot be renamed or archived")
+		return
+	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if name == "" || len(name) > 80 {
@@ -356,6 +361,10 @@ func (s *server) addRoomAgent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if room.IsDM() {
+		writeError(w, http.StatusConflict, "DM_MEMBERS_FIXED", "a direct message has exactly its own agent; start a room to bring in others")
+		return
+	}
 	agent, err := s.Store.GetAgent(r.Context(), r.PathValue("agent"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "no such agent")
@@ -371,6 +380,10 @@ func (s *server) addRoomAgent(w http.ResponseWriter, r *http.Request) {
 func (s *server) removeRoomAgent(w http.ResponseWriter, r *http.Request) {
 	room, ok := s.room(w, r)
 	if !ok {
+		return
+	}
+	if room.IsDM() {
+		writeError(w, http.StatusConflict, "DM_MEMBERS_FIXED", "a direct message has exactly its own agent; start a room to bring in others")
 		return
 	}
 	if err := s.Store.RemoveRoomAgent(r.Context(), room.ID, r.PathValue("agent")); err != nil {
@@ -550,8 +563,34 @@ func (s *server) updateAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a)
 }
 
+// deleteAgent removes the agent, its DM (by cascade) and the DM's files.
 func (s *server) deleteAgent(w http.ResponseWriter, r *http.Request) {
-	s.writeStoreResult(w, s.Store.DeleteAgent(r.Context(), r.PathValue("id")), "AGENT_NOT_FOUND")
+	id := r.PathValue("id")
+	dm, dmErr := s.Store.FindDM(r.Context(), id)
+	if err := s.Store.DeleteAgent(r.Context(), id); err != nil {
+		s.writeStoreResult(w, err, "AGENT_NOT_FOUND")
+		return
+	}
+	if dmErr == nil {
+		if err := s.Files.RemoveRoom(dm.ID); err != nil {
+			s.Logger.Warn("dm.files_remove_failed", "room_id", dm.ID, "error", err)
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// agentDM returns the agent's DM, opening it the first time.
+func (s *server) agentDM(w http.ResponseWriter, r *http.Request) {
+	room, err := s.Store.DM(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "no such agent")
+		return
+	}
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, room)
 }
 
 func (s *server) cancelTurn(w http.ResponseWriter, r *http.Request) {

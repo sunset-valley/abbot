@@ -106,7 +106,7 @@ func (b *Bridge) handle(ctx context.Context, env Envelope) any {
 
 // ---- Commands ----
 
-const help = "Commands:\n• `/bot link <room>`: link this channel or DM to a room\n• `/bot unlink`: remove the link\n• `/bot rooms`: list rooms\nThen write here and mention agents with @name."
+const help = "Commands:\n• `/bot link <room>`: link this channel or DM to a room\n• `/bot link @<agent>`: link it to your direct messages with that agent\n• `/bot unlink`: remove the link\n• `/bot rooms`: list rooms and direct messages\nThen write here; in a room, mention agents with @name."
 
 func (b *Bridge) command(ctx context.Context, user, channel, text string) string {
 	if user != b.OwnerID {
@@ -117,7 +117,10 @@ func (b *Bridge) command(ctx context.Context, user, channel, text string) string
 	switch strings.ToLower(verb) {
 	case "link":
 		if arg == "" {
-			return "Usage: `/bot link <room>`"
+			return "Usage: `/bot link <room>` or `/bot link @<agent>`"
+		}
+		if name, ok := strings.CutPrefix(arg, "@"); ok {
+			return b.linkDM(ctx, channel, name)
 		}
 		room, err := b.findRoom(ctx, arg)
 		if err != nil {
@@ -149,20 +152,54 @@ func (b *Bridge) command(ctx context.Context, user, channel, text string) string
 			return "Could not list rooms."
 		}
 		linked, _ := b.Store.SlackRoom(ctx, channel)
-		var lines []string
+		var roomLines, dmLines []string
 		for _, r := range rooms {
 			mark := ""
 			if r.ID == linked {
 				mark = " (linked here)"
 			}
-			lines = append(lines, "• "+r.Name+mark)
+			if r.IsDM() {
+				dmLines = append(dmLines, "• @"+r.Name+mark)
+			} else {
+				roomLines = append(roomLines, "• "+r.Name+mark)
+			}
 		}
-		if len(lines) == 0 {
-			return "No rooms yet. Create one in the web app."
+		if len(roomLines) == 0 && len(dmLines) == 0 {
+			return "No rooms yet. Create one in the web app, or link a direct message with `/bot link @<agent>`."
 		}
-		return strings.Join(lines, "\n")
+		var out []string
+		if len(roomLines) > 0 {
+			out = append(out, "*Rooms*\n"+strings.Join(roomLines, "\n"))
+		}
+		if len(dmLines) > 0 {
+			out = append(out, "*Direct messages*\n"+strings.Join(dmLines, "\n"))
+		}
+		return strings.Join(out, "\n")
 	}
 	return help
+}
+
+// linkDM links the channel to the owner's DM with the named agent, opening
+// the DM if needed.
+func (b *Bridge) linkDM(ctx context.Context, channel, name string) string {
+	agents, err := b.Store.ListAgents(ctx)
+	if err != nil {
+		return "Could not list agents."
+	}
+	for _, a := range agents {
+		if !strings.EqualFold(a.Name, name) {
+			continue
+		}
+		dm, err := b.Store.DM(ctx, a.ID)
+		if err != nil {
+			return "Could not open the direct message: " + err.Error()
+		}
+		if err := b.Store.LinkSlack(ctx, channel, dm.ID); err != nil {
+			return "Could not link: " + err.Error()
+		}
+		return "Linked to your direct messages with *" + a.Name + "*. Everything you write here goes to " + a.Name + ", no @ needed."
+	}
+	return fmt.Sprintf("No agent named %q.", name)
 }
 
 func (b *Bridge) findRoom(ctx context.Context, name string) (store.Room, error) {
@@ -171,6 +208,9 @@ func (b *Bridge) findRoom(ctx context.Context, name string) (store.Room, error) 
 		return store.Room{}, err
 	}
 	for _, r := range rooms {
+		if r.IsDM() {
+			continue // DMs are linked with @agent
+		}
 		if strings.EqualFold(r.Name, name) || r.ID == name {
 			return r, nil
 		}

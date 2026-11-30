@@ -33,6 +33,7 @@ type env struct {
 	client    *http.Client
 	store     *store.Store
 	lastToken string // token of the most recently paired computer
+	filesDir  string // root of room folders
 }
 
 func newEnv(t *testing.T, webDir string) *env {
@@ -44,14 +45,15 @@ func newEnv(t *testing.T, webDir string) *env {
 	t.Cleanup(func() { st.Close() })
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := hub.New()
+	filesDir := t.TempDir()
 	handler := New(Options{
-		Store: st, Hub: h, Dispatcher: dispatch.New(st, h, logger), Files: files.New(t.TempDir()),
+		Store: st, Hub: h, Dispatcher: dispatch.New(st, h, logger), Files: files.New(filesDir),
 		OwnerPassword: testPassword, WebDir: webDir, Logger: logger,
 	})
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
-	return &env{t: t, srv: srv, client: &http.Client{Jar: jar}, store: st}
+	return &env{t: t, srv: srv, client: &http.Client{Jar: jar}, store: st, filesDir: filesDir}
 }
 
 // do sends a JSON request and decodes a JSON response into out (if non-nil),
@@ -682,5 +684,95 @@ func TestRotateTokenAndActivity(t *testing.T) {
 	}
 	if res := e.raw("GET", "/api/daemon/wiki/files", tok.Token, ""); res.StatusCode != 200 {
 		t.Fatalf("new token: %d", res.StatusCode)
+	}
+}
+
+func TestDirectMessages(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var agent store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent)
+
+	// Opening the DM twice gives the same room, with the agent as its member.
+	var dm, again store.Room
+	if code := e.do("GET", "/api/agents/"+agent.ID+"/dm", nil, &dm); code != 200 || dm.Kind != "dm" || dm.AgentID != agent.ID || dm.Name != "Ada" || !dm.Memory {
+		t.Fatalf("open DM: %d %+v", code, dm)
+	}
+	e.do("GET", "/api/agents/"+agent.ID+"/dm", nil, &again)
+	if again.ID != dm.ID {
+		t.Fatalf("second open made another DM: %s vs %s", again.ID, dm.ID)
+	}
+	if code := e.do("GET", "/api/agents/nope/dm", nil, nil); code != 404 {
+		t.Fatalf("DM of a missing agent: %d", code)
+	}
+	var members []store.Agent
+	e.do("GET", "/api/rooms/"+dm.ID+"/agents", nil, &members)
+	if len(members) != 1 || members[0].ID != agent.ID {
+		t.Fatalf("DM members: %+v", members)
+	}
+
+	// Every owner message wakes the agent, no mention needed, with DM wording.
+	e.do("POST", "/api/rooms/"+dm.ID+"/messages", map[string]string{"body": "hi"}, nil)
+	start := daemon.expectStart()
+	if start.Agent.ID != agent.ID || !strings.Contains(start.Prompt, "direct message") || strings.Contains(start.Prompt, "chat room") {
+		t.Fatalf("DM start: %+v", start)
+	}
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "Hello!"})
+	e.waitMessage(dm.ID, func(m []store.Message) bool { return len(m) == 2 && m[1].Status == "complete" })
+
+	// A DM cannot be renamed, archived or have its members changed; its
+	// memory switch works.
+	for _, body := range []map[string]any{{"name": "x"}, {"archived": true}} {
+		if code := e.do("PATCH", "/api/rooms/"+dm.ID, body, nil); code != http.StatusConflict {
+			t.Fatalf("PATCH %v: %d", body, code)
+		}
+	}
+	var patched store.Room
+	if code := e.do("PATCH", "/api/rooms/"+dm.ID, map[string]any{"memory": false}, &patched); code != 200 || patched.Memory {
+		t.Fatalf("memory off: %d %+v", code, patched)
+	}
+	if code := e.do("DELETE", "/api/rooms/"+dm.ID+"/agents/"+agent.ID, nil, nil); code != http.StatusConflict {
+		t.Fatalf("remove DM member: %d", code)
+	}
+	var other store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Bo", "provider": "agy"}, &other)
+	if code := e.do("PUT", "/api/rooms/"+dm.ID+"/agents/"+other.ID, nil, nil); code != http.StatusConflict {
+		t.Fatalf("add DM member: %d", code)
+	}
+
+	// Renaming the agent renames its DM; search labels it.
+	e.do("PATCH", "/api/agents/"+agent.ID, map[string]string{"name": "Ava"}, nil)
+	var rooms []store.Room
+	e.do("GET", "/api/rooms", nil, &rooms)
+	if len(rooms) != 1 || rooms[0].Name != "Ava" {
+		t.Fatalf("rooms after rename: %+v", rooms)
+	}
+	var found struct {
+		Messages []struct {
+			RoomName string `json:"room_name"`
+		} `json:"messages"`
+	}
+	e.do("GET", "/api/search?q=Hello", nil, &found)
+	if len(found.Messages) != 1 || found.Messages[0].RoomName != "DM with Ava" {
+		t.Fatalf("search label: %+v", found)
+	}
+
+	// Deleting the agent deletes its DM and the DM's folder.
+	req, _ := http.NewRequest("PUT", e.srv.URL+"/api/rooms/"+dm.ID+"/files/content?path=note.md", strings.NewReader("x"))
+	if res, err := e.client.Do(req); err != nil || res.StatusCode >= 300 {
+		t.Fatalf("upload: %v %v", err, res)
+	}
+	if _, err := os.Stat(filepath.Join(e.filesDir, "rooms", dm.ID)); err != nil {
+		t.Fatalf("DM folder missing before delete: %v", err)
+	}
+	if code := e.do("DELETE", "/api/agents/"+agent.ID, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("delete agent: %d", code)
+	}
+	if code := e.do("GET", "/api/rooms/"+dm.ID+"/messages", nil, nil); code != 404 {
+		t.Fatalf("DM survived its agent: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(e.filesDir, "rooms", dm.ID)); !os.IsNotExist(err) {
+		t.Fatalf("DM folder survived: %v", err)
 	}
 }

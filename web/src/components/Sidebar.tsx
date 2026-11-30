@@ -10,7 +10,7 @@ export function Sidebar({
   route: Route;
   onSignedOut: () => void;
 }) {
-  const { rooms, setRooms } = useData();
+  const { rooms, setRooms, agents, computers } = useData();
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [showArchived, setShowArchived] = useState(false);
@@ -31,8 +31,29 @@ export function Sidebar({
     }
   }
 
-  const visible = rooms.filter((r) => showArchived || !r.archived);
-  const archivedCount = rooms.filter((r) => r.archived).length;
+  const roomsOnly = rooms.filter((r) => r.kind !== "dm");
+  const visible = roomsOnly.filter((r) => showArchived || !r.archived);
+  const archivedCount = roomsOnly.filter((r) => r.archived).length;
+  const dmOf = (agentId: string) =>
+    rooms.find((r) => r.kind === "dm" && r.agent_id === agentId);
+  const online = (computerId: string) =>
+    computers.find((c) => c.id === computerId)?.online ?? false;
+
+  // A DM is opened (created on the server) the first time it is clicked.
+  async function openDM(agentId: string) {
+    const known = dmOf(agentId);
+    if (known) {
+      navigate(`/rooms/${known.id}`);
+      return;
+    }
+    try {
+      const room = await api.agentDM(agentId);
+      setRooms((rs) => (rs.some((r) => r.id === room.id) ? rs : [room, ...rs]));
+      navigate(`/rooms/${room.id}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   return (
     <nav className="sidebar">
@@ -51,6 +72,38 @@ export function Sidebar({
         </button>
       </form>
       {error && <p className="error small">{error}</p>}
+      {agents.length > 0 && (
+        <>
+          <h4 className="sidebar-heading">Direct messages</h4>
+          <ul className="room-list dm-list">
+            {agents.map((a) => {
+              const dm = dmOf(a.id);
+              const active =
+                !!dm && route.name === "room" && route.id === dm.id;
+              return (
+                <li key={a.id}>
+                  <a
+                    href={dm ? `/rooms/${dm.id}` : "#"}
+                    className={active ? "active" : ""}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void openDM(a.id);
+                    }}
+                  >
+                    <span
+                      className={`presence ${online(a.computer_id) ? "online" : "offline"}`}
+                      title={online(a.computer_id) ? "Online" : "Offline"}
+                    />
+                    {a.avatar && <span className="avatar">{a.avatar}</span>}
+                    {a.name}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          <h4 className="sidebar-heading">Rooms</h4>
+        </>
+      )}
       <ul className="room-list">
         {visible.map((r) => (
           <li key={r.id}>
