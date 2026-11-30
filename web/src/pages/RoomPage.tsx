@@ -11,7 +11,6 @@ import { Composer } from "../components/Composer";
 import { FilePreview } from "../components/FilePreview";
 import { MessageView } from "../components/MessageView";
 import { RoomFiles } from "../components/RoomFiles";
-import { RoomContext } from "../components/RoomContext";
 import { RoomMembers } from "../components/RoomMembers";
 import { RoomMemory } from "../components/RoomMemory";
 import { RoomBrief, RoomNotes } from "../components/RoomNotes";
@@ -35,14 +34,20 @@ const PANEL_KEY = "bot.room.panel";
 // The room header floats over the top of the message list.
 const HEAD_PX = 72;
 
-type Tab = "agents" | "work" | "context" | "memory" | "files";
+type Tab = "agents" | "work" | "files";
 const TABS: { key: Tab; label: string }[] = [
   { key: "agents", label: "Agents" },
   { key: "work", label: "Work" },
-  { key: "context", label: "Context" },
-  { key: "memory", label: "Memory" },
   { key: "files", label: "Files" },
 ];
+
+/** A saved tab, including ones folded into others: Context now lives in each
+ * agent's details, room Memory at the end of Work. */
+function savedTab(tab?: string): Tab {
+  if (tab === "context") return "agents";
+  if (tab === "memory") return "work";
+  return TABS.some((t) => t.key === tab) ? (tab as Tab) : "agents";
+}
 
 /**
  * The panel opens as the owner left it in this room; a room they haven't
@@ -73,10 +78,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // Where the last visit to this room ended.
   const [saved] = useState(() => readRoomView(roomId));
   const [panelOpen, setPanelOpen] = useState(() => readPanel(saved.panel));
-  const [tab, setTab] = useState<Tab>(() =>
-    TABS.some((t) => t.key === saved.tab) ? (saved.tab as Tab) : "agents",
-  );
-  const [loaded, setLoaded] = useState(false);
+  const [tab, setTab] = useState<Tab>(() => savedTab(saved.tab));
+  const [messagesLoaded, setMessagesLoaded] = useState(false);
   // The "new since you left" divider stays put for the whole visit.
   const [dividerAt, setDividerAt] = useState<number | null>(null);
   const [away, setAway] = useState(false);
@@ -142,7 +145,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       setMembers(agents);
       if (first) {
         setDividerAt(unreadAfter(msgs, saved.read));
-        setLoaded(true);
+        setMessagesLoaded(true);
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -307,7 +310,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // newest message.
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (!loaded || !restoring.current || !el) return;
+    if (!messagesLoaded || !restoring.current || !el) return;
     restoring.current = false;
     const anchor =
       saved.atBottom === false && saved.anchor !== undefined
@@ -327,7 +330,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     setAway(!stickToBottom.current);
     if (!document.hidden) scheduleCapture();
-  }, [loaded, saved, hasRoom]);
+  }, [messagesLoaded, saved, hasRoom]);
 
   function jumpToLatest() {
     const el = listRef.current;
@@ -663,12 +666,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   {!dm && <RoomTasks roomId={roomId} members={members} />}
                   {!dm && <RoomNotes room={room} />}
                   <RoomRoutines roomId={roomId} />
+                  <RoomMemory roomId={roomId} />
                 </>
               )}
-              {tab === "context" && (
-                <RoomContext roomId={roomId} members={members} />
-              )}
-              {tab === "memory" && <RoomMemory roomId={roomId} />}
               {tab === "files" && (
                 <RoomFiles roomId={roomId} onOpen={setPreview} />
               )}

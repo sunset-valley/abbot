@@ -1572,6 +1572,67 @@ button.group-row {
   flex: 1;
 }
 
+/* An agent in the room panel, folded open to its details */
+.agent-row.foldable {
+  cursor: pointer;
+  padding-left: 6px;
+  gap: 8px;
+}
+
+.agent-row.foldable:hover {
+  background: var(--hover);
+}
+
+.agent-row .fold {
+  width: 24px;
+  height: 24px;
+  color: var(--fg-3);
+}
+
+.agent-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+}
+
+.agent-detail > * + * {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.detail-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.agent-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.conn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.conn-row .icon {
+  color: var(--fg-2);
+  flex: none;
+}
+
+.conn-row select {
+  width: auto;
+  max-width: 55%;
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
 /* Context panel */
 .ctx-agent {
   display: flex;

@@ -30,6 +30,7 @@ import { MemoryPage, memoryUrl } from "./MemoryPage";
 import { RoutinesPage, browserZone } from "./RoutinesPage";
 import { clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
+import { ACCESS_LABELS } from "../components/AgentConnections";
 
 const SECTIONS: {
   key: string;
@@ -898,12 +899,6 @@ function GmailSection() {
     </>
   );
 }
-
-const ACCESS_LABELS: Record<ConnectionAccess | "", string> = {
-  "": "No access",
-  read: "Read",
-  write: "Read, send & organize",
-};
 
 function GmailCard({
   connection: c,
