@@ -249,10 +249,11 @@ function lastSeen(iso: string): string {
 
 /** Where each provider's CLI is installed from. */
 const INSTALL_URLS: Record<string, string> = {
-  claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
-  codex: "https://github.com/openai/codex",
   opencode: "https://opencode.ai/docs/",
 };
+
+/** The agent CLIs the server accepts. */
+const PROVIDERS = ["opencode"];
 
 /** A CLI's version line without terminal color codes. */
 function cleanVersion(v: string): string {
@@ -395,8 +396,7 @@ function ActivitySection() {
                   <span className="row-title">{name(u.agent_id)}</span>
                   <span className="row-sub">
                     {u.turns} turns{u.failed > 0 && ` · ${u.failed} failed`}
-                    {u.last_at &&
-                      ` · last ${new Date(u.last_at).toLocaleString()}`}
+                    {u.last_at && ` · last ${shortTime(u.last_at)}`}
                   </span>
                 </span>
                 <span className="meta num">
@@ -421,6 +421,8 @@ function ActivitySection() {
                       {name(t.agent_id)}
                     </strong>{" "}
                     in {room(t.room_id)} · {t.status}
+                    {t.usage?.input_tokens != null &&
+                      ` · ${tokens(t.usage.input_tokens)} in · ${tokens(t.usage.output_tokens ?? 0)} out`}
                   </span>
                   {t.tools.length > 0 && (
                     <span className="row-sub trunc">
@@ -428,8 +430,11 @@ function ActivitySection() {
                     </span>
                   )}
                 </span>
-                <span className="meta">
-                  {new Date(t.created_at).toLocaleString()}
+                <span
+                  className="meta"
+                  title={new Date(t.created_at).toLocaleString()}
+                >
+                  {shortTime(t.created_at)}
                 </span>
               </div>
             ))}
@@ -1076,12 +1081,6 @@ function ComputerCard({
                     <>
                       {p.version && `${cleanVersion(p.version)} · `}
                       {p.models.length} models
-                      {!p.browser && p.name === "agy" && (
-                        <>
-                          {" "}
-                          · run <code>botd agy-browser on</code> for a browser
-                        </>
-                      )}
                     </>
                   )}
                 </span>
@@ -1113,9 +1112,7 @@ function ComputerCard({
                       p.browser
                         ? "Its agents get the browser tools"
                         : (p.browser_missing ??
-                          (p.name === "agy"
-                            ? "Run `botd agy-browser on` on this computer"
-                            : "Chrome was not found on this computer"))
+                          "Chrome was not found on this computer")
                     }
                   >
                     {p.browser ? "Browser" : "No browser"}
@@ -1210,15 +1207,16 @@ function AgentForm({
   onDone: () => void;
 }) {
   const { refresh } = useData();
-  const usable = computer.providers.filter((p) => p.installed);
+  // An agent left on a removed provider moves to the first supported one.
+  const kept = !!agent && PROVIDERS.includes(agent.provider);
   const [name, setName] = useState(agent?.name ?? "");
   const [color, setColor] = useState(
     agent ? agentColor(agent) : AGENT_COLORS[0],
   );
   const [provider, setProvider] = useState(
-    agent?.provider ?? usable[0]?.name ?? "agy",
+    kept ? agent.provider : PROVIDERS[0],
   );
-  const [model, setModel] = useState(agent?.model ?? "");
+  const [model, setModel] = useState(kept ? agent.model : "");
   const [prompt, setPrompt] = useState(agent?.system_prompt ?? "");
   const [error, setError] = useState("");
 
@@ -1303,7 +1301,7 @@ function AgentForm({
             value={provider}
             onChange={(e) => (setProvider(e.target.value), setModel(""))}
           >
-            {["agy", "claude", "codex", "opencode"].map((p) => {
+            {PROVIDERS.map((p) => {
               const st = computer.providers.find((x) => x.name === p);
               return (
                 <option key={p} value={p}>

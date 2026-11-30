@@ -76,7 +76,7 @@ func SaveContext(ctx context.Context, st *store.Store, c ContextConfig) error {
 type Tokens struct {
 	Input      int `json:"input"`       // new input, not from the cache
 	CacheRead  int `json:"cache_read"`  // input read from the prompt cache
-	CacheWrite int `json:"cache_write"` // input written to the cache (Claude)
+	CacheWrite int `json:"cache_write"` // input written to the cache
 	Output     int `json:"output"`      // reply text and tool calls
 	Thinking   int `json:"thinking"`    // reasoning tokens
 }
@@ -84,30 +84,20 @@ type Tokens struct {
 // InputTotal is everything the reply sent to the model.
 func (t Tokens) InputTotal() int { return t.Input + t.CacheRead + t.CacheWrite }
 
-// Breakdown normalizes raw provider usage. agy and Claude report cache reads
-// (and Claude cache writes) apart from input_tokens; Codex's input_tokens
-// includes its cached tokens, so they are taken out of Input.
+// Breakdown reads the usage botd reports for a reply (see the opencode
+// provider): input_tokens excludes cache reads and writes.
 func Breakdown(usage json.RawMessage) Tokens {
 	var u struct {
-		Input         int `json:"input_tokens"`
-		Output        int `json:"output_tokens"`
-		CacheRead     int `json:"cache_read_tokens"`           // agy
-		Thinking      int `json:"thinking_tokens"`             // agy
-		CacheReadIn   int `json:"cache_read_input_tokens"`     // claude
-		CacheCreateIn int `json:"cache_creation_input_tokens"` // claude
-		CachedInput   int `json:"cached_input_tokens"`         // codex, part of input_tokens
-		Reasoning     int `json:"reasoning_output_tokens"`     // codex
+		Input      int `json:"input_tokens"`
+		Output     int `json:"output_tokens"`
+		CacheRead  int `json:"cache_read_tokens"`
+		CacheWrite int `json:"cache_creation_input_tokens"`
+		Thinking   int `json:"thinking_tokens"`
 	}
 	if len(usage) == 0 || json.Unmarshal(usage, &u) != nil {
 		return Tokens{}
 	}
-	return Tokens{
-		Input:      max(0, u.Input-u.CachedInput),
-		CacheRead:  u.CacheRead + u.CacheReadIn + u.CachedInput,
-		CacheWrite: u.CacheCreateIn,
-		Output:     u.Output,
-		Thinking:   u.Thinking + u.Reasoning,
-	}
+	return Tokens{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output, Thinking: u.Thinking}
 }
 
 // ContextTokens is how many input tokens a turn's provider usage reports,

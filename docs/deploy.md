@@ -39,7 +39,7 @@ The server marks replies that were running during a restart as failed;
 
 1. Build it: `make build` (or copy `bin/botd` from another Mac with the same
    CPU type). Put it somewhere stable, for example `~/.local/bin/botd`.
-2. Sign in to the provider CLIs you want agents to use (`agy` first) as the
+2. Install OpenCode and sign in (`opencode auth login`, OpenCode Go) as the
    same macOS user.
 3. In the web app, Settings → Generate pairing code, then run the command it
    shows: `botd pair https://bot.ihugo.cc <code>`.
@@ -58,10 +58,9 @@ The server marks replies that were running during a restart as failed;
    `npm install -g chrome-devtools-mcp@1.14.0`. botd looks for it on PATH and
    in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.npm-global/bin`, or at
    `BOT_CHROME_DEVTOOLS_MCP`. Restart botd (`botd install`) so Settings picks
-   it up; each provider then shows "browser", or what is missing. Click "Open
+   it up; the provider then shows "browser", or what is missing. Click "Open
    browser" on the computer card in Settings and sign in to the sites agents
-   should use. For agy agents, run `botd agy-browser on` and `botd agy-mcp on`
-   once.
+   should use.
 
 Because launchd agents run inside the user's login session, keep the Mac mini
 signed in to that user (automatic login, or never log out) so `botd` and the

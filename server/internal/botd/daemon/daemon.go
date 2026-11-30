@@ -18,7 +18,6 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/sunset-valley/abbot/server/internal/botd/botmcp"
 	"github.com/sunset-valley/abbot/server/internal/botd/browser"
 	"github.com/sunset-valley/abbot/server/internal/botd/config"
 	"github.com/sunset-valley/abbot/server/internal/botd/provider"
@@ -189,13 +188,9 @@ func (d *Daemon) detect(ctx context.Context) []protocol.ProviderStatus {
 		}
 	}
 	for i := range out {
-		switch {
-		case missing != "":
+		if missing != "" {
 			out[i].BrowserMissing = missing
-		case out[i].Name == "agy" && !browser.AgyRegistered():
-			// agy only reads MCP servers from its global config.
-			out[i].BrowserMissing = "run `botd agy-browser on`"
-		default:
+		} else {
 			out[i].Browser = true
 		}
 	}
@@ -333,36 +328,28 @@ func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 	d.send(protocol.TypeBrowserDone, res)
 }
 
-// browserFor describes the browser MCP server for one turn. Codex and Claude
-// get the agent and room as arguments; agy, whose MCP config is global, gets
-// them through the environment.
-func (d *Daemon) browserFor(agentID, dir string) (*provider.MCPServer, []string) {
+// browserFor describes the browser MCP server for one turn; the agent and
+// room are passed as arguments.
+func (d *Daemon) browserFor(agentID, dir string) *provider.MCPServer {
 	if d.Executable == "" {
-		return nil, nil
+		return nil
 	}
-	home := d.chrome().Home
-	srv := &provider.MCPServer{
+	return &provider.MCPServer{
 		Command: d.Executable,
-		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", home},
+		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", d.chrome().Home},
 	}
-	env := []string{
-		browser.EnvAgent + "=" + agentID,
-		browser.EnvDir + "=" + dir,
-		browser.EnvHome + "=" + home,
-	}
-	return srv, env
 }
 
-// botFor describes the bot MCP server for one turn: the turn ID as a flag
-// for Codex, Claude and OpenCode, and in the environment for agy.
-func (d *Daemon) botFor(turnID string, env []string) (*provider.MCPServer, []string) {
+// botFor describes the bot MCP server for one turn; the turn ID is passed
+// as an argument.
+func (d *Daemon) botFor(turnID string) *provider.MCPServer {
 	if d.Executable == "" {
-		return nil, env
+		return nil
 	}
 	return &provider.MCPServer{
 		Command: d.Executable,
 		Args:    []string{"mcp", "--turn", turnID, "--home", d.chrome().Home},
-	}, append(env, botmcp.EnvTurn+"="+turnID, browser.EnvHome+"="+d.chrome().Home)
+	}
 }
 
 func (d *Daemon) send(typ string, data any) {
@@ -507,11 +494,11 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			// A routine run sends as little as it can: only the browser if
 			// the routine asks for it, and the bot server for routine_update.
 			if m.Routine.Browser {
-				req.Browser, req.Env = d.browserFor(m.Agent.ID, dir)
+				req.Browser = d.browserFor(m.Agent.ID, dir)
 			}
-			req.Bot, req.Env = d.botFor(m.TurnID, req.Env)
+			req.Bot = d.botFor(m.TurnID)
 		} else if !wiki {
-			req.Browser, req.Env = d.browserFor(m.Agent.ID, dir)
+			req.Browser = d.browserFor(m.Agent.ID, dir)
 			if wikiDir, ok := d.syncWiki(turnCtx, client); ok {
 				req.ExtraDirs = []string{wikiDir}
 				req.Prompt += wikiLine(wikiDir)
@@ -527,7 +514,7 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 				}
 			}
 			if m.Tools {
-				req.Bot, req.Env = d.botFor(m.TurnID, req.Env)
+				req.Bot = d.botFor(m.TurnID)
 			}
 		}
 		res, err := p.Run(turnCtx, req, func(e provider.Event) {

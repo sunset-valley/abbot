@@ -28,7 +28,7 @@ func TestWikiTidy(t *testing.T) {
 	computerID, daemon := e.pairAndConnect()
 	token := e.lastToken
 	var lib store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "agy"}, &lib)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "opencode"}, &lib)
 	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": lib.ID}, nil)
 	ctx := context.Background()
 
@@ -132,7 +132,7 @@ func TestWikiTidyBatches(t *testing.T) {
 	computerID, daemon := e.pairAndConnect()
 	token := e.lastToken
 	var lib store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "agy"}, &lib)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "opencode"}, &lib)
 	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": lib.ID}, nil)
 	const total = 45
 	for i := 0; i < total; i++ {

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sunset-valley/abbot/server/internal/protocol"
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
 
@@ -58,9 +57,7 @@ func TestBuildPrompt(t *testing.T) {
 
 func TestContextTokens(t *testing.T) {
 	cases := map[string]int{
-		`{"input_tokens":28824,"cache_read_tokens":74022,"output_tokens":950}`:                  102846, // agy
-		`{"input_tokens":5,"cache_read_input_tokens":20000,"cache_creation_input_tokens":3000}`: 23005,  // claude
-		`{"input_tokens":12000,"cached_input_tokens":8000,"output_tokens":100}`:                 12000,  // codex: input includes cached
+		`{"input_tokens":52,"cache_read_tokens":11776,"cache_creation_input_tokens":5,"output_tokens":3}`: 11833,
 		``:         0,
 		`not json`: 0,
 	}
@@ -69,11 +66,8 @@ func TestContextTokens(t *testing.T) {
 			t.Errorf("ContextTokens(%s) = %d, want %d", in, got, want)
 		}
 	}
-	if b := Breakdown(json.RawMessage(`{"input_tokens":12000,"cached_input_tokens":8000,"output_tokens":100,"reasoning_output_tokens":40}`)); b != (Tokens{Input: 4000, CacheRead: 8000, Output: 100, Thinking: 40}) {
-		t.Errorf("codex breakdown: %+v", b)
-	}
-	if b := Breakdown(json.RawMessage(`{"input_tokens":28824,"cache_read_tokens":74022,"output_tokens":950,"thinking_tokens":30}`)); b != (Tokens{Input: 28824, CacheRead: 74022, Output: 950, Thinking: 30}) {
-		t.Errorf("agy breakdown: %+v", b)
+	if b := Breakdown(json.RawMessage(`{"input_tokens":52,"cache_read_tokens":11776,"cache_creation_input_tokens":5,"output_tokens":3,"thinking_tokens":7}`)); b != (Tokens{Input: 52, CacheRead: 11776, CacheWrite: 5, Output: 3, Thinking: 7}) {
+		t.Errorf("breakdown: %+v", b)
 	}
 	if DefaultContext.Validate() != nil {
 		t.Fatal("defaults must be valid")
@@ -86,26 +80,7 @@ func TestContextTokens(t *testing.T) {
 }
 
 func TestLibrarianFor(t *testing.T) {
-	agent := store.Agent{Provider: "codex", Model: "gpt-6-luna"}
-	offers := func(ids ...string) store.Computer {
-		var ms []protocol.Model
-		for _, id := range ids {
-			ms = append(ms, protocol.Model{ID: id})
-		}
-		return store.Computer{Providers: []protocol.ProviderStatus{{Name: "codex", Models: ms}}}
-	}
-	if p := LibrarianFor(agent, offers("gpt-6-luna", "gpt-5.6-luna")); p != (LibrarianProfile{Model: "gpt-5.6-luna", Effort: "low"}) {
-		t.Fatalf("default profile: %+v", p)
-	}
-	if p := LibrarianFor(agent, offers("gpt-6-luna")); p.Model != "gpt-6-luna" || p.Effort != "low" {
-		t.Fatalf("missing default model falls back to the agent's: %+v", p)
-	}
-	if p := LibrarianFor(store.Agent{Provider: "other", Model: "m"}, store.Computer{}); p != (LibrarianProfile{Model: "m"}) {
-		t.Fatalf("unknown provider: %+v", p)
-	}
-	for _, name := range []string{"agy", "claude", "codex"} {
-		if LibrarianDefaults[name].Model == "" {
-			t.Errorf("no librarian default for %s", name)
-		}
+	if p := LibrarianFor(store.Agent{Provider: "opencode", Model: "m"}); p != (LibrarianProfile{Model: "m"}) {
+		t.Fatalf("profile: %+v", p)
 	}
 }

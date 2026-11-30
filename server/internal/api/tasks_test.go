@@ -29,7 +29,7 @@ func newTaskEnv(t *testing.T, names ...string) *taskEnv {
 	e.do("POST", "/api/rooms", map[string]string{"name": "Report"}, &te.room)
 	for _, n := range names {
 		var a store.Agent
-		e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": n, "provider": "agy"}, &a)
+		e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": n, "provider": "opencode"}, &a)
 		e.do("PUT", "/api/rooms/"+te.room.ID+"/agents/"+a.ID, nil, nil)
 		te.agents[n] = a
 	}

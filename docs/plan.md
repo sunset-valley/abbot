@@ -4,6 +4,10 @@ Milestones build on each other. Each one ends in something the owner can use
 or demo, and the product is usable day to day from M2 on. Design details live
 in [design.md](design.md).
 
+Since 2026-11-30 OpenCode is the only provider: the agy, Claude Code and
+Codex providers were removed (see design.md, Providers). Finished milestones
+below still describe them as built.
+
 | Milestone | Result | Depends on |
 | --- | --- | --- |
 | M0 Skeleton | Repo builds, runs, and tests in one command | — |
@@ -178,8 +182,7 @@ memory page shows the revision the agent wrote.
 - Room brief (owner, in the room header) and notes (rows; owner edits and
   deletes in the web app).
 - A second botd MCP server, `bot` (`botd mcp`), with a `room_note` tool;
-  Claude allowlist `mcp__bot`; Codex via `-c`; `botd agy-mcp on` registers it
-  for agy. Tool calls carry the turn ID and are accepted only from that
+  given to OpenCode per run. Tool calls carry the turn ID and are accepted only from that
   turn's computer while it runs.
 - Read-only `~/.bot/rooms/<room-id>/memory/` (brief, notes) synced before
   room turns; brief in the prompt.
@@ -222,10 +225,8 @@ and the owner is notified, all without a second owner message.
   them when done; save screenshots under `screenshots/`.
 - Remove botd's own CDP tools and the per-agent window map; live view shows
   the agent Chrome's front page.
-- The agy registration (`bot-browser`) keeps working unchanged.
 
-**Done when:** a Claude, a Codex and an agy agent each fill in a form on a
-site the owner signed in to in the agent Chrome, two of them at the same
+**Done when:** two OpenCode agents each fill in a form on a site the owner signed in to in the agent Chrome, two of them at the same
 time without touching each other's pages, and a screenshot shows as a file
 chip.
 

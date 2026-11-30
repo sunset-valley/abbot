@@ -21,9 +21,6 @@ import (
 // mcp__bot__room_note and so on.
 const ServerName = "bot"
 
-// EnvTurn carries the turn ID to agy, whose MCP config is global.
-const EnvTurn = "BOT_TURN_ID"
-
 // Server serves one turn's bot tools over stdio.
 type Server struct {
 	ServerURL string

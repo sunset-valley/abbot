@@ -20,7 +20,7 @@ func TestRoomMemoryAndNotes(t *testing.T) {
 	var room store.Room
 	e.do("POST", "/api/rooms", map[string]string{"name": "Launch"}, &room)
 	var ada store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &ada)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &ada)
 	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+ada.ID, nil, nil)
 
 	// The brief is saved and announced as a system message.

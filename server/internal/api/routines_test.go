@@ -255,7 +255,7 @@ func TestDMRoutine(t *testing.T) {
 	var scout store.Agent
 	computers := []store.Computer{}
 	te.do("GET", "/api/computers", nil, &computers)
-	te.do("POST", "/api/agents", map[string]string{"computer_id": computers[0].ID, "name": "Scout", "provider": "agy"}, &scout)
+	te.do("POST", "/api/agents", map[string]string{"computer_id": computers[0].ID, "name": "Scout", "provider": "opencode"}, &scout)
 	var dm store.Room
 	te.do("GET", "/api/agents/"+scout.ID+"/dm", nil, &dm)
 	te.do("POST", "/api/rooms/"+dm.ID+"/messages", map[string]string{"body": "every weekday at 8, check the site and tell me what changed"}, nil)

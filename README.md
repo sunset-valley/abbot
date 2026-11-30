@@ -1,8 +1,7 @@
 # Bot
 
 One owner works with AI agents in rooms. Agents belong to computers and run
-the owner's own agent CLIs (`agy`, `claude`, `codex`, `opencode`) through the `botd`
-daemon; the server keeps rooms, messages, files and the wiki memory.
+the owner's own OpenCode CLI (`opencode`) through the `botd` daemon; the server keeps rooms, messages, files and the wiki memory.
 
 - Design: [docs/design.md](docs/design.md)
 - Development plan: [docs/plan.md](docs/plan.md)
@@ -53,19 +52,15 @@ folders in `~/.bot` (override with `BOTD_HOME`).
   (macOS). `botd status` shows pairing and launchd state.
 - `botd browser`: open a window of the agents' Chrome to sign in to sites
   (the same as "Open browser" in Settings).
-- `botd agy-browser on|off`: give agy agents the browser by adding botd's MCP
-  server to agy's global config. Claude and Codex agents get it per turn.
-- `botd agy-mcp on|off`: give agy agents the bot tools (room notes, tasks,
-  routines) the same way. Claude, Codex and OpenCode agents get them per
-  turn.
 
-Providers, each used through its own CLI login on that computer:
+The one provider, used through the owner's OpenCode login on that computer
+(an OpenCode Go subscription). The agy, Claude Code and Codex providers were
+removed on 2026-11-30: their subscriptions do not allow being driven by
+another app (see [docs/antigravity-limits.md](docs/antigravity-limits.md)
+for Antigravity).
 
 | Provider | Runs | Tools |
 | --- | --- | --- |
-| `agy` | `agy -p --output-format stream-json`, resumed with `--conversation` | its own, edits auto-accepted |
-| `claude` | `claude -p --output-format stream-json`, resumed with `--resume` | files, web search and fetch; no shell |
-| `codex` | `codex exec --json`, resumed with `codex exec resume` | workspace-write sandbox (Codex cannot turn its shell off) |
 | `opencode` | `opencode run --standalone --format json`, resumed with `-s` | files (writes only in the room folder), web; no shell |
 
 Before each turn botd pulls the room's files into `~/.bot/rooms/<room-id>/`;

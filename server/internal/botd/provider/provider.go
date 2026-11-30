@@ -1,4 +1,4 @@
-// Package provider runs agent CLIs (agy, claude, codex, opencode) for botd and turns
+// Package provider runs the OpenCode CLI for botd and turns
 // their output into protocol events.
 package provider
 
@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,4 +154,37 @@ func runOutput(ctx context.Context, timeout time.Duration, bin string, args ...s
 	defer cancel()
 	out, err := exec.CommandContext(ctx, bin, args...).Output()
 	return string(out), err
+}
+
+// runStreaming starts a CLI, feeds its stdout to parse, and turns the outcome
+// into a Result or a useful error (stderr tail when the stream had no result).
+func runStreaming(ctx context.Context, bin string, args []string, req Request, name string, parse func(io.Reader) (*Result, error)) (Result, error) {
+	cmd := command(ctx, bin, args, req.Dir, req.Env)
+	stderr := &tailBuffer{n: 4096}
+	cmd.Stderr = stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return Result{}, err
+	}
+	if err := cmd.Start(); err != nil {
+		return Result{}, err
+	}
+	res, parseErr := parse(stdout)
+	// Drain so the process never blocks on a full pipe after the result.
+	io.Copy(io.Discard, stdout)
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return Result{}, ErrCancelled
+	}
+	if parseErr != nil {
+		return Result{}, parseErr
+	}
+	if res == nil {
+		msg := stderr.String()
+		if msg == "" && waitErr != nil {
+			msg = waitErr.Error()
+		}
+		return Result{}, fmt.Errorf("%s exited without a result: %s", name, msg)
+	}
+	return *res, nil
 }

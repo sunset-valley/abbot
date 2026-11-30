@@ -19,7 +19,7 @@ func TestAgentMemory(t *testing.T) {
 	computerID, daemon := e.pairAndConnect()
 	token := e.lastToken
 	var ada store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &ada)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &ada)
 	files := "/api/daemon/agents/" + ada.ID + "/memory/files"
 
 	// Outside a turn botd may read but not write.

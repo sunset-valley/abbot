@@ -37,8 +37,6 @@ commands:
   uninstall                                remove the launchd job
   status                                   show pairing and launchd status
   browser                                  open the agent browser to sign in to sites
-  agy-browser on|off                       give agy agents the browser (edits agy's MCP config)
-  agy-mcp on|off                           give agy agents the bot tools: room notes, tasks, routines (edits agy's MCP config)
   version                                  print the botd version
 `
 
@@ -69,12 +67,8 @@ func main() {
 		}
 	case "browser-mcp":
 		err = browserMCP(os.Args[2:])
-	case "agy-browser":
-		err = agyBrowser(os.Args[2:])
 	case "mcp":
 		err = botMCP(os.Args[2:])
-	case "agy-mcp":
-		err = agyMCP(os.Args[2:])
 	case "version":
 		fmt.Println(version.Version)
 	default:
@@ -224,7 +218,7 @@ func run() error {
 		Pairing:    pairing,
 		Home:       home,
 		Version:    version.Version,
-		Providers:  []provider.Provider{provider.Agy{}, provider.Claude{}, provider.Codex{}, provider.OpenCode{}},
+		Providers:  []provider.Provider{provider.OpenCode{}},
 		Logger:     logger,
 		Executable: exe,
 	}
@@ -246,13 +240,12 @@ func mustHome() string {
 }
 
 // browserMCP is the stdio MCP server a provider CLI starts during a turn: a
-// launcher for Chrome DevTools MCP attached to the agent Chrome.
-// Codex and Claude pass the agent and room as flags; agy, whose MCP config is
-// global, passes them in the environment it inherits from botd.
+// launcher for Chrome DevTools MCP attached to the agent Chrome, told the
+// agent and room by flags.
 func browserMCP(args []string) error {
 	fs := flag.NewFlagSet("browser-mcp", flag.ContinueOnError)
-	agent := fs.String("agent", os.Getenv(browser.EnvAgent), "agent ID")
-	dir := fs.String("dir", os.Getenv(browser.EnvDir), "room working directory")
+	agent := fs.String("agent", "", "agent ID")
+	dir := fs.String("dir", "", "room working directory")
 	home := fs.String("home", "", "botd home (default: BOTD_HOME or ~/.bot)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -263,13 +256,12 @@ func browserMCP(args []string) error {
 	return browser.Launch(context.Background(), browser.Chrome{Home: *home}, *agent, *dir, version.Version, os.Stderr)
 }
 
-// botMCP is the bot MCP server a provider CLI starts during a turn. Codex,
-// Claude and OpenCode pass the turn as a flag; agy, whose MCP config is
-// global, passes it in the environment it inherits from botd.
+// botMCP is the bot MCP server a provider CLI starts during a turn, told the
+// turn by a flag.
 func botMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	turn := fs.String("turn", os.Getenv(botmcp.EnvTurn), "turn ID")
-	home := fs.String("home", os.Getenv(browser.EnvHome), "botd home (default: BOTD_HOME or ~/.bot)")
+	turn := fs.String("turn", "", "turn ID")
+	home := fs.String("home", "", "botd home (default: BOTD_HOME or ~/.bot)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -283,75 +275,4 @@ func botMCP(args []string) error {
 		srv.TurnID = "" // not paired: serve no tools
 	}
 	return srv.Serve(context.Background(), os.Stdin, os.Stdout)
-}
-
-// agyMCP registers botd's bot MCP server with agy.
-func agyMCP(args []string) error {
-	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
-		return errors.New("usage: botd agy-mcp on|off")
-	}
-	if err := agyRegister(args[0] == "on", botmcp.ServerName, "mcp"); err != nil {
-		return err
-	}
-	if args[0] == "on" {
-		fmt.Println("agy agents now get the bot tools. Outside bot turns the server offers no tools.")
-	}
-	return nil
-}
-
-// agyRegister adds or removes one of botd's MCP servers in agy's global
-// config.
-func agyRegister(on bool, name, command string) error {
-	agy, err := exec.LookPath("agy")
-	if err != nil {
-		return errors.New("agy is not installed on this computer")
-	}
-	var cmd *exec.Cmd
-	if on {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		if exe, err = filepath.EvalSymlinks(exe); err != nil {
-			return err
-		}
-		cmd = exec.Command(agy, "mcp", "add", name, exe, command)
-	} else {
-		cmd = exec.Command(agy, "mcp", "remove", name)
-	}
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	return cmd.Run()
-}
-
-// agyBrowser registers botd's browser MCP server with agy, which only reads
-// MCP servers from its global config.
-func agyBrowser(args []string) error {
-	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
-		return errors.New("usage: botd agy-browser on|off")
-	}
-	agy, err := exec.LookPath("agy")
-	if err != nil {
-		return errors.New("agy is not installed on this computer")
-	}
-	var cmd *exec.Cmd
-	if args[0] == "on" {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		if exe, err = filepath.EvalSymlinks(exe); err != nil {
-			return err
-		}
-		cmd = exec.Command(agy, "mcp", "add", browser.ServerName, exe, "browser-mcp")
-	} else {
-		cmd = exec.Command(agy, "mcp", "remove", browser.ServerName)
-	}
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return err
-	}
-	if args[0] == "on" {
-		fmt.Println("agy agents now get the browser. Outside bot turns the server offers no tools.")
-	}
-	return nil
 }

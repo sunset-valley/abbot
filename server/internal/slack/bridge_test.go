@@ -190,7 +190,7 @@ func TestBridge(t *testing.T) {
 	daemon := &fakeDaemon{starts: make(chan protocol.TurnStart, 4)}
 	d.Connect(computer.ID, daemon)
 	room, _ := st.CreateRoom(ctx, "Kitchen")
-	ada, _ := st.CreateAgent(ctx, store.Agent{ComputerID: computer.ID, Name: "Ada", Avatar: "🦊", Provider: "agy"})
+	ada, _ := st.CreateAgent(ctx, store.Agent{ComputerID: computer.ID, Name: "Ada", Avatar: "🦊", Provider: "opencode"})
 	st.AddRoomAgent(ctx, room.ID, ada.ID)
 
 	slack := newFakeSlack(t)

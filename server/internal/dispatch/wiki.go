@@ -263,11 +263,7 @@ func (d *Dispatcher) startTidyJob(ctx context.Context, agent store.Agent, conn C
 	if err != nil {
 		return false, err
 	}
-	computer, err := d.store.GetComputer(ctx, agent.ComputerID)
-	if err != nil {
-		return false, err
-	}
-	profile := LibrarianFor(agent, computer)
+	profile := LibrarianFor(agent)
 	t := &turn{
 		id: ids.New("turn"), key: agent.ID + "|wiki", agentID: agent.ID,
 		computerID: agent.ComputerID, wikiJob: ids.New("wjob"), wikiKind: store.WikiTidy, started: time.Now(),
@@ -323,11 +319,7 @@ func (d *Dispatcher) startWikiJob(ctx context.Context, agent store.Agent, conn C
 	if err != nil {
 		return false, err
 	}
-	computer, err := d.store.GetComputer(ctx, agent.ComputerID)
-	if err != nil {
-		return false, err
-	}
-	profile := LibrarianFor(agent, computer)
+	profile := LibrarianFor(agent)
 	t := &turn{
 		id: ids.New("turn"), key: agent.ID + "|wiki", agentID: agent.ID, roomID: room.ID,
 		computerID: agent.ComputerID, wikiJob: ids.New("wjob"), wikiKind: store.WikiIngest,

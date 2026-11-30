@@ -21,15 +21,8 @@ import (
 // mcp__bot-browser__new_page and so on.
 const ServerName = "bot-browser"
 
-// Environment botd sets on agy, whose global MCP config cannot carry
-// per-turn arguments; the launcher inherits it.
-const (
-	EnvAgent = "BOT_AGENT_ID"
-	EnvDir   = "BOT_ROOM_DIR"
-	EnvHome  = "BOTD_HOME"
-	// EnvDevTools overrides where chrome-devtools-mcp is.
-	EnvDevTools = "BOT_CHROME_DEVTOOLS_MCP"
-)
+// EnvDevTools overrides where chrome-devtools-mcp is.
+const EnvDevTools = "BOT_CHROME_DEVTOOLS_MCP"
 
 var safeAgentID = regexp.MustCompile(`^[a-z]+_[0-9a-f]{32}$`)
 
@@ -137,8 +130,8 @@ func DevToolsArgs(browserURL, dir string) []string {
 // Launch is `botd browser-mcp`, the stdio MCP server a provider CLI starts
 // during a turn. It makes sure the agent Chrome runs, then replaces itself
 // with chrome-devtools-mcp attached to it, in the room folder. Outside a bot
-// turn, or without chrome-devtools-mcp, it serves no tools, so a CLI that
-// registered it globally (agy) still starts cleanly.
+// turn, or without chrome-devtools-mcp, it serves no tools, so the CLI still
+// starts cleanly.
 func Launch(ctx context.Context, chrome Chrome, agentID, dir, version string, log io.Writer) error {
 	if agentID == "" {
 		return serveEmpty(os.Stdin, os.Stdout, version)
