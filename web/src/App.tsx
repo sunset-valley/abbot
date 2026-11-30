@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api, errorMessage } from "./api";
-import { DataProvider } from "./data";
+import { DataProvider, useData } from "./data";
+import { lastRoomId } from "./roomView";
 import { Login } from "./pages/Login";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -47,7 +48,21 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const route = useRoute();
   const [navOpen, setNavOpen] = useState(false);
   const [palette, setPalette] = useState(false);
+  const { rooms, loaded } = useData();
   useReplyNotifications();
+  // Opening the app on its home screen resumes the last conversation.
+  const resumed = useRef(false);
+  const resumeId = resumed.current ? null : lastRoomId();
+  useEffect(() => {
+    if (resumed.current || !loaded) return;
+    resumed.current = true;
+    if (
+      route.name === "home" &&
+      resumeId &&
+      rooms.some((r) => r.id === resumeId)
+    )
+      navigate(`/rooms/${encodeURIComponent(resumeId)}`, { replace: true });
+  }, [loaded, route.name, resumeId, rooms]);
   // Close the phone drawer whenever the screen changes.
   const where = JSON.stringify(route);
   useEffect(() => setNavOpen(false), [where]);
@@ -118,7 +133,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           />
         )}
         {route.name === "search" && <SearchPage q={route.q} />}
-        {route.name === "home" && <Home onSearch={() => setPalette(true)} />}
+        {route.name === "home" && (loaded || !resumeId) && (
+          <Home onSearch={() => setPalette(true)} />
+        )}
       </main>
       {palette && <Palette onClose={() => setPalette(false)} />}
     </div>

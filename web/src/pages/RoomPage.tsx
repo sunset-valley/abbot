@@ -1,4 +1,11 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, errorMessage, type Agent, type Message } from "../api";
 import { Composer } from "../components/Composer";
 import { FilePreview } from "../components/FilePreview";
@@ -16,9 +23,17 @@ import { promptDialog } from "../components/Dialog";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
+import {
+  readRoomView,
+  saveRoomView,
+  setLastRoomId,
+  unreadAfter,
+} from "../roomView";
 
 const PAGE = 100;
 const PANEL_KEY = "bot.room.panel";
+// The room header floats over the top of the message list.
+const HEAD_PX = 72;
 
 type Tab = "agents" | "work" | "context" | "memory" | "files";
 const TABS: { key: Tab; label: string }[] = [
@@ -29,8 +44,12 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "files", label: "Files" },
 ];
 
-/** The panel starts open on wide screens unless the owner closed it. */
-function readPanel(): boolean {
+/**
+ * The panel opens as the owner left it in this room; a room they haven't
+ * set follows their last choice anywhere, then the screen width.
+ */
+function readPanel(saved?: boolean): boolean {
+  if (saved !== undefined) return saved && window.innerWidth > 960;
   try {
     const saved = localStorage.getItem(PANEL_KEY);
     if (saved !== null) return saved === "1" && window.innerWidth > 960;
@@ -51,8 +70,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [preview, setPreview] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get("file"),
   );
-  const [panelOpen, setPanelOpen] = useState(readPanel);
-  const [tab, setTab] = useState<Tab>("agents");
+  // Where the last visit to this room ended.
+  const [saved] = useState(() => readRoomView(roomId));
+  const [panelOpen, setPanelOpen] = useState(() => readPanel(saved.panel));
+  const [tab, setTab] = useState<Tab>(() =>
+    TABS.some((t) => t.key === saved.tab) ? (saved.tab as Tab) : "agents",
+  );
+  const [loaded, setLoaded] = useState(false);
+  // The "new since you left" divider stays put for the whole visit.
+  const [dividerAt, setDividerAt] = useState<number | null>(null);
+  const [away, setAway] = useState(false);
+  const [readUpTo, setReadUpTo] = useState(saved.read ?? 0);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -66,20 +94,60 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }, [menu]);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const restoring = useRef(true);
+  const readRef = useRef(saved.read);
+  // Set while the page is hidden: the next reply marks where reading stopped,
+  // and coming back shows that mark.
+  const markOnReply = useRef(false);
+  const revealOnShow = useRef(false);
+  const firstLoad = useRef(true);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
+  useEffect(() => {
+    if (room) setLastRoomId(roomId);
+  }, [roomId, room]);
 
   const load = useCallback(async () => {
     try {
-      const [msgs, agents] = await Promise.all([
+      const [latest, agents] = await Promise.all([
         api.messages(roomId),
         api.roomAgents(roomId),
       ]);
-      setMessages(msgs);
-      setHasMore(msgs.length === PAGE);
+      let msgs = latest;
+      let more = latest.length === PAGE;
+      const first = firstLoad.current;
+      firstLoad.current = false;
+      if (first) {
+        // Reach back far enough to show where the last visit ended.
+        const want = Math.min(
+          saved.atBottom === false ? (saved.anchor ?? Infinity) : Infinity,
+          saved.read ?? Infinity,
+        );
+        for (let i = 0; i < 10 && more && msgs[0].seq > want; i++) {
+          const older = await api.messages(roomId, msgs[0].seq);
+          more = older.length === PAGE;
+          msgs = [...older, ...msgs];
+        }
+      }
+      // A reload on reconnect keeps the earlier pages already loaded.
+      const prev = messagesRef.current;
+      const head = msgs[0]?.seq;
+      const keep =
+        head !== undefined && prev.length && prev[prev.length - 1].seq >= head
+          ? prev.filter((m) => m.seq < head)
+          : [];
+      setMessages([...keep, ...msgs]);
+      if (!keep.length) setHasMore(more);
       setMembers(agents);
+      if (first) {
+        setDividerAt(unreadAfter(msgs, saved.read));
+        setLoaded(true);
+      }
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [roomId]);
+  }, [roomId, saved]);
 
   useEffect(() => {
     void load();
@@ -90,6 +158,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
           break;
         case "message.created":
           if (e.data.room_id !== roomId) return;
+          // The first reply while the page is hidden moves the divider to
+          // where the reader stopped.
+          if (
+            document.hidden &&
+            markOnReply.current &&
+            e.data.author_kind !== "owner" &&
+            readRef.current !== undefined
+          ) {
+            markOnReply.current = false;
+            revealOnShow.current = true;
+            setDividerAt(
+              unreadAfter([...messagesRef.current, e.data], readRef.current),
+            );
+          }
           setMessages((ms) =>
             ms.some((m) => m.id === e.data.id) ? ms : [...ms, e.data],
           );
@@ -127,11 +209,133 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const lastAutoTop = useRef(0);
   useEffect(() => {
     const el = listRef.current;
-    if (el && stickToBottom.current) {
+    // While hidden, new output waits below until the reader is back.
+    if (el && stickToBottom.current && !restoring.current && !document.hidden) {
       el.scrollTop = el.scrollHeight;
       lastAutoTop.current = el.scrollTop;
+      scheduleCapture();
     }
   }, [messages, tools]);
+
+  // Remember what's on screen: the first message below the header (to come
+  // back to) and the newest one that has been in view (read). Nothing counts
+  // as read while the page is hidden.
+  const capture = useCallback(() => {
+    const el = listRef.current;
+    if (!el || restoring.current) return;
+    const box = el.getBoundingClientRect();
+    let anchor: number | undefined;
+    let offset = 0;
+    let read: number | undefined;
+    for (const n of el.querySelectorAll<HTMLElement>("[data-seq]")) {
+      const r = n.getBoundingClientRect();
+      if (r.top >= box.bottom) break;
+      read = Number(n.dataset.seq);
+      if (anchor === undefined && r.bottom > box.top + HEAD_PX) {
+        anchor = read;
+        offset = r.top - box.top;
+      }
+    }
+    if (document.hidden) read = undefined;
+    saveRoomView(roomId, {
+      anchor,
+      offset,
+      read,
+      atBottom: stickToBottom.current,
+    });
+    if (read !== undefined) {
+      readRef.current = Math.max(readRef.current ?? 0, read);
+      setReadUpTo((r) => Math.max(r, read));
+    }
+  }, [roomId]);
+
+  const captureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function scheduleCapture() {
+    if (captureTimer.current) return;
+    captureTimer.current = setTimeout(() => {
+      captureTimer.current = null;
+      capture();
+    }, 250);
+  }
+
+  // Save on leaving the room (before its list leaves the page) or the app.
+  useLayoutEffect(() => {
+    const onHide = () => capture();
+    const onVisible = () => {
+      const el = listRef.current;
+      if (document.hidden) {
+        capture();
+        markOnReply.current = true;
+        return;
+      }
+      markOnReply.current = false;
+      if (el && !restoring.current) {
+        const divider = revealOnShow.current
+          ? el.querySelector<HTMLElement>(".unread-divider")
+          : null;
+        revealOnShow.current = false;
+        if (divider) {
+          el.scrollTop +=
+            divider.getBoundingClientRect().top -
+            el.getBoundingClientRect().top -
+            HEAD_PX;
+        } else if (stickToBottom.current) {
+          el.scrollTop = el.scrollHeight;
+        }
+        lastAutoTop.current = el.scrollTop;
+        stickToBottom.current =
+          el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        setAway(!stickToBottom.current);
+      }
+      scheduleCapture();
+    };
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (captureTimer.current) clearTimeout(captureTimer.current);
+      captureTimer.current = null;
+      capture();
+    };
+  }, [capture]);
+
+  // The list only renders once the room itself is known.
+  const hasRoom = !!room;
+  // On the first load, go back to where the reader was: the same message if
+  // they had scrolled up, else the "new since you left" divider, else the
+  // newest message.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!loaded || !restoring.current || !el) return;
+    restoring.current = false;
+    const anchor =
+      saved.atBottom === false && saved.anchor !== undefined
+        ? el.querySelector<HTMLElement>(`[data-seq="${saved.anchor}"]`)
+        : null;
+    const target = anchor ?? el.querySelector<HTMLElement>(".unread-divider");
+    if (target) {
+      el.scrollTop +=
+        target.getBoundingClientRect().top -
+        el.getBoundingClientRect().top -
+        (anchor ? (saved.offset ?? 0) : HEAD_PX);
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+    lastAutoTop.current = el.scrollTop;
+    stickToBottom.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    setAway(!stickToBottom.current);
+    if (!document.hidden) scheduleCapture();
+  }, [loaded, saved, hasRoom]);
+
+  function jumpToLatest() {
+    const el = listRef.current;
+    if (!el) return;
+    stickToBottom.current = true;
+    setAway(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }
 
   async function loadEarlier() {
     const first = messages[0];
@@ -176,6 +380,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   function togglePanel(next = !panelOpen) {
     setPanelOpen(next);
+    saveRoomView(roomId, { panel: next });
     try {
       localStorage.setItem(PANEL_KEY, next ? "1" : "0");
     } catch {
@@ -196,6 +401,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
     id
       ? (agents.find((a) => a.id === id) ?? members.find((a) => a.id === id))
       : undefined;
+  const unreadBelow = messages.filter(
+    (m) => m.seq > readUpTo && m.author_kind !== "owner",
+  ).length;
   // In a DM the send button takes the agent's color.
   const tint = dmAgent ? bubbleColor(agentColor(dmAgent)) : undefined;
   const tintStyle = tint
@@ -298,6 +506,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
               } else if (el.scrollTop < lastAutoTop.current - 4) {
                 stickToBottom.current = false;
               }
+              if (away === stickToBottom.current) setAway(!away);
+              scheduleCapture();
             }}
           >
             <div className="thread">
@@ -358,6 +568,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       cont={cont}
                       onOpenFile={setPreview}
                     />
+                    {m.seq === dividerAt && i < messages.length - 1 && (
+                      <div className="unread-divider" role="separator">
+                        <span>New since you left</span>
+                      </div>
+                    )}
                   </Fragment>
                 );
               })}
@@ -369,6 +584,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </p>
           )}
           <div className="composer-wrap">
+            {away && (
+              <button className="jump-latest glass" onClick={jumpToLatest}>
+                <Icon name="chevronDown" size={14} />
+                {unreadBelow
+                  ? `${unreadBelow} new message${unreadBelow === 1 ? "" : "s"}`
+                  : "Jump to latest"}
+              </button>
+            )}
             {room.archived ? (
               <p className="composer-archived">
                 This room is archived.{" "}
@@ -397,7 +620,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
                     key={t.key}
                     role="tab"
                     aria-selected={tab === t.key}
-                    onClick={() => setTab(t.key)}
+                    onClick={() => {
+                      setTab(t.key);
+                      saveRoomView(roomId, { tab: t.key });
+                    }}
                   >
                     {t.key === "agents" && dm ? "Agent" : t.label}
                   </button>

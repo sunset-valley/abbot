@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { lastRoomId } from "./roomView";
 
 // A minimal path router: the app has a few screens and needs nothing more.
 
@@ -61,11 +62,14 @@ let lastChat: string | null = null;
 
 /** The last conversation opened, for "Back to chats". */
 export function lastChatPath(): string | null {
-  return lastChat;
+  if (lastChat) return lastChat;
+  const id = lastRoomId();
+  return id ? `/rooms/${encodeURIComponent(id)}` : null;
 }
 
-export function navigate(path: string) {
+export function navigate(path: string, opts: { replace?: boolean } = {}) {
   if (window.location.pathname + window.location.search === path) return;
-  window.history.pushState(null, "", path);
+  if (opts.replace) window.history.replaceState(null, "", path);
+  else window.history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
