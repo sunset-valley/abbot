@@ -449,6 +449,9 @@ func TestAgentBrowser(t *testing.T) {
 			var m protocol.Browser
 			json.Unmarshal(env.Data, &m)
 			res := protocol.BrowserDone{RequestID: m.RequestID}
+			if m.Action == protocol.BrowserStatus {
+				res.NoWindow = shots < 2 // open once a screenshot found the window
+			}
 			if m.Action == protocol.BrowserScreenshot {
 				if m.AgentID != a.ID {
 					res.Error = "wrong agent"
@@ -477,6 +480,43 @@ func TestAgentBrowser(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || string(body) != "JPEG" {
 		t.Fatalf("screenshot: %d %q %q", res.StatusCode, res.Header.Get("Content-Type"), body)
+	}
+}
+
+func TestRoomBrowsers(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var ada, bo store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &ada)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Bo", "provider": "agy"}, &bo)
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "R"}, &room)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+ada.ID, nil, nil)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+bo.ID, nil, nil)
+
+	// Only Ada has a window open.
+	go func() {
+		for {
+			_, data, err := daemon.conn.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var env protocol.Envelope
+			json.Unmarshal(data, &env)
+			if env.Type != protocol.TypeBrowser {
+				continue
+			}
+			var m protocol.Browser
+			json.Unmarshal(env.Data, &m)
+			res := protocol.BrowserDone{RequestID: m.RequestID, NoWindow: m.Action != protocol.BrowserStatus || m.AgentID != ada.ID}
+			frame, _ := protocol.Encode(protocol.TypeBrowserDone, res)
+			daemon.conn.Write(context.Background(), websocket.MessageText, frame)
+		}
+	}()
+	var open map[string]bool
+	if code := e.do("GET", "/api/rooms/"+room.ID+"/browsers", nil, &open); code != 200 || !open[ada.ID] || open[bo.ID] || len(open) != 2 {
+		t.Fatalf("browsers: %d %v", code, open)
 	}
 }
 
@@ -899,5 +939,108 @@ func TestRoomMemoryPanel(t *testing.T) {
 	}
 	if code := e.do("POST", "/api/rooms/"+room.ID+"/memory/ingest", nil, &fail); code != http.StatusConflict || !strings.Contains(fail.Error.Message, "Nothing new") {
 		t.Fatalf("nothing new: %d %+v", code, fail)
+	}
+}
+
+// The librarian does system work: it takes no DMs and joins no rooms, and
+// an agent already in rooms cannot become the librarian.
+func TestLibrarianIsSystemAgent(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, _ := e.pairAndConnect()
+	var lib, chat store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "claude"}, &lib)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "claude"}, &chat)
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "work"}, &room)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+chat.ID, nil, nil)
+	var libDM store.Room
+	e.do("GET", "/api/agents/"+lib.ID+"/dm", nil, &libDM) // opened while it still chatted
+
+	var fail struct {
+		Error struct{ Code string } `json:"error"`
+	}
+	if code := e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": chat.ID}, &fail); code != http.StatusConflict || fail.Error.Code != "AGENT_IN_ROOMS" {
+		t.Fatalf("room member as librarian: %d %+v", code, fail)
+	}
+	if code := e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": lib.ID}, nil); code != http.StatusNoContent {
+		t.Fatalf("set librarian: %d", code)
+	}
+
+	var agents []struct {
+		ID     string `json:"id"`
+		System bool   `json:"system"`
+	}
+	e.do("GET", "/api/agents", nil, &agents)
+	for _, a := range agents {
+		if a.System != (a.ID == lib.ID) {
+			t.Fatalf("system flag: %+v", agents)
+		}
+	}
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/api/agents/" + lib.ID + "/dm"},
+		{"PUT", "/api/rooms/" + room.ID + "/agents/" + lib.ID},
+		{"POST", "/api/rooms/" + libDM.ID + "/messages"},
+	} {
+		fail.Error.Code = ""
+		if code := e.do(c.method, c.path, map[string]string{"body": "hi"}, &fail); code != http.StatusConflict || fail.Error.Code != "SYSTEM_AGENT" {
+			t.Fatalf("%s %s: %d %+v", c.method, c.path, code, fail)
+		}
+	}
+	// Once it is no longer the librarian, it chats again.
+	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": ""}, nil)
+	if code := e.do("GET", "/api/agents/"+lib.ID+"/dm", nil, nil); code != 200 {
+		t.Fatalf("DM after unsetting librarian: %d", code)
+	}
+}
+
+func TestAgentColorAndRoomPreview(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, _ := e.pairAndConnect()
+
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy", "color": "red"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("bad color: %d", code)
+	}
+	var agent store.Agent
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy", "color": "#6A6BF5"}, &agent); code != 201 || agent.Color != "#6a6bf5" {
+		t.Fatalf("create with color: %d %+v", code, agent)
+	}
+	var updated store.Agent
+	if code := e.do("PATCH", "/api/agents/"+agent.ID, map[string]string{"color": ""}, &updated); code != 200 || updated.Color != "" {
+		t.Fatalf("clear color: %d %+v", code, updated)
+	}
+
+	// The room list carries each room's newest message; empty rooms none.
+	var room, empty store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "plans"}, &room)
+	e.do("POST", "/api/rooms", map[string]string{"name": "quiet"}, &empty)
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "first"}, nil)
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "second"}, nil)
+	var rooms []store.Room
+	e.do("GET", "/api/rooms", nil, &rooms)
+	for _, r := range rooms {
+		switch r.ID {
+		case room.ID:
+			if r.LastMessage == nil || r.LastMessage.Body != "second" || r.LastMessage.AuthorKind != "owner" {
+				t.Fatalf("preview: %+v", r.LastMessage)
+			}
+		case empty.ID:
+			if r.LastMessage != nil {
+				t.Fatalf("empty room preview: %+v", r.LastMessage)
+			}
+		}
+	}
+}
+
+func TestValidAgentName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Ada": true, "bob-2": true, "test opencode": true, "a": true,
+		"": false, " ada": false, "ada ": false, "-ada": false, "ada-": false,
+		"ada!": false, "123456789012345678901234567890123": false,
+	} {
+		if got := validAgentName(name); got != want {
+			t.Errorf("validAgentName(%q) = %v, want %v", name, got, want)
+		}
 	}
 }

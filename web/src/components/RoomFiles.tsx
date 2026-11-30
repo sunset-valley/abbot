@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, fileUrl, type RoomFile } from "../api";
 import { subscribe } from "../events";
+import { Icon } from "./Icon";
 
 function size(n: number) {
   if (n < 1024) return `${n} B`;
@@ -36,6 +37,8 @@ export function RoomFiles({
     });
   }, [roomId, load]);
 
+  const [confirming, setConfirming] = useState<string | null>(null);
+
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     setBusy(true);
@@ -53,11 +56,10 @@ export function RoomFiles({
     }
   }
 
+  // Deleting asks inline: some browsers (the desktop app's among them)
+  // never show window.confirm and treat it as "cancel".
   async function remove(path: string) {
-    if (
-      !window.confirm(`Delete ${path}? The last version is kept on the server.`)
-    )
-      return;
+    setConfirming(null);
     try {
       await api.deleteFile(roomId, path);
       await load();
@@ -67,14 +69,15 @@ export function RoomFiles({
   }
 
   return (
-    <section className="files">
+    <section className="panel-section files">
       <div className="section-head">
-        <h3>Files</h3>
+        <h3>Room files</h3>
         <button
-          className="link small"
+          className="small"
           onClick={() => input.current?.click()}
           disabled={busy}
         >
+          <Icon name="upload" size={14} />
           {busy ? "Uploading…" : "Upload"}
         </button>
         <input
@@ -86,35 +89,58 @@ export function RoomFiles({
         />
       </div>
       {files.length === 0 && (
-        <p className="muted small">
+        <p className="row-sub" style={{ margin: 0 }}>
           No files yet. Agents save what they make here.
         </p>
       )}
       <ul className="file-list">
         {files.map((f) => (
           <li key={f.path}>
-            <button
-              className="link file-name"
-              onClick={() => onOpen(f.path)}
-              title={f.path}
-            >
-              {f.path}
-            </button>
-            <span className="muted small">{size(f.size)}</span>
-            <a
-              className="small"
-              href={fileUrl(roomId, f.path, true)}
-              aria-label={`Download ${f.path}`}
-            >
-              ↓
-            </a>
-            <button
-              className="link small danger"
-              onClick={() => void remove(f.path)}
-              aria-label={`Delete ${f.path}`}
-            >
-              ×
-            </button>
+            <div className="file-row">
+              <Icon name="file" />
+              <button
+                className="file-name"
+                onClick={() => onOpen(f.path)}
+                title={f.path}
+              >
+                <span>{f.path}</span>
+              </button>
+              <span className="meta">{size(f.size)}</span>
+              <a
+                className="icon-btn"
+                href={fileUrl(roomId, f.path, true)}
+                aria-label={`Download ${f.path}`}
+                title="Download"
+              >
+                <Icon name="download" size={14} />
+              </a>
+              <button
+                className="icon-btn"
+                onClick={() => setConfirming(f.path)}
+                aria-label={`Delete ${f.path}`}
+                title="Delete"
+                style={{ width: 28, height: 28 }}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+            {confirming === f.path && (
+              <div className="file-confirm">
+                <span>Delete this file? Its last version is kept.</span>
+                <button
+                  className="small destructive"
+                  onClick={() => void remove(f.path)}
+                >
+                  Delete
+                </button>
+                <button
+                  className="ghost small"
+                  onClick={() => setConfirming(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>

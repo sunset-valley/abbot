@@ -520,6 +520,37 @@ func OpenWindow(ctx context.Context, chrome Chrome) error {
 	return c.call(ctx, "", "Target.activateTarget", map[string]any{"targetId": r.TargetID}, nil)
 }
 
+// HasWindow reports whether the agent's window is open. It never starts
+// Chrome, opens a window, or waits for the agent's lock, so it is cheap to
+// ask while the agent is working.
+func HasWindow(ctx context.Context, chrome Chrome, agentID string) (bool, error) {
+	saved := loadWindows(chrome)[agentID]
+	if saved == "" {
+		return false, nil
+	}
+	endpoint, err := chrome.Endpoint(ctx)
+	if err != nil {
+		return false, nil // Chrome is not running
+	}
+	c, err := dialCDP(ctx, endpoint)
+	if err != nil {
+		return false, err
+	}
+	defer c.close()
+	var r struct {
+		TargetInfos []targetInfo `json:"targetInfos"`
+	}
+	if err := c.call(ctx, "", "Target.getTargets", nil, &r); err != nil {
+		return false, err
+	}
+	for _, t := range r.TargetInfos {
+		if t.TargetID == saved && t.Type == "page" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // CaptureAgent returns a JPEG of an agent's window for the owner's live
 // view. It never starts Chrome or opens a window.
 func CaptureAgent(ctx context.Context, chrome Chrome, agentID string) ([]byte, error) {

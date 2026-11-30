@@ -46,7 +46,10 @@ The server marks replies that were running during a restart as failed;
 4. `botd install` registers a launchd user agent: it starts at login, restarts
    if it exits, and logs to `~/Library/Logs/botd/botd.log`. The PATH of the
    shell you install from is recorded so the job finds the same CLIs; run
-   `botd install` again after installing a new CLI elsewhere.
+   `botd install` again after installing a new CLI elsewhere. Only PATH is
+   recorded: an OpenCode provider whose key is `{env:NAME}` in its config
+   gets no key under launchd, so store such keys with `opencode auth login`
+   (or put them in the provider's config) instead.
 5. `botd status` shows the pairing and whether the job is loaded;
    `botd uninstall` removes the job.
 6. In Settings, under Memory, pick the agent that should act as librarian.

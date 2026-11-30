@@ -269,6 +269,12 @@ func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 		default:
 			res.Image = img
 		}
+	case protocol.BrowserStatus:
+		open, err := browser.HasWindow(ctx, d.chrome(), m.AgentID)
+		if err != nil {
+			res.Error = err.Error()
+		}
+		res.NoWindow = !open
 	default:
 		res.Error = "unknown browser action " + m.Action
 	}

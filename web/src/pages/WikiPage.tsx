@@ -11,6 +11,8 @@ import {
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { navigate } from "../router";
+import { alertDialog, confirmDialog, promptDialog } from "../components/Dialog";
+import { Icon } from "../components/Icon";
 
 const wikiUrl = (path: string) =>
   "/wiki/" + path.split("/").map(encodeURIComponent).join("/");
@@ -59,7 +61,9 @@ export function WikiPage({ path }: { path: string }) {
   }, [query]);
 
   async function newPage() {
-    const p = window.prompt("New page path", "notes/new-page.md")?.trim();
+    const p = (
+      await promptDialog("New page path", "notes/new-page.md")
+    )?.trim();
     if (!p) return;
     try {
       await api.saveWikiPage(
@@ -69,28 +73,36 @@ export function WikiPage({ path }: { path: string }) {
       loadPages();
       navigate(wikiUrl(p));
     } catch (err) {
-      window.alert(errorMessage(err));
+      await alertDialog(errorMessage(err));
     }
   }
 
   return (
     <div className="wiki">
       <aside className="wiki-nav">
-        <div className="section-head">
-          <h3>Wiki</h3>
-          <button className="link small" onClick={() => void newPage()}>
-            New page
+        <div className="section-head" style={{ padding: "0 2px 0 6px" }}>
+          <h2 style={{ fontSize: 15 }}>Wiki</h2>
+          <button
+            className="icon-btn"
+            onClick={() => void newPage()}
+            aria-label="New page"
+            title="New page"
+          >
+            <Icon name="plus" />
           </button>
         </div>
-        <input
-          type="search"
-          placeholder="Search the wiki"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search the wiki"
-        />
+        <label className="search-box">
+          <Icon name="search" size={15} />
+          <input
+            type="search"
+            placeholder={`Search ${pages.length} pages`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search the wiki"
+          />
+        </label>
         {hits ? (
-          <ul className="wiki-list">
+          <ul className="wiki-list scroll">
             {hits.length === 0 && <li className="muted small">No matches.</li>}
             {hits.map((h) => (
               <li key={h.path}>
@@ -103,32 +115,46 @@ export function WikiPage({ path }: { path: string }) {
                 >
                   {h.path}
                 </a>
-                <span className="muted small">{h.snippet}</span>
+                <span className="snippet">{h.snippet}</span>
               </li>
             ))}
           </ul>
         ) : (
-          <ul className="wiki-list">
+          <ul className="wiki-list scroll">
             {pages.length === 0 && (
               <li className="muted small">
                 Empty. Choose a librarian in Settings; it writes here after
                 rooms go quiet.
               </li>
             )}
-            {pages.map((p) => (
-              <li key={p.path}>
-                <a
-                  href={wikiUrl(p.path)}
-                  className={p.path === current ? "active" : ""}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate(wikiUrl(p.path));
-                  }}
-                >
-                  {p.path}
-                </a>
-              </li>
-            ))}
+            {[...pages]
+              .sort((x, y) => x.path.localeCompare(y.path))
+              .map((p, i, all) => {
+                const folder = p.path.includes("/")
+                  ? p.path.replace(/\/[^/]*$/, "")
+                  : "";
+                const prev = all[i - 1]?.path ?? "";
+                const prevFolder = prev.includes("/")
+                  ? prev.replace(/\/[^/]*$/, "")
+                  : "";
+                return (
+                  <li key={p.path}>
+                    {folder && (i === 0 || folder !== prevFolder) && (
+                      <div className="folder">{folder}</div>
+                    )}
+                    <a
+                      href={wikiUrl(p.path)}
+                      className={p.path === current ? "active" : ""}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(wikiUrl(p.path));
+                      }}
+                    >
+                      {p.path.replace(/^.*\//, "").replace(/\.md$/, "")}
+                    </a>
+                  </li>
+                );
+              })}
           </ul>
         )}
       </aside>
@@ -182,7 +208,12 @@ function PageView({
   }
 
   async function remove() {
-    if (!window.confirm(`Delete ${path}? Its history is kept.`)) return;
+    if (
+      !(await confirmDialog(`Delete ${path}? Its history is kept.`, {
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api.deleteWikiPage(path);
       onChanged();
@@ -220,8 +251,8 @@ function PageView({
 
   if (missing && editing === null) {
     return (
-      <section className="wiki-page">
-        <h2>{path}</h2>
+      <section className="wiki-page scroll">
+        <h2 style={{ marginBottom: 12 }}>{path}</h2>
         <p className="muted">
           {path === "index.md"
             ? "The wiki is empty. Pick a librarian agent in Settings and talk in a room; once the room is quiet for a while, the librarian writes what is worth remembering here."
@@ -235,20 +266,24 @@ function PageView({
   }
 
   return (
-    <section className="wiki-page">
+    <section className="wiki-page scroll">
+      <div className="meta" style={{ marginBottom: 4 }}>
+        {path.split("/").slice(0, -1).join(" / ") || "wiki"}
+      </div>
       <header className="wiki-head">
-        <h2 title={path}>{path}</h2>
+        <h2 title={path}>{path.replace(/^.*\//, "").replace(/\.md$/, "")}</h2>
         <div className="actions">
           {editing === null ? (
             <>
               <button
-                className="link small"
+                className="small"
                 onClick={() => setEditing(page?.body ?? "")}
               >
+                <Icon name="pencil" size={14} />
                 Edit
               </button>
               <button
-                className="link small"
+                className="ghost small"
                 onClick={() =>
                   history ? setHistory(null) : void showHistory()
                 }
@@ -256,16 +291,20 @@ function PageView({
                 {history ? "Hide history" : "History"}
               </button>
               <button
-                className="link small danger"
+                className="icon-btn danger"
                 onClick={() => void remove()}
+                aria-label="Delete page"
+                title="Delete page"
               >
-                Delete
+                <Icon name="trash" />
               </button>
             </>
           ) : (
             <>
-              <button onClick={() => void save()}>Save</button>
-              <button className="link small" onClick={() => setEditing(null)}>
+              <button className="primary" onClick={() => void save()}>
+                Save
+              </button>
+              <button className="ghost" onClick={() => setEditing(null)}>
                 Cancel
               </button>
             </>
@@ -273,7 +312,7 @@ function PageView({
         </div>
       </header>
       {page && editing === null && (
-        <p className="muted small">
+        <p className="meta" style={{ margin: "0 auto 24px", fontSize: 13 }}>
           {page.author === "owner"
             ? "Edited by you"
             : "Written by the librarian"}{" "}

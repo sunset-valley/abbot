@@ -1,8 +1,11 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type Message } from "../api";
+import { api, type Agent, type Message } from "../api";
+import { clock } from "../time";
+import { AgentAvatar, agentColor } from "./Avatar";
+import { Icon } from "./Icon";
 
-// roomFileFromHref maps a link in an agent reply to a room file path: a
+// roomFileFromHref maps a link in a message to a room file path: a
 // relative link ("notes/plan.md") or a file:// link into the agent's local
 // copy of this room. Other links stay ordinary links.
 export function roomFileFromHref(
@@ -24,44 +27,87 @@ export function roomFileFromHref(
   return decodeURIComponent(href.replace(/^\.\//, ""));
 }
 
-function time(iso: string) {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export function MessageView({
   message: m,
   tool,
+  agent,
+  cont,
   onOpenFile,
 }: {
   message: Message;
   tool?: string;
+  /** The author, when it is a known agent. */
+  agent?: Agent;
+  /** Continues the previous message's author: no avatar or name. */
+  cont?: boolean;
   onOpenFile: (path: string) => void;
 }) {
   const isOwner = m.author_kind === "owner";
-  return (
-    <article
-      className={`message ${isOwner ? "from-owner" : "from-agent"} status-${m.status}`}
-    >
-      <header>
-        <span className="author">{isOwner ? "You" : m.author_name}</span>
-        <time dateTime={m.created_at}>{time(m.created_at)}</time>
-        {m.source === "slack" && isOwner && (
-          <span className="muted small">via Slack</span>
-        )}
-        {m.memory === false && (
-          <span
-            className="muted small"
-            title="The librarian skips this message"
-          >
-            not remembered
-          </span>
-        )}
-        {m.status !== "streaming" && (
+  const who = agent ?? {
+    id: m.agent_id ?? m.author_name,
+    color: "",
+    name: m.author_name,
+  };
+  const color = agentColor(who);
+  const done = m.status !== "streaming";
+
+  const body = m.body && (
+    <div className="bubble markdown">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ href, children }) => {
+            const file = roomFileFromHref(href, m.room_id);
+            if (file) {
+              return (
+                <a
+                  href="#"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpenFile(file);
+                  }}
+                >
+                  {children}
+                </a>
+              );
+            }
+            return (
+              <a href={href} target="_blank" rel="noreferrer noopener">
+                {children}
+              </a>
+            );
+          },
+        }}
+      >
+        {m.body}
+      </Markdown>
+    </div>
+  );
+
+  const foot = (
+    <div className="msg-foot">
+      {isOwner && m.source === "slack" && (
+        <span className="msg-flag">via Slack</span>
+      )}
+      {m.memory === false && (
+        <span className="msg-flag" title="The librarian skips this message">
+          <Icon name="bookOff" size={12} />
+          Not remembered
+        </span>
+      )}
+      <span className="msg-tools">
+        {done && m.body && (
           <button
-            className="link small memory-toggle"
+            onClick={() => void navigator.clipboard?.writeText(m.body)}
+            aria-label="Copy message"
+          >
+            <Icon name="copy" size={13} />
+            Copy
+          </button>
+        )}
+        {done && (
+          <button
+            className="memory-toggle"
             onClick={() => void api.setMessageMemory(m.id, m.memory === false)}
             title={
               m.memory === false
@@ -69,55 +115,40 @@ export function MessageView({
                 : "Keep this message out of the wiki"
             }
           >
+            <Icon name={m.memory === false ? "book" : "bookOff"} size={13} />
             {m.memory === false ? "Remember" : "Forget"}
           </button>
         )}
-      </header>
-      {isOwner ? (
-        <div className="body plain">{m.body}</div>
-      ) : (
-        m.body && (
-          <div className="body markdown">
-            <Markdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                a: ({ href, children }) => {
-                  const file = roomFileFromHref(href, m.room_id);
-                  if (file) {
-                    return (
-                      <a
-                        href="#"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onOpenFile(file);
-                        }}
-                      >
-                        {children}
-                      </a>
-                    );
-                  }
-                  return (
-                    <a href={href} target="_blank" rel="noreferrer noopener">
-                      {children}
-                    </a>
-                  );
-                },
-              }}
-            >
-              {m.body}
-            </Markdown>
-          </div>
-        )
-      )}
+      </span>
+      <time className="meta" dateTime={m.created_at}>
+        {clock(m.created_at)}
+      </time>
+    </div>
+  );
+
+  const extras = (
+    <>
       {m.status === "streaming" && (
         <div className="activity">
-          <span className="dot" aria-hidden="true" />
-          {tool ? `Using ${tool}…` : m.body ? "Writing…" : "Thinking…"}
+          <span className="dots" style={{ color }} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          {tool ? (
+            <span className="pill">
+              <Icon name="terminal" size={12} />
+              {tool}
+            </span>
+          ) : (
+            <span>{m.body ? "Writing…" : "Thinking…"}</span>
+          )}
           {m.turn_id && (
             <button
-              className="link small"
+              className="pill"
               onClick={() => void api.cancelTurn(m.turn_id!)}
             >
+              <Icon name="stop" size={12} />
               Stop
             </button>
           )}
@@ -132,15 +163,64 @@ export function MessageView({
               onClick={() => onOpenFile(f)}
               title={`Open ${f}`}
             >
-              {f}
+              <Icon name="file" />
+              <span>{f}</span>
             </button>
           ))}
         </div>
       )}
       {m.status === "failed" && (
-        <p className="error small">{m.error || "The reply failed."}</p>
+        <p className="error small" style={{ margin: 0 }}>
+          {m.error || "The reply failed."}
+        </p>
       )}
-      {m.status === "cancelled" && <p className="muted small">Stopped.</p>}
+      {m.status === "cancelled" && (
+        <p className="meta" style={{ margin: 0 }}>
+          Stopped.
+        </p>
+      )}
+    </>
+  );
+
+  if (isOwner) {
+    return (
+      <article
+        className={`message from-owner status-${m.status}${cont ? " cont" : ""}`}
+      >
+        <div className="msg-col">
+          {body}
+          {extras}
+          {foot}
+        </div>
+      </article>
+    );
+  }
+  return (
+    <article
+      className={`message from-agent status-${m.status}${cont ? " cont" : ""}`}
+    >
+      <AgentAvatar agent={who} size={28} />
+      <div className="msg-col">
+        {!cont && (
+          <div className="msg-head">
+            <span
+              className="author"
+              style={{ color: `color-mix(in srgb, ${color} 72%, var(--fg))` }}
+            >
+              {m.author_name}
+            </span>
+            {agent && (
+              <span className="meta">
+                {agent.provider}
+                {agent.model && ` · ${agent.model}`}
+              </span>
+            )}
+          </div>
+        )}
+        {body}
+        {extras}
+        {foot}
+      </div>
     </article>
   );
 }

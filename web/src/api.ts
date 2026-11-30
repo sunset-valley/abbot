@@ -11,6 +11,18 @@ export interface Room {
   /** Whether the librarian reads this room into the wiki. */
   memory: boolean;
   created_at: string;
+  /** The newest message, from the room list only. */
+  last_message?: RoomPreview;
+}
+
+/** What the room list carries of a room's newest message. */
+export interface RoomPreview {
+  author_kind: "owner" | "agent" | "system";
+  author_name: string;
+  /** The first 200 characters. */
+  body: string;
+  status: MessageStatus;
+  created_at: string;
 }
 
 export interface Model {
@@ -44,10 +56,14 @@ export interface Agent {
   computer_id: string;
   name: string;
   avatar: string;
+  /** "#rrggbb", or empty: the app derives one from the id. */
+  color: string;
   system_prompt: string;
   provider: string;
   model: string;
   created_at: string;
+  /** The librarian: does system work, takes no DMs and joins no rooms. */
+  system?: boolean;
 }
 
 export type MessageStatus = "complete" | "streaming" | "failed" | "cancelled";
@@ -255,6 +271,7 @@ export interface AgentInput {
   computer_id?: string;
   name?: string;
   avatar?: string;
+  color?: string;
   system_prompt?: string;
   provider?: string;
   model?: string;
@@ -275,6 +292,9 @@ export const api = {
     ),
   saveContextSettings: (c: ContextSettings) =>
     request<ContextSettings>("PUT", "/api/settings/context", c),
+  /** Which member agents have a browser window open. */
+  roomBrowsers: (roomId: string) =>
+    request<Record<string, boolean>>("GET", `/api/rooms/${roomId}/browsers`),
   roomContext: (roomId: string) =>
     request<{ settings: ContextSettings; agents: AgentContext[] }>(
       "GET",

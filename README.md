@@ -1,7 +1,7 @@
 # Bot
 
 One owner works with AI agents in rooms. Agents belong to computers and run
-the owner's own agent CLIs (`agy`, `claude`, `codex`) through the `botd`
+the owner's own agent CLIs (`agy`, `claude`, `codex`, `opencode`) through the `botd`
 daemon; the server keeps rooms, messages, files and the wiki memory.
 
 - Design: [docs/design.md](docs/design.md)
@@ -63,6 +63,7 @@ Providers, each used through its own CLI login on that computer:
 | `agy` | `agy -p --output-format stream-json`, resumed with `--conversation` | its own, edits auto-accepted |
 | `claude` | `claude -p --output-format stream-json`, resumed with `--resume` | files, web search and fetch; no shell |
 | `codex` | `codex exec --json`, resumed with `codex exec resume` | workspace-write sandbox (Codex cannot turn its shell off) |
+| `opencode` | `opencode run --standalone --format json`, resumed with `-s` | files (writes only in the room folder), web; no shell |
 
 Before each turn botd pulls the room's files into `~/.bot/rooms/<room-id>/`;
 after it, botd uploads what the agent created, changed or deleted. The server

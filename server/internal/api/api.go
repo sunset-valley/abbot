@@ -332,6 +332,9 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "ROOM_ARCHIVED", "the room is archived")
 		return
 	}
+	if room.IsDM() && s.refuseSystemAgent(w, r.Context(), room.AgentID) {
+		return
+	}
 	m, err := s.Dispatcher.PostOwnerMessage(r.Context(), room.ID, body)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
@@ -365,6 +368,9 @@ func (s *server) addRoomAgent(w http.ResponseWriter, r *http.Request) {
 	agent, err := s.Store.GetAgent(r.Context(), r.PathValue("agent"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "no such agent")
+		return
+	}
+	if err == nil && s.refuseSystemAgent(w, r.Context(), agent.ID) {
 		return
 	}
 	if err != nil || s.Store.AddRoomAgent(r.Context(), room.ID, agent.ID) != nil {
@@ -444,21 +450,41 @@ type agentRequest struct {
 	ComputerID   *string `json:"computer_id"`
 	Name         *string `json:"name"`
 	Avatar       *string `json:"avatar"`
+	Color        *string `json:"color"`
 	SystemPrompt *string `json:"system_prompt"`
 	Provider     *string `json:"provider"`
 	Model        *string `json:"model"`
 }
 
 // knownProviders are the provider names agents may use.
-var knownProviders = map[string]bool{"agy": true, "claude": true, "codex": true}
+var knownProviders = map[string]bool{"agy": true, "claude": true, "codex": true, "opencode": true}
 
+// validAgentName accepts 1 to 32 letters, digits, spaces, - or _, starting
+// and ending with a letter or digit. Callers collapse runs of spaces first.
 func validAgentName(name string) bool {
 	if name == "" || len(name) > 32 {
 		return false
 	}
 	for i, c := range name {
 		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-		if !alnum && (i == 0 || (c != '-' && c != '_')) {
+		edge := i == 0 || i == len(name)-1
+		if !alnum && (edge || (c != '-' && c != '_' && c != ' ')) {
+			return false
+		}
+	}
+	return true
+}
+
+// validColor accepts an empty color or one in #rrggbb form.
+func validColor(c string) bool {
+	if c == "" {
+		return true
+	}
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range c[1:] {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
 			return false
 		}
 	}
@@ -467,10 +493,13 @@ func validAgentName(name string) bool {
 
 func (req agentRequest) apply(a *store.Agent) (string, string) {
 	if req.Name != nil {
-		a.Name = strings.TrimSpace(*req.Name)
+		a.Name = strings.Join(strings.Fields(*req.Name), " ")
 	}
 	if req.Avatar != nil {
 		a.Avatar = strings.TrimSpace(*req.Avatar)
+	}
+	if req.Color != nil {
+		a.Color = strings.ToLower(strings.TrimSpace(*req.Color))
 	}
 	if req.SystemPrompt != nil {
 		a.SystemPrompt = *req.SystemPrompt
@@ -482,12 +511,22 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 		a.Model = strings.TrimSpace(*req.Model)
 	}
 	if !validAgentName(a.Name) {
-		return "INVALID_NAME", "agent names are 1 to 32 letters, digits, - or _, starting with a letter or digit"
+		return "INVALID_NAME", "agent names are 1 to 32 letters, digits, spaces, - or _, starting and ending with a letter or digit"
+	}
+	if !validColor(a.Color) {
+		return "INVALID_COLOR", "color must be empty or #rrggbb"
 	}
 	if !knownProviders[a.Provider] {
-		return "INVALID_PROVIDER", "provider must be agy, claude or codex"
+		return "INVALID_PROVIDER", "provider must be agy, claude, codex or opencode"
 	}
 	return "", ""
+}
+
+// agentView marks the agent doing system work (the librarian): it takes no
+// direct messages and joins no rooms.
+type agentView struct {
+	store.Agent
+	System bool `json:"system"`
 }
 
 func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
@@ -496,7 +535,27 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, agents)
+	librarian := s.librarianID(r.Context())
+	out := make([]agentView, len(agents))
+	for i, a := range agents {
+		out[i] = agentView{Agent: a, System: a.ID == librarian}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) librarianID(ctx context.Context) string {
+	id, _ := s.Store.GetMeta(ctx, dispatch.MetaLibrarian)
+	return id
+}
+
+// refuseSystemAgent answers 409 when the agent is the librarian, which only
+// does system work.
+func (s *server) refuseSystemAgent(w http.ResponseWriter, ctx context.Context, agentID string) bool {
+	if agentID == "" || agentID != s.librarianID(ctx) {
+		return false
+	}
+	writeError(w, http.StatusConflict, "SYSTEM_AGENT", "this agent is the librarian: it does system work and cannot chat or join rooms; pick another librarian in Settings first")
+	return true
 }
 
 func (s *server) createAgent(w http.ResponseWriter, r *http.Request) {
@@ -578,6 +637,9 @@ func (s *server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 
 // agentDM returns the agent's DM, opening it the first time.
 func (s *server) agentDM(w http.ResponseWriter, r *http.Request) {
+	if s.refuseSystemAgent(w, r.Context(), r.PathValue("id")) {
+		return
+	}
 	room, err := s.Store.DM(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "no such agent")

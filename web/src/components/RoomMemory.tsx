@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, type RoomMemory as Status } from "../api";
 import { subscribe } from "../events";
 import { navigate } from "../router";
+import { Icon } from "./Icon";
 
 function ago(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -56,72 +57,96 @@ export function RoomMemory({ roomId }: { roomId: string }) {
 
   if (!status)
     return (
-      <section className="room-memory">
+      <section className="panel-section room-memory">
         <h3>Memory</h3>
-        <p className="muted small">Loading…</p>
+        <p className="row-sub" style={{ margin: 0 }}>
+          Loading…
+        </p>
       </section>
     );
   const lib = status.librarian;
   const job = status.last_job;
   const when = job ? (job.finished_at ?? job.created_at) : null;
   return (
-    <section className="room-memory">
-      <h3>Memory</h3>
+    <section className="panel-section room-memory">
+      <div className="section-head">
+        <h3>Memory</h3>
+        <a
+          href="/wiki"
+          className="small"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/wiki");
+          }}
+        >
+          Open the wiki
+        </a>
+      </div>
       {!lib ? (
-        <p className="muted small">
-          No librarian.{" "}
-          <a
-            href="/settings"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate("/settings");
-            }}
-          >
-            Choose one in Settings
-          </a>{" "}
-          to turn conversations into the wiki.
-        </p>
+        <div className="callout">
+          <Icon name="book" />
+          <p>
+            No librarian.{" "}
+            <a
+              href="/settings/memory"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate("/settings/memory");
+              }}
+            >
+              Choose one in Settings
+            </a>{" "}
+            to turn conversations into the wiki.
+          </p>
+        </div>
       ) : (
         <>
-          <p className="small">
-            {status.running ? (
-              <span>The librarian is organizing this conversation…</span>
-            ) : job && when ? (
-              <span title={new Date(when).toLocaleString()}>
-                Last organized {ago(when)}
-                {job.status === "failed" && (
-                  <span className="error"> (failed: {job.error})</span>
-                )}
-                {job.status === "complete" && job.changed.length > 0 && (
-                  <span className="muted">
-                    {" "}
-                    · {job.changed.length} page
-                    {job.changed.length === 1 ? "" : "s"}
+          <div className="group">
+            <div className="kv">
+              <span>Last organized</span>
+              <span className="v">
+                {status.running ? (
+                  "Organizing now…"
+                ) : job && when ? (
+                  <span title={new Date(when).toLocaleString()}>
+                    {ago(when)}
+                    {job.status === "complete" &&
+                      job.changed.length > 0 &&
+                      ` · ${job.changed.length} page${job.changed.length === 1 ? "" : "s"}`}
                   </span>
+                ) : (
+                  "Not yet"
                 )}
               </span>
-            ) : (
-              <span className="muted">Not organized yet.</span>
-            )}
-          </p>
-          <p className="muted small">
-            {status.pending > 0
-              ? `${status.pending} message${status.pending === 1 ? "" : "s"} not read yet`
-              : "Nothing new since"}
-            {" · "}
-            {lib.name} ({lib.profile.model}
-            {lib.profile.effort ? `, ${lib.profile.effort} effort` : ""})
-          </p>
-          <div className="context-row">
-            <span className="muted small">
+            </div>
+            <div className="kv">
+              <span>Not read yet</span>
+              <span className="v">
+                {status.pending} message{status.pending === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="kv">
+              <span>Librarian</span>
+              <span className="v">
+                {lib.name} · {lib.profile.model}
+                {lib.profile.effort ? `, ${lib.profile.effort}` : ""}
+              </span>
+            </div>
+          </div>
+          {job?.status === "failed" && (
+            <p className="error small" style={{ margin: 0 }}>
+              The last run failed: {job.error}
+            </p>
+          )}
+          <div className="section-head">
+            <span className="meta">
               {!lib.online
-                ? "Librarian's computer is offline."
+                ? "The librarian's computer is offline."
                 : status.busy
                   ? "Busy with another conversation."
                   : ""}
             </span>
             <button
-              className="link small"
               onClick={() => void organize()}
               disabled={
                 !lib.online ||

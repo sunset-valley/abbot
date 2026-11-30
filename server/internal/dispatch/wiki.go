@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/ids"
@@ -133,6 +132,16 @@ func (d *Dispatcher) wikiTick(ctx context.Context, running *turn, cfg WikiConfig
 	if conn == nil {
 		return "The librarian's computer is offline."
 	}
+	if !force {
+		// Most failures are the librarian's, not one room's (its provider
+		// is signed out or refuses), so a failure pauses every room.
+		d.mu.Lock()
+		lastFail := d.wikiLastFail
+		d.mu.Unlock()
+		if time.Since(lastFail) < wikiRetryAfter {
+			return "Waiting after a failed job."
+		}
+	}
 	backlogs, err := d.store.WikiBacklogs(ctx)
 	if err != nil {
 		d.logger.Error("wiki.backlog_failed", "error", err)
@@ -233,15 +242,7 @@ func (d *Dispatcher) wikiComplete(t *turn, m protocol.TurnDone) {
 	if err := d.store.SetWikiCheckpoint(ctx, t.roomID, t.toSeq); err != nil {
 		d.logger.Error("wiki.checkpoint_failed", "error", err)
 	}
-	summary := strings.TrimSpace(m.Text)
-	if len(summary) > 1000 {
-		n := 1000
-		for n > 0 && !utf8.RuneStart(summary[n]) {
-			n--
-		}
-		summary = summary[:n]
-	}
-	d.store.FinishWikiJob(ctx, t.wikiJob, "complete", "", summary, m.Files)
+	d.store.FinishWikiJob(ctx, t.wikiJob, "complete", "", wikiSummary(m.Text), m.Files)
 	d.logger.Info("wiki.job_done", "job_id", t.wikiJob, "changed", len(m.Files))
 	d.release(t)
 	d.hub.Publish(hub.Event{Type: EventWikiChanged, Data: map[string]string{"job_id": t.wikiJob}})
@@ -257,6 +258,10 @@ func (d *Dispatcher) wikiFail(t *turn, status, reason string) {
 	d.logger.Warn("wiki.job_failed", "job_id", t.wikiJob, "reason", reason)
 	d.mu.Lock()
 	d.wikiFailedAt[t.roomID] = time.Now()
+	d.wikiLastFail = time.Now()
+	// A failure ends "Remember now": forcing on would retry at once, every
+	// tick, when the librarian itself is the problem (signed out, blocked).
+	d.wikiForce = false
 	d.mu.Unlock()
 	d.release(t)
 	d.hub.Publish(hub.Event{Type: EventWikiChanged, Data: map[string]string{"job_id": t.wikiJob}})
@@ -272,6 +277,21 @@ func (d *Dispatcher) WikiSourceFor(computerID, jobID string) (store.WikiSource, 
 		return store.WikiSource{}, false
 	}
 	return store.WikiSource{RoomID: t.roomID, FromSeq: t.fromSeq, ToSeq: t.toSeq}, true
+}
+
+// wikiSummaryLen caps a job's summary, in characters.
+const wikiSummaryLen = 200
+
+// wikiSummary keeps the librarian's closing line: the prompt asks it to end
+// with one short line, and some providers also send their narration ("I'll
+// read the index first…") as reply text before it.
+func wikiSummary(text string) string {
+	paras := strings.Split(strings.TrimSpace(text), "\n\n")
+	s := strings.Join(strings.Fields(paras[len(paras)-1]), " ")
+	if r := []rune(s); len(r) > wikiSummaryLen {
+		s = strings.TrimSpace(string(r[:wikiSummaryLen-1])) + "…"
+	}
+	return s
 }
 
 // LibrarianPrompt asks the librarian to fold a room's messages into the wiki.
