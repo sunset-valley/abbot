@@ -69,24 +69,25 @@ export function RoomRoutines({ roomId }: { roomId: string }) {
   const active = routines.filter((r) => r.enabled).length;
 
   return (
-    <section className="room-routines">
+    <section className="work-section">
       <div className="section-head">
         <h3>
           Routines
           {routines.length > 0 && (
-            <span className="muted small">
-              {" "}
-              · {active} active
-              {active < routines.length && ` of ${routines.length}`}
+            <span className="work-count">
+              {active < routines.length
+                ? `${active} of ${routines.length} active`
+                : `${active} active`}
             </span>
           )}
         </h3>
-        <a className="link small" href={url} onClick={open}>
+        <a className="small work-add" href={url} onClick={open}>
+          {routines.length === 0 && <Icon name="plus" size={14} />}
           {routines.length === 0 ? "New routine" : "Manage"}
         </a>
       </div>
       {routines.length === 0 ? (
-        <p className="muted small routine-empty">
+        <p className="muted small work-empty">
           Agents run routines on a schedule here. Ask one: &ldquo;every weekday
           at 8, check … and tell me what changed&rdquo;, or &ldquo;remind me in
           10 minutes&rdquo;.

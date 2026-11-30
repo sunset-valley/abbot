@@ -2523,111 +2523,6 @@ button.nav-item {
   white-space: nowrap;
 }
 
-.room-notes .brief,
-.room-notes .note-body {
-  white-space: pre-wrap;
-  margin: 4px 0;
-}
-
-.note-list {
-  list-style: none;
-  padding: 0;
-  margin: 6px 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.note-list li {
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 6px;
-}
-
-.note-form {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 6px 0;
-}
-
-.note-form textarea {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  font: inherit;
-}
-
-.note-form .actions {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-}
-
-.note-form > button {
-  align-self: flex-start;
-}
-
-/* Task board */
-.task-list {
-  list-style: none;
-  padding: 0;
-  margin: 6px 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.task {
-  border-left: 3px solid var(--border);
-  padding-left: 8px;
-}
-
-.task-doing {
-  border-left-color: var(--accent, #8b7cf6);
-}
-
-.task-done,
-.task-cancelled {
-  opacity: 0.7;
-}
-
-.task-blocked {
-  border-left-color: var(--danger, #e5484d);
-}
-
-.task-title {
-  text-align: left;
-  font-weight: 600;
-}
-
-.task-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.note-form input,
-.note-form select {
-  font: inherit;
-}
-
-.task .context-row {
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.task .context-row select {
-  width: auto;
-  flex: none;
-  padding: 2px 4px;
-}
-
-.task-title {
-  flex: 1;
-  min-width: 0;
-}
-
 /* Routines */
 .routines-page {
   display: flex;
@@ -2743,7 +2638,7 @@ button.nav-item {
 /* Work tab: routine cards */
 .routine-cards {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -2829,9 +2724,334 @@ button.nav-item {
   }
 }
 
-.routine-empty {
-  margin: 6px 0 0;
+/* Work tab: brief, tasks, notes and routines */
+.work-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.work-section h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.work-count {
+  color: var(--fg-3);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.work-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-2);
+  font-weight: 500;
+}
+
+a.work-add {
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border-radius: 8px;
+}
+
+a.work-add:hover {
+  background: var(--hover);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.work-empty {
+  margin: 0;
   padding: 12px;
   border: 1px dashed var(--border);
   border-radius: 12px;
+}
+
+button.work-empty-button {
+  height: auto;
+  width: 100%;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 8px;
+  background: transparent;
+  color: var(--fg-2);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+
+button.work-empty-button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+button.work-empty-button .icon {
+  margin-top: 2px;
+}
+
+.work-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.work-meta {
+  color: var(--fg-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.work-brief {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border-left: 3px solid var(--input);
+}
+
+.work-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.work-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+/* Tasks */
+.work-task-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+}
+
+.status-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--fg-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--bg);
+}
+
+.status-mark.doing {
+  border-color: var(--link);
+  background: conic-gradient(var(--link) 0 50%, transparent 50% 100%);
+}
+
+.status-mark.done {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.status-mark.blocked {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.status-mark.cancelled {
+  border-color: var(--fg-3);
+  color: var(--fg-3);
+}
+
+button.work-task-main {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+}
+
+button.work-task-main:hover:not(:disabled) {
+  background: transparent;
+}
+
+button.work-task-main:hover .work-task-title {
+  text-decoration: underline;
+  text-decoration-color: var(--fg-3);
+}
+
+button.work-task-main:active:not(:disabled) {
+  transform: none;
+}
+
+.work-task-title {
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.work-num {
+  color: var(--fg-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-done .work-task-title,
+.status-cancelled .work-task-title {
+  color: var(--fg-2);
+}
+
+.status-cancelled .work-task-title {
+  text-decoration: line-through;
+}
+
+select.status-chip {
+  flex: none;
+  width: auto;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sel);
+  color: var(--fg-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  appearance: none;
+  text-align: center;
+}
+
+select.status-chip:hover {
+  background: var(--input);
+}
+
+.status-doing select.status-chip {
+  color: var(--link);
+}
+
+.status-done select.status-chip {
+  color: var(--ok);
+}
+
+.status-blocked select.status-chip {
+  color: var(--danger);
+}
+
+.work-task-error {
+  margin: -4px 12px 10px 38px;
+}
+
+.work-task-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px 12px 38px;
+}
+
+.work-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.work-task-fields {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.work-task-fields label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.work-task-fields select {
+  height: 32px;
+}
+
+/* Notes */
+.work-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 6px;
+}
+
+.work-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.work-note-actions {
+  display: flex;
+  gap: 2px;
+  margin-right: -6px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.work-note-actions .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.work-note:hover .work-note-actions,
+.work-note-actions:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .work-note-actions {
+    opacity: 1;
+  }
+}
+
+/* Forms */
+.work-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.work-form-row {
+  display: flex;
+  gap: 8px;
+}
+
+.work-form-row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.work-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.work-form-actions button.link {
+  margin: 0;
 }

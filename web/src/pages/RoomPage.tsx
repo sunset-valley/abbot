@@ -7,7 +7,7 @@ import { RoomFiles } from "../components/RoomFiles";
 import { RoomContext } from "../components/RoomContext";
 import { RoomMembers } from "../components/RoomMembers";
 import { RoomMemory } from "../components/RoomMemory";
-import { RoomNotes } from "../components/RoomNotes";
+import { RoomBrief, RoomNotes } from "../components/RoomNotes";
 import { RoomTasks } from "../components/RoomTasks";
 import { RoomRoutines } from "../components/RoomRoutines";
 import { useData } from "../data";
@@ -429,6 +429,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               )}
               {tab === "work" && (
                 <>
+                  {!dm && <RoomBrief room={room} />}
                   {!dm && <RoomTasks roomId={roomId} members={members} />}
                   {!dm && <RoomNotes room={room} />}
                   <RoomRoutines roomId={roomId} />
