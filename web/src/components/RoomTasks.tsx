@@ -9,6 +9,7 @@ import {
 } from "../api";
 import { subscribe } from "../events";
 import { promptDialog } from "./Dialog";
+import { Icon } from "./Icon";
 
 const STATUSES: TaskStatus[] = [
   "todo",
@@ -17,6 +18,14 @@ const STATUSES: TaskStatus[] = [
   "blocked",
   "cancelled",
 ];
+
+const STATUS_LABEL: Record<TaskStatus, string> = {
+  todo: "To do",
+  doing: "Doing",
+  done: "Done",
+  blocked: "Blocked",
+  cancelled: "Cancelled",
+};
 
 /** Parses "1, 3" into task numbers. */
 export function parseDeps(text: string): number[] {
@@ -108,115 +117,135 @@ export function RoomTasks({
   ).length;
 
   return (
-    <section className="room-tasks">
+    <section className="work-section">
       <div className="section-head">
         <h3>
           Tasks
           {tasks.length > 0 && (
-            <span className="muted small">
-              {" "}
-              · {openCount} open of {tasks.length}
+            <span className="work-count">
+              {openCount} of {tasks.length} open
             </span>
           )}
         </h3>
         {!creating && (
-          <button className="link small" onClick={() => setCreating(true)}>
+          <button
+            className="link small work-add"
+            onClick={() => setCreating(true)}
+          >
+            <Icon name="plus" size={14} />
             New task
           </button>
         )}
       </div>
       {tasks.length === 0 && !creating && (
-        <p className="muted small">
+        <p className="muted small work-empty">
           Tasks hand work from one agent to the next: a task starts on its own
           once the tasks it depends on are done. Agents create them too.
         </p>
       )}
-      <ul className="task-list">
-        {tasks.map((t) => (
-          <li key={t.id} className={`task task-${t.status}`}>
-            <div className="context-row">
-              <button
-                className="link task-title"
-                onClick={() => setOpen(open === t.id ? null : t.id)}
-                aria-expanded={open === t.id}
-              >
-                #{t.num} {t.title}
-              </button>
-              <select
-                value={t.status}
-                onChange={(e) =>
-                  void setStatus(t, e.target.value as TaskStatus)
-                }
-                aria-label={`Status of #${t.num}`}
-              >
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <span className="muted small">
-              {name(t.assignee_id) ? `@${name(t.assignee_id)}` : "unassigned"}
-              {t.deps.length > 0 &&
-                ` · after ${t.deps.map((n) => `#${n}`).join(", ")}`}
-            </span>
-            {t.status === "blocked" && t.error && (
-              <p className="error small">{t.error}</p>
-            )}
-            {open === t.id && (
-              <div className="task-detail small">
-                {t.detail && <p className="note-body">{t.detail}</p>}
-                {t.result && (
-                  <p className="note-body">
-                    <strong>Result:</strong> {t.result}
-                  </p>
-                )}
-                <label>
-                  Assignee{" "}
-                  <select
-                    value={t.assignee_id ?? ""}
-                    onChange={(e) =>
-                      void update(t, { assignee_id: e.target.value })
-                    }
+      {tasks.length > 0 && (
+        <ul className="work-list">
+          {tasks.map((t) => {
+            const expanded = open === t.id;
+            return (
+              <li key={t.id} className={`work-task status-${t.status}`}>
+                <div className="work-task-row">
+                  <StatusMark status={t.status} />
+                  <button
+                    className="work-task-main"
+                    onClick={() => setOpen(expanded ? null : t.id)}
+                    aria-expanded={expanded}
                   >
-                    <option value="">Unassigned</option>
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
+                    <span className="work-task-title">
+                      <span className="work-num">#{t.num}</span> {t.title}
+                    </span>
+                    <span className="work-meta">
+                      {name(t.assignee_id)
+                        ? `@${name(t.assignee_id)}`
+                        : "Unassigned"}
+                      {t.deps.length > 0 &&
+                        ` · after ${t.deps.map((n) => `#${n}`).join(", ")}`}
+                    </span>
+                  </button>
+                  <select
+                    className="status-chip"
+                    value={t.status}
+                    onChange={(e) =>
+                      void setStatus(t, e.target.value as TaskStatus)
+                    }
+                    aria-label={`Status of #${t.num}`}
+                  >
+                    {STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {STATUS_LABEL[s]}
                       </option>
                     ))}
                   </select>
-                </label>
-                <button
-                  className="link small"
-                  onClick={() =>
-                    void promptDialog(
-                      `Tasks #${t.num} waits for (numbers)`,
-                      t.deps.join(", "),
-                    ).then((v) => {
-                      if (v !== null) void update(t, { deps: parseDeps(v) });
-                    })
-                  }
-                >
-                  Dependencies
-                </button>{" "}
-                <span className="muted">
-                  by {t.created_by === "owner" ? "you" : t.created_by}
-                </span>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+                </div>
+                {t.status === "blocked" && t.error && (
+                  <p className="error small work-task-error">{t.error}</p>
+                )}
+                {expanded && (
+                  <div className="work-task-detail small">
+                    {t.detail && <p className="work-text">{t.detail}</p>}
+                    {t.result && (
+                      <div className="work-result">
+                        <span className="work-meta">Result</span>
+                        <p className="work-text">{t.result}</p>
+                      </div>
+                    )}
+                    <div className="work-task-fields">
+                      <label>
+                        <span className="work-meta">Assignee</span>
+                        <select
+                          value={t.assignee_id ?? ""}
+                          onChange={(e) =>
+                            void update(t, { assignee_id: e.target.value })
+                          }
+                        >
+                          <option value="">Unassigned</option>
+                          {members.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        className="small"
+                        onClick={() =>
+                          void promptDialog(
+                            `Task #${t.num} waits for (numbers)`,
+                            t.deps.join(", "),
+                          ).then((v) => {
+                            if (v !== null)
+                              void update(t, { deps: parseDeps(v) });
+                          })
+                        }
+                      >
+                        Dependencies
+                      </button>
+                    </div>
+                    <span className="work-meta">
+                      Created by{" "}
+                      {t.created_by === "owner" ? "you" : t.created_by}
+                    </span>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {creating && (
-        <div className="note-form">
+        <div className="work-form">
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Title"
             aria-label="Task title"
             maxLength={200}
+            autoFocus
           />
           <textarea
             value={detail}
@@ -225,35 +254,52 @@ export function RoomTasks({
             placeholder="What to do, and what done means"
             aria-label="Task detail"
           />
-          <select
-            value={assignee}
-            onChange={(e) => setAssignee(e.target.value)}
-            aria-label="Assignee"
-          >
-            <option value="">Unassigned</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-          <input
-            value={deps}
-            onChange={(e) => setDeps(e.target.value)}
-            placeholder="Waits for tasks, e.g. 1, 2"
-            aria-label="Dependencies"
-          />
-          <div className="actions">
-            <button onClick={() => void create()} disabled={!title.trim()}>
-              Add task
-            </button>
+          <div className="work-form-row">
+            <select
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+              aria-label="Assignee"
+            >
+              <option value="">Unassigned</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <input
+              value={deps}
+              onChange={(e) => setDeps(e.target.value)}
+              placeholder="After #, e.g. 1, 2"
+              aria-label="Dependencies"
+            />
+          </div>
+          <div className="work-form-actions">
             <button className="link small" onClick={() => setCreating(false)}>
               Cancel
+            </button>
+            <button
+              className="primary small"
+              onClick={() => void create()}
+              disabled={!title.trim()}
+            >
+              Add task
             </button>
           </div>
         </div>
       )}
       {error && <p className="error small">{error}</p>}
     </section>
+  );
+}
+
+/** A task's status as a small mark: ring, half ring, check, alert or cross. */
+function StatusMark({ status }: { status: TaskStatus }) {
+  return (
+    <span className={`status-mark ${status}`} aria-hidden>
+      {status === "done" && <Icon name="check" size={11} />}
+      {status === "cancelled" && <Icon name="x" size={11} />}
+      {status === "blocked" && "!"}
+    </span>
   );
 }
