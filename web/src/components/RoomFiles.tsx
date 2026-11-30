@@ -36,6 +36,8 @@ export function RoomFiles({
     });
   }, [roomId, load]);
 
+  const [confirming, setConfirming] = useState<string | null>(null);
+
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     setBusy(true);
@@ -53,11 +55,10 @@ export function RoomFiles({
     }
   }
 
+  // Deleting asks inline: some browsers (the desktop app's among them)
+  // never show window.confirm and treat it as "cancel".
   async function remove(path: string) {
-    if (
-      !window.confirm(`Delete ${path}? The last version is kept on the server.`)
-    )
-      return;
+    setConfirming(null);
     try {
       await api.deleteFile(roomId, path);
       await load();
@@ -110,11 +111,28 @@ export function RoomFiles({
             </a>
             <button
               className="link small danger"
-              onClick={() => void remove(f.path)}
+              onClick={() => setConfirming(f.path)}
               aria-label={`Delete ${f.path}`}
             >
               ×
             </button>
+            {confirming === f.path && (
+              <div className="file-confirm small">
+                <span>Delete this file? Its last version is kept.</span>
+                <button
+                  className="link small danger"
+                  onClick={() => void remove(f.path)}
+                >
+                  Delete
+                </button>
+                <button
+                  className="link small"
+                  onClick={() => setConfirming(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>

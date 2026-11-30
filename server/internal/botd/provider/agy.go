@@ -69,6 +69,7 @@ type agyLine struct {
 		ConversationID string          `json:"conversation_id"`
 		Status         string          `json:"status"`
 		Response       string          `json:"response"`
+		Error          string          `json:"error"`
 		Usage          json.RawMessage `json:"usage"`
 	} `json:"result"`
 }
@@ -149,9 +150,15 @@ func parseAgyStream(r io.Reader, emit func(Event)) (*Result, error) {
 				continue
 			}
 			if r.Status != "SUCCESS" {
-				msg := strings.TrimSpace(r.Response)
+				msg := strings.TrimSpace(r.Error)
+				if msg == "" {
+					msg = strings.TrimSpace(r.Response)
+				}
 				if msg == "" {
 					msg = "status " + r.Status
+				}
+				if strings.Contains(msg, "authentication") {
+					msg += "; sign in again by running `agy` on this computer"
 				}
 				return nil, errors.New("agy: " + msg)
 			}

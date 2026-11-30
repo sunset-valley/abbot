@@ -59,6 +59,7 @@ type Dispatcher struct {
 
 	wikiTurn     *turn                // the running librarian job, if any
 	wikiFailedAt map[string]time.Time // room ID -> last failed job
+	wikiLastFail time.Time            // any failed job; pauses the schedule
 	wikiCfg      WikiConfig
 	wikiForce    bool // the owner asked to ingest everything now
 }

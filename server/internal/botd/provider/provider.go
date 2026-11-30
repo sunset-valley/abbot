@@ -1,4 +1,4 @@
-// Package provider runs agent CLIs (agy, claude, codex) for botd and turns
+// Package provider runs agent CLIs (agy, claude, codex, opencode) for botd and turns
 // their output into protocol events.
 package provider
 

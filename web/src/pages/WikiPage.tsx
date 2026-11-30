@@ -11,6 +11,7 @@ import {
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { navigate } from "../router";
+import { alertDialog, confirmDialog, promptDialog } from "../components/Dialog";
 
 const wikiUrl = (path: string) =>
   "/wiki/" + path.split("/").map(encodeURIComponent).join("/");
@@ -59,7 +60,9 @@ export function WikiPage({ path }: { path: string }) {
   }, [query]);
 
   async function newPage() {
-    const p = window.prompt("New page path", "notes/new-page.md")?.trim();
+    const p = (
+      await promptDialog("New page path", "notes/new-page.md")
+    )?.trim();
     if (!p) return;
     try {
       await api.saveWikiPage(
@@ -69,7 +72,7 @@ export function WikiPage({ path }: { path: string }) {
       loadPages();
       navigate(wikiUrl(p));
     } catch (err) {
-      window.alert(errorMessage(err));
+      await alertDialog(errorMessage(err));
     }
   }
 
@@ -182,7 +185,12 @@ function PageView({
   }
 
   async function remove() {
-    if (!window.confirm(`Delete ${path}? Its history is kept.`)) return;
+    if (
+      !(await confirmDialog(`Delete ${path}? Its history is kept.`, {
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api.deleteWikiPage(path);
       onChanged();

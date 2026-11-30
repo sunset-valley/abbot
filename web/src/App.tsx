@@ -9,6 +9,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { useReplyNotifications } from "./notify";
 import { Sidebar } from "./components/Sidebar";
 import { useRoute } from "./router";
+import { DialogHost } from "./components/Dialog";
 
 type Auth = "checking" | "signed_out" | "signed_in" | { error: string };
 
@@ -36,6 +37,7 @@ export function App() {
   return (
     <DataProvider>
       <Shell onSignedOut={() => setAuth("signed_out")} />
+      <DialogHost />
     </DataProvider>
   );
 }

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, type Agent } from "../api";
 import { useData } from "../data";
+import { subscribe } from "../events";
 import { BrowserView } from "./BrowserView";
 
 export function RoomMembers({
@@ -19,6 +20,39 @@ export function RoomMembers({
   const [pick, setPick] = useState("");
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<Agent | null>(null);
+  const [browsers, setBrowsers] = useState<Record<string, boolean>>({});
+
+  // The live view is offered only for agents whose browser window is open.
+  // A reply that used the browser, or a computer coming online, can change
+  // that, so recheck after replies and now and then.
+  const checkBrowsers = useCallback(() => {
+    api.roomBrowsers(roomId).then(
+      (next) =>
+        setBrowsers((old) =>
+          JSON.stringify(old) === JSON.stringify(next) ? old : next,
+        ),
+      () => undefined,
+    );
+  }, [roomId]);
+
+  useEffect(() => {
+    checkBrowsers();
+    let timer = 0;
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(checkBrowsers, 1000);
+    };
+    const off = subscribe((e) => {
+      if (e.type === "ready" || e.type === "computer.updated") later();
+      if (e.type === "message.updated" && e.data.room_id === roomId) later();
+    });
+    const every = window.setInterval(checkBrowsers, 30_000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(every);
+      off();
+    };
+  }, [roomId, checkBrowsers, members.length]);
   const candidates = agents.filter((a) => !members.some((m) => m.id === a.id));
   const computer = (id: string) => computers.find((c) => c.id === id);
 
@@ -66,14 +100,16 @@ export function RoomMembers({
                   {a.model && ` · ${a.model}`} · {c?.name ?? "unknown computer"}
                 </span>
               </div>
-              <button
-                className="link small"
-                onClick={() => setViewing(a)}
-                aria-label={`View ${a.name}'s browser`}
-                disabled={!c?.online}
-              >
-                Browser
-              </button>
+              {c?.online && browsers[a.id] && (
+                <button
+                  className="link small"
+                  onClick={() => setViewing(a)}
+                  aria-label={`Watch ${a.name}'s browser`}
+                  title="Watch this agent's browser window live"
+                >
+                  Browser
+                </button>
+              )}
               {!fixed && (
                 <button
                   className="link small"

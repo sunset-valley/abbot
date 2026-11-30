@@ -81,3 +81,11 @@ func TestAgyArgsEffort(t *testing.T) {
 		t.Fatal("no effort when unset")
 	}
 }
+
+func TestAgyErrorField(t *testing.T) {
+	in := `{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"authentication failed or timed out"}}`
+	_, err := parseAgyStream(strings.NewReader(in), func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), "authentication failed") || !strings.Contains(err.Error(), "sign in again") {
+		t.Fatalf("error: %v", err)
+	}
+}

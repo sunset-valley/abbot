@@ -17,6 +17,7 @@ import {
 } from "../notify";
 import { subscribe } from "../events";
 import { useData } from "../data";
+import { confirmDialog, promptDialog } from "../components/Dialog";
 
 export function SettingsPage() {
   const { computers, agents } = useData();
@@ -450,9 +451,9 @@ function ComputerCard({
 
   async function rotate() {
     if (
-      !window.confirm(
+      !(await confirmDialog(
         `Give ${c.name} a new token? botd there saves it and the old one stops working.`,
-      )
+      ))
     )
       return;
     setBrowserNote("Rotating…");
@@ -465,7 +466,7 @@ function ComputerCard({
   }
 
   async function rename() {
-    const name = window.prompt("Computer name", c.name)?.trim();
+    const name = (await promptDialog("Computer name", c.name))?.trim();
     if (!name || name === c.name) return;
     await api.renameComputer(c.id, name);
     await refresh();
@@ -473,9 +474,10 @@ function ComputerCard({
 
   async function remove() {
     if (
-      !window.confirm(
+      !(await confirmDialog(
         `Remove ${c.name}? Its ${agents.length} agent(s) are deleted and botd there must pair again.`,
-      )
+        { danger: true },
+      ))
     )
       return;
     await api.deleteComputer(c.id);
@@ -591,13 +593,12 @@ function AgentRow({ agent, computer }: { agent: Agent; computer: Computer }) {
         <button
           className="link small danger"
           onClick={() => {
-            if (
-              window.confirm(
-                `Delete ${agent.name}? Its messages in rooms stay, but its direct messages and their files are deleted.`,
-              )
-            ) {
-              void api.deleteAgent(agent.id).then(refresh);
-            }
+            void confirmDialog(
+              `Delete ${agent.name}? Its messages in rooms stay, but its direct messages and their files are deleted.`,
+              { danger: true },
+            ).then((yes) => {
+              if (yes) void api.deleteAgent(agent.id).then(refresh);
+            });
           }}
         >
           Delete
@@ -677,7 +678,7 @@ function AgentForm({
             value={provider}
             onChange={(e) => (setProvider(e.target.value), setModel(""))}
           >
-            {["agy", "claude", "codex"].map((p) => {
+            {["agy", "claude", "codex", "opencode"].map((p) => {
               const st = computer.providers.find((x) => x.name === p);
               return (
                 <option key={p} value={p}>

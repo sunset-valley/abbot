@@ -14,6 +14,34 @@ import (
 func (s *server) registerBrowserRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/computers/{id}/browser", s.owner(s.openBrowser))
 	mux.HandleFunc("GET /api/agents/{id}/browser/screenshot", s.owner(s.agentScreenshot))
+	mux.HandleFunc("GET /api/rooms/{id}/browsers", s.owner(s.roomBrowsers))
+}
+
+// roomBrowsers reports which member agents have a browser window open, so
+// the web app shows their live view only then. An agent whose computer is
+// offline, or does not answer, counts as having none.
+func (s *server) roomBrowsers(w http.ResponseWriter, r *http.Request) {
+	room, ok := s.room(w, r)
+	if !ok {
+		return
+	}
+	agents, err := s.Store.RoomAgents(r.Context(), room.ID)
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	open := map[string]bool{}
+	for _, a := range agents {
+		if !s.Dispatcher.Online(a.ComputerID) {
+			open[a.ID] = false
+			continue
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		res, err := s.Dispatcher.Browser(ctx, a.ComputerID, protocol.BrowserStatus, a.ID)
+		cancel()
+		open[a.ID] = err == nil && res.Error == "" && !res.NoWindow
+	}
+	writeJSON(w, http.StatusOK, open)
 }
 
 // openBrowser shows a window of the computer's agent browser, where the owner

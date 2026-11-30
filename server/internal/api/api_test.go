@@ -449,6 +449,9 @@ func TestAgentBrowser(t *testing.T) {
 			var m protocol.Browser
 			json.Unmarshal(env.Data, &m)
 			res := protocol.BrowserDone{RequestID: m.RequestID}
+			if m.Action == protocol.BrowserStatus {
+				res.NoWindow = shots < 2 // open once a screenshot found the window
+			}
 			if m.Action == protocol.BrowserScreenshot {
 				if m.AgentID != a.ID {
 					res.Error = "wrong agent"
@@ -477,6 +480,43 @@ func TestAgentBrowser(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || string(body) != "JPEG" {
 		t.Fatalf("screenshot: %d %q %q", res.StatusCode, res.Header.Get("Content-Type"), body)
+	}
+}
+
+func TestRoomBrowsers(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var ada, bo store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &ada)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Bo", "provider": "agy"}, &bo)
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "R"}, &room)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+ada.ID, nil, nil)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+bo.ID, nil, nil)
+
+	// Only Ada has a window open.
+	go func() {
+		for {
+			_, data, err := daemon.conn.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var env protocol.Envelope
+			json.Unmarshal(data, &env)
+			if env.Type != protocol.TypeBrowser {
+				continue
+			}
+			var m protocol.Browser
+			json.Unmarshal(env.Data, &m)
+			res := protocol.BrowserDone{RequestID: m.RequestID, NoWindow: m.Action != protocol.BrowserStatus || m.AgentID != ada.ID}
+			frame, _ := protocol.Encode(protocol.TypeBrowserDone, res)
+			daemon.conn.Write(context.Background(), websocket.MessageText, frame)
+		}
+	}()
+	var open map[string]bool
+	if code := e.do("GET", "/api/rooms/"+room.ID+"/browsers", nil, &open); code != 200 || !open[ada.ID] || open[bo.ID] || len(open) != 2 {
+		t.Fatalf("browsers: %d %v", code, open)
 	}
 }
 

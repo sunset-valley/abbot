@@ -23,7 +23,7 @@ execution, local models, voice, desktop app.
 | Direct message (DM) | The owner and one agent. Every owner message gets a reply; no `@` needed. One per agent. |
 | Room | The owner and several agents working on one thing. Agents reply when `@mentioned` or woken by a task. Has room memory and a task board. |
 | Computer | A machine that runs agents: the Mac mini, a laptop, a VPS. Runs the `botd` daemon, which reports which providers are installed and logged in. |
-| Provider | An agent CLI on a computer: `claude`, `codex`, `agy`. Detected by the daemon (installed, version, logged in, models). |
+| Provider | An agent CLI on a computer: `claude`, `codex`, `agy`, `opencode`. Detected by the daemon (installed, version, logged in, models). |
 | Agent | Belongs to one computer and always runs there. Name, avatar, system prompt, one provider of that computer, model. Has one DM and can join any room. Independent: own CLI sessions, own process, own memory; shares the computer's agent Chrome. |
 | Message | Author (owner, agent or system), text, attachments, timestamp, source (web/slack). |
 | Turn | One agent run triggered by a message or a task; streams output into one message. |
@@ -49,7 +49,7 @@ memory and tasks are what connects them.
                        ┌────────┴────────┐
                    botd (Mac mini)    botd (laptop) ...
                        │                  │
-                 spawn claude/codex/agy in a local room workspace
+                 spawn claude/codex/agy/opencode in a local room workspace
 ```
 
 The Go server serves the API, the built web assets, and the Slack bridge,
@@ -67,7 +67,7 @@ SQLite is enough for one user.
   Secrets (owner password, Slack tokens) are Dokploy environment variables.
 - **`botd` on the Mac mini**: a single binary installed as a `launchd` user
   agent so it starts at login and restarts on crash. It runs as the owner's
-  macOS user, so it sees the owner's `claude` / `codex` / `agy` logins and can
+  macOS user, so it sees the owner's `claude` / `codex` / `agy` / `opencode` logins and can
   show the Chrome window. More computers install the same binary.
 - If the server restarts, `botd` reconnects with backoff; a turn that was
   running when the connection dropped is reported as failed in the room.
@@ -123,6 +123,7 @@ Events: `text_delta`, `tool_use` (name + short summary), `file_changed`,
 | --- | --- | --- |
 | Claude | `claude -p --output-format stream-json --resume <id> --mcp-config <browser> --strict-mcp-config` | `--allowedTools Read,Write,Edit,MultiEdit,Glob,Grep,WebSearch,WebFetch,mcp__bot-browser`; no Bash |
 | Codex | `codex exec --json`, `codex exec resume <id>`, browser MCP via `-c mcp_servers.bot-browser.command=… -c mcp_servers.bot-browser.args=[…]` | sandbox `workspace-write` on the room folder; Codex cannot fully disable its shell |
+| OpenCode | `opencode run --standalone --format json --agent abbot -m <provider/model>[#variant] -s <id>`, the agent and browser MCP given per run in `OPENCODE_CONFIG_CONTENT` (checked with opencode 2.4.3) | the per-run `abbot` agent denies `shell` and edits to `../*` and `/*`, so writes stay in the room folder; reads and web are allowed. `--standalone` gives each run a private server so the per-run config applies; the owner's own OpenCode providers and MCP servers still load. New sessions are created `--archived`. Usage is summed over `step_finish` events |
 | Antigravity | `agy -p --output-format stream-json --mode accept-edits --conversation <id> --model <m> --add-dir <wiki> --settings '{"permissions":{"allow":["mcp(bot-browser/*)","read_url(*)"]}}'` (checked with agy 1.5.19/1.5.20) | no per-tool allowlist; browser MCP only through agy's global `~/.gemini/config/mcp_config.json` (see Browser). Print mode cannot answer agy's "Ask" prompts and refuses those tools, so the bot-browser tools and web page reading are allowed per run with `--settings` (never saved). `read_url(*)` also opens the terminal sandbox's network to any host |
 
 Each CLI uses the owner's own login on that computer; the server stores no API

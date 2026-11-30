@@ -9,6 +9,7 @@ import { RoomMembers } from "../components/RoomMembers";
 import { RoomMemory } from "../components/RoomMemory";
 import { useData } from "../data";
 import { subscribe } from "../events";
+import { promptDialog } from "../components/Dialog";
 
 const PAGE = 100;
 
@@ -110,7 +111,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   async function rename() {
     if (!room) return;
-    const name = window.prompt("Room name", room.name)?.trim();
+    const name = (await promptDialog("Room name", room.name))?.trim();
     if (!name || name === room.name) return;
     const updated = await api.updateRoom(room.id, { name });
     setRooms((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));

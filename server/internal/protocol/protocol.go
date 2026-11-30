@@ -32,6 +32,7 @@ const (
 const (
 	BrowserOpen       = "open"       // show a window so the owner can sign in
 	BrowserScreenshot = "screenshot" // capture an agent's window
+	BrowserStatus     = "status"     // whether an agent has a window open (NoWindow if not)
 )
 
 // Failure codes in TurnFailed.Code.

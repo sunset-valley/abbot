@@ -275,6 +275,9 @@ export const api = {
     ),
   saveContextSettings: (c: ContextSettings) =>
     request<ContextSettings>("PUT", "/api/settings/context", c),
+  /** Which member agents have a browser window open. */
+  roomBrowsers: (roomId: string) =>
+    request<Record<string, boolean>>("GET", `/api/rooms/${roomId}/browsers`),
   roomContext: (roomId: string) =>
     request<{ settings: ContextSettings; agents: AgentContext[] }>(
       "GET",

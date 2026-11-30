@@ -450,7 +450,7 @@ type agentRequest struct {
 }
 
 // knownProviders are the provider names agents may use.
-var knownProviders = map[string]bool{"agy": true, "claude": true, "codex": true}
+var knownProviders = map[string]bool{"agy": true, "claude": true, "codex": true, "opencode": true}
 
 func validAgentName(name string) bool {
 	if name == "" || len(name) > 32 {
@@ -485,7 +485,7 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 		return "INVALID_NAME", "agent names are 1 to 32 letters, digits, - or _, starting with a letter or digit"
 	}
 	if !knownProviders[a.Provider] {
-		return "INVALID_PROVIDER", "provider must be agy, claude or codex"
+		return "INVALID_PROVIDER", "provider must be agy, claude, codex or opencode"
 	}
 	return "", ""
 }

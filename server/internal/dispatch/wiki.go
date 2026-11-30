@@ -133,6 +133,16 @@ func (d *Dispatcher) wikiTick(ctx context.Context, running *turn, cfg WikiConfig
 	if conn == nil {
 		return "The librarian's computer is offline."
 	}
+	if !force {
+		// Most failures are the librarian's, not one room's (its provider
+		// is signed out or refuses), so a failure pauses every room.
+		d.mu.Lock()
+		lastFail := d.wikiLastFail
+		d.mu.Unlock()
+		if time.Since(lastFail) < wikiRetryAfter {
+			return "Waiting after a failed job."
+		}
+	}
 	backlogs, err := d.store.WikiBacklogs(ctx)
 	if err != nil {
 		d.logger.Error("wiki.backlog_failed", "error", err)
@@ -257,6 +267,10 @@ func (d *Dispatcher) wikiFail(t *turn, status, reason string) {
 	d.logger.Warn("wiki.job_failed", "job_id", t.wikiJob, "reason", reason)
 	d.mu.Lock()
 	d.wikiFailedAt[t.roomID] = time.Now()
+	d.wikiLastFail = time.Now()
+	// A failure ends "Remember now": forcing on would retry at once, every
+	// tick, when the librarian itself is the problem (signed out, blocked).
+	d.wikiForce = false
 	d.mu.Unlock()
 	d.release(t)
 	d.hub.Publish(hub.Event{Type: EventWikiChanged, Data: map[string]string{"job_id": t.wikiJob}})

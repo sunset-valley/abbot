@@ -603,8 +603,23 @@ pre {
 
 .file-list li {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: baseline;
+}
+
+.file-confirm {
+  flex-basis: 100%;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--sunken);
+}
+
+.file-confirm span {
+  flex: 1;
 }
 
 .file-name {
@@ -1038,4 +1053,41 @@ pre {
 
 .token-group .num {
   font-variant-numeric: tabular-nums;
+}
+
+.dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.4);
+}
+
+.dialog {
+  width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.dialog p {
+  margin: 0;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+
+.danger-button {
+  background: var(--danger);
+  border-color: var(--danger);
 }
