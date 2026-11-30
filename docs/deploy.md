@@ -39,7 +39,7 @@ The server marks replies that were running during a restart as failed;
 
 1. Build it: `make build` (or copy `bin/botd` from another Mac with the same
    CPU type). Put it somewhere stable, for example `~/.local/bin/botd`.
-2. Sign in to the provider CLIs you want agents to use (`agy` first) as the
+2. Install OpenCode and sign in (`opencode auth login`, OpenCode Go) as the
    same macOS user.
 3. In the web app, Settings → Generate pairing code, then run the command it
    shows: `botd pair https://bot.ihugo.cc <code>`.
@@ -54,9 +54,7 @@ The server marks replies that were running during a restart as failed;
    `botd uninstall` removes the job.
 6. In Settings, under Memory, pick the agent that should act as librarian.
 7. Install Google Chrome, then click "Open browser" on the computer card in
-   Settings and sign in to the sites agents should use. For agy agents in
-   print mode (the default), run `botd agy-browser on` once; in acp mode
-   (`botd agy-mode acp`) they get the browser with each turn.
+   Settings and sign in to the sites agents should use.
 
 Because launchd agents run inside the user's login session, keep the Mac mini
 signed in to that user (automatic login, or never log out) so `botd` and the

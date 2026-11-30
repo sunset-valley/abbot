@@ -175,7 +175,7 @@ func (e *env) pairAndConnect() (string, *fakeDaemon) {
 	}
 	e.t.Cleanup(func() { conn.Close(websocket.StatusNormalClosure, "") })
 	d := &fakeDaemon{t: e.t, conn: conn}
-	d.send(protocol.TypeHello, protocol.Hello{Version: "test", Providers: []protocol.ProviderStatus{{Name: "agy", Installed: true, LoggedIn: true}}})
+	d.send(protocol.TypeHello, protocol.Hello{Version: "test", Providers: []protocol.ProviderStatus{{Name: "opencode", Installed: true, LoggedIn: true}}})
 	return paired.ComputerID, d
 }
 
@@ -235,10 +235,10 @@ func TestTurnLoop(t *testing.T) {
 	var room store.Room
 	e.do("POST", "/api/rooms", map[string]string{"name": "Plans"}, &room)
 	var agent store.Agent
-	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent); code != 201 {
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &agent); code != 201 {
 		t.Fatalf("create agent: %d", code)
 	}
-	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "ada", "provider": "agy"}, nil); code != http.StatusConflict {
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "ada", "provider": "opencode"}, nil); code != http.StatusConflict {
 		t.Fatalf("duplicate name: %d", code)
 	}
 	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+agent.ID, nil, nil)
@@ -249,7 +249,7 @@ func TestTurnLoop(t *testing.T) {
 	// First turn: fresh session, full history.
 	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada hello"}, nil)
 	start := daemon.expectStart()
-	if start.Session != "" || start.Agent.Provider != "agy" || !strings.Contains(start.Prompt, "just a note") || !strings.Contains(start.Prompt, "@ada hello") {
+	if start.Session != "" || start.Agent.Provider != "opencode" || !strings.Contains(start.Prompt, "just a note") || !strings.Contains(start.Prompt, "@ada hello") {
 		t.Fatalf("first start: %+v", start)
 	}
 	daemon.send(protocol.TypeTurnSession, protocol.TurnSession{TurnID: start.TurnID, Session: "conv-1"})
@@ -369,7 +369,7 @@ func TestRoomFiles(t *testing.T) {
 		t.Fatalf("daemon outside room: %d", res.StatusCode)
 	}
 	var agent store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &agent)
 	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+agent.ID, nil, nil)
 	if res := e.raw("PUT", "/api/daemon/rooms/"+room.ID+"/files/content?path=out.txt", token, "agent wrote"); res.StatusCode != 200 {
 		t.Fatalf("daemon upload: %d", res.StatusCode)
@@ -391,7 +391,7 @@ func TestAgentsMentionEachOther(t *testing.T) {
 	e.do("POST", "/api/rooms", map[string]string{"name": "Duo"}, &room)
 	for _, name := range []string{"Ada", "Bob"} {
 		var a store.Agent
-		e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": name, "provider": "agy"}, &a)
+		e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": name, "provider": "opencode"}, &a)
 		e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+a.ID, nil, nil)
 	}
 	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada ask bob"}, nil)
@@ -430,7 +430,7 @@ func TestAgentBrowser(t *testing.T) {
 	e.login()
 	computerID, daemon := e.pairAndConnect()
 	var a store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &a)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &a)
 
 	// The fake daemon answers browser requests: open succeeds, the first
 	// screenshot has no window, the second returns an image.
@@ -488,8 +488,8 @@ func TestRoomBrowsers(t *testing.T) {
 	e.login()
 	computerID, daemon := e.pairAndConnect()
 	var ada, bo store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &ada)
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Bo", "provider": "agy"}, &bo)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &ada)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Bo", "provider": "opencode"}, &bo)
 	var room store.Room
 	e.do("POST", "/api/rooms", map[string]string{"name": "R"}, &room)
 	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+ada.ID, nil, nil)
@@ -528,7 +528,7 @@ func TestWikiIngest(t *testing.T) {
 	var room store.Room
 	e.do("POST", "/api/rooms", map[string]string{"name": "Garden"}, &room)
 	var lib store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "agy"}, &lib)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "opencode"}, &lib)
 
 	// Without a librarian nothing starts.
 	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "The tomatoes go in bed 3."}, nil)
@@ -663,7 +663,7 @@ func TestRotateTokenAndActivity(t *testing.T) {
 	var room store.Room
 	e.do("POST", "/api/rooms", map[string]string{"name": "Ops"}, &room)
 	var a store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &a)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &a)
 	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+a.ID, nil, nil)
 
 	// A turn with a tool and usage shows in the activity log and totals.
@@ -731,7 +731,7 @@ func TestDirectMessages(t *testing.T) {
 	e.login()
 	computerID, daemon := e.pairAndConnect()
 	var agent store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &agent)
 
 	// Opening the DM twice gives the same room, with the agent as its member.
 	var dm, again store.Room
@@ -770,7 +770,7 @@ func TestDirectMessages(t *testing.T) {
 		t.Fatalf("remove DM member: %d", code)
 	}
 	var other store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Bo", "provider": "agy"}, &other)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Bo", "provider": "opencode"}, &other)
 	if code := e.do("PUT", "/api/rooms/"+dm.ID+"/agents/"+other.ID, nil, nil); code != http.StatusConflict {
 		t.Fatalf("add DM member: %d", code)
 	}
@@ -816,7 +816,7 @@ func TestContextSettingsRotateSessions(t *testing.T) {
 	e.login()
 	computerID, daemon := e.pairAndConnect()
 	var agent store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy"}, &agent)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &agent)
 	var dm store.Room
 	e.do("GET", "/api/agents/"+agent.ID+"/dm", nil, &dm)
 
@@ -884,7 +884,7 @@ func TestRoomMemoryPanel(t *testing.T) {
 	e.login()
 	computerID, daemon := e.pairAndConnect()
 	var agent store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "agy", "model": "gemini-4-neon-low"}, &agent)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "opencode", "model": "opencode-go/kimi-k3"}, &agent)
 	var room store.Room
 	e.do("POST", "/api/rooms", map[string]string{"name": "Notes"}, &room)
 	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "The shed key is under the pot."}, nil)
@@ -909,16 +909,16 @@ func TestRoomMemoryPanel(t *testing.T) {
 	}
 	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": agent.ID}, nil)
 	e.do("GET", "/api/rooms/"+room.ID+"/memory", nil, &st)
-	if st.Librarian == nil || st.Librarian.Name != "Lib" || st.Librarian.Profile.Model != "gemini-3.8-flash-medium" {
+	if st.Librarian == nil || st.Librarian.Name != "Lib" || st.Librarian.Profile.Model != "opencode-go/kimi-k3" {
 		t.Fatalf("librarian: %+v", st.Librarian)
 	}
 
-	// Organize now starts a job for this room with the provider's profile.
+	// Organize now starts a job for this room with the librarian's profile.
 	if code := e.do("POST", "/api/rooms/"+room.ID+"/memory/ingest", nil, nil); code != http.StatusAccepted {
 		t.Fatalf("ingest: %d", code)
 	}
 	start := daemon.expectStart()
-	if start.Kind != protocol.KindWiki || start.RoomID != room.ID || start.Agent.Model != "gemini-3.8-flash-medium" {
+	if start.Kind != protocol.KindWiki || start.RoomID != room.ID || start.Agent.Model != "opencode-go/kimi-k3" {
 		t.Fatalf("job start: %+v", start)
 	}
 	e.do("GET", "/api/rooms/"+room.ID+"/memory", nil, &st)
@@ -949,8 +949,8 @@ func TestLibrarianIsSystemAgent(t *testing.T) {
 	e.login()
 	computerID, _ := e.pairAndConnect()
 	var lib, chat store.Agent
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "claude"}, &lib)
-	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "claude"}, &chat)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "opencode"}, &lib)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &chat)
 	var room store.Room
 	e.do("POST", "/api/rooms", map[string]string{"name": "work"}, &room)
 	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+chat.ID, nil, nil)
@@ -999,11 +999,11 @@ func TestAgentColorAndRoomPreview(t *testing.T) {
 	e.login()
 	computerID, _ := e.pairAndConnect()
 
-	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy", "color": "red"}, nil); code != http.StatusBadRequest {
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode", "color": "red"}, nil); code != http.StatusBadRequest {
 		t.Fatalf("bad color: %d", code)
 	}
 	var agent store.Agent
-	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "agy", "color": "#6A6BF5"}, &agent); code != 201 || agent.Color != "#6a6bf5" {
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode", "color": "#6A6BF5"}, &agent); code != 201 || agent.Color != "#6a6bf5" {
 		t.Fatalf("create with color: %d %+v", code, agent)
 	}
 	var updated store.Agent

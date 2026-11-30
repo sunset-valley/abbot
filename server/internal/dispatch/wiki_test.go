@@ -40,7 +40,7 @@ func TestWikiFailurePausesSchedule(t *testing.T) {
 	computer, _, _ := st.RedeemPairingCode(ctx, code, "mini")
 	conn := &recordConn{}
 	d.Connect(computer.ID, conn)
-	lib, _ := st.CreateAgent(ctx, store.Agent{ComputerID: computer.ID, Name: "Lib", Provider: "agy"})
+	lib, _ := st.CreateAgent(ctx, store.Agent{ComputerID: computer.ID, Name: "Lib", Provider: "opencode"})
 	st.SetMeta(ctx, MetaLibrarian, lib.ID)
 	for _, name := range []string{"A", "B"} {
 		r, _ := st.CreateRoom(ctx, name)

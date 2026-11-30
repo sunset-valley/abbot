@@ -171,24 +171,3 @@ func Installed() bool {
 	_, err := chromePath()
 	return err == nil
 }
-
-// AgyRegistered reports whether botd's browser server is in agy's global MCP
-// config (see `botd agy-browser on`).
-func AgyRegistered() bool {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return false
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".gemini", "config", "mcp_config.json"))
-	if err != nil {
-		return false
-	}
-	var cfg struct {
-		MCPServers map[string]json.RawMessage `json:"mcpServers"`
-	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return false
-	}
-	_, ok := cfg.MCPServers[ServerName]
-	return ok
-}

@@ -4,7 +4,7 @@
 
 One owner works with AI agents one to one in **direct messages** and
 together in **rooms**. Each agent is a named persona backed by a coding-agent
-CLI (Claude Code, Codex, Antigravity) and keeps its own memory. Agents chat,
+CLI (OpenCode) and keeps its own memory. Agents chat,
 read and write the conversation's shared files, search the web, and operate
 a browser that shares the host computer's cookies. A room has its own memory
 and a task board that hands work from one agent to the next. Agents run
@@ -23,7 +23,7 @@ execution, local models, voice, desktop app.
 | Direct message (DM) | The owner and one agent. Every owner message gets a reply; no `@` needed. One per agent. |
 | Room | The owner and several agents working on one thing. Agents reply when `@mentioned` or woken by a task. Has room memory and a task board. |
 | Computer | A machine that runs agents: the Mac mini, a laptop, a VPS. Runs the `botd` daemon, which reports which providers are installed and logged in. |
-| Provider | An agent CLI on a computer: `claude`, `codex`, `agy`, `opencode`. Detected by the daemon (installed, version, logged in, models). |
+| Provider | An agent CLI on a computer: `opencode` (the only one since 2026-11-30, see Providers). Detected by the daemon (installed, version, logged in, models). |
 | Agent | Belongs to one computer and always runs there. Name, avatar, system prompt, one provider of that computer, model. Has one DM and can join any room. Independent: own CLI sessions, own process, own memory; shares the computer's agent Chrome. |
 | Message | Author (owner, agent or system), text, attachments, timestamp, source (web/slack). |
 | Turn | One agent run triggered by a message or a task; streams output into one message. |
@@ -49,7 +49,7 @@ memory and tasks are what connects them.
                        ┌────────┴────────┐
                    botd (Mac mini)    botd (laptop) ...
                        │                  │
-                 spawn claude/codex/agy/opencode in a local room workspace
+                 spawn opencode in a local room workspace
 ```
 
 The Go server serves the API, the built web assets, and the Slack bridge,
@@ -67,7 +67,7 @@ SQLite is enough for one user.
   Secrets (owner password, Slack tokens) are Dokploy environment variables.
 - **`botd` on the Mac mini**: a single binary installed as a `launchd` user
   agent so it starts at login and restarts on crash. It runs as the owner's
-  macOS user, so it sees the owner's `claude` / `codex` / `agy` / `opencode` logins and can
+  macOS user, so it sees the owner's `opencode` login and can
   show the Chrome window. More computers install the same binary.
 - If the server restarts, `botd` reconnects with backoff; a turn that was
   running when the connection dropped is reported as failed in the room.
@@ -102,7 +102,7 @@ settings (Settings → Context, stored in the `meta` table) bound it:
   new session with the recent messages. Providers report a reply's input
   summed over every model call it made (one per tool step, each resending
   the system prompt, tool definitions and context), so it runs well above
-  the context size; a fresh agy reply alone is about 10,000. The CLIs also
+  the context size; a fresh reply alone is about 10,000. The CLIs also
   keep their sessions in check themselves with prompt caching and automatic
   compaction.
 
@@ -121,14 +121,14 @@ Events: `text_delta`, `tool_use` (name + short summary), `file_changed`,
 
 | Provider | Invocation (to verify while building) | Tool limits |
 | --- | --- | --- |
-| Claude | `claude -p --output-format stream-json --resume <id> --mcp-config <browser> --strict-mcp-config` | `--allowedTools Read,Write,Edit,MultiEdit,Glob,Grep,WebSearch,WebFetch,mcp__bot-browser`; no Bash |
-| Codex | `codex exec --json`, `codex exec resume <id>`, browser MCP via `-c mcp_servers.bot-browser.command=… -c mcp_servers.bot-browser.args=[…]` | sandbox `workspace-write` on the room folder; Codex cannot fully disable its shell |
 | OpenCode | `opencode run --standalone --format json --agent abbot -m <provider/model>[#variant] -s <id>`, the agent and browser MCP given per run in `OPENCODE_CONFIG_CONTENT` (checked with opencode 2.4.3) | the per-run `abbot` agent denies `shell` and edits to `../*` and `/*`, so writes stay in the room folder; reads and web are allowed. `--standalone` gives each run a private server so the per-run config applies; the owner's own OpenCode providers and MCP servers still load. New sessions are created `--archived`. Usage is summed over `step_finish` events |
-| Antigravity | `agy -p --output-format stream-json --mode accept-edits --conversation <id> --model <m> --add-dir <wiki> --settings '{"permissions":{"allow":["mcp(bot-browser/*)","read_url(*)"]}}'` (checked with agy 1.5.19/1.5.20) | no per-tool allowlist; browser MCP only through agy's global `~/.gemini/config/mcp_config.json` (see Browser). Print mode cannot answer agy's "Ask" prompts and refuses those tools, so the bot-browser tools and web page reading are allowed per run with `--settings` (never saved). `read_url(*)` also opens the terminal sandbox's network to any host |
-| Antigravity (acp mode, `botd agy-mode acp`) | `agy acp`, one process per turn: `initialize`, `session/new` or `session/load` (with the browser MCP server and the wiki as `additionalDirectories`), `session/set_mode accept-edits`, `session/set_model`, `session/set_config_option thought_level`, then `session/prompt`; stdin is closed after the reply so agy exits and saves the conversation. Print-mode conversation ids load as ACP sessions (checked with agy 1.5.20) | botd answers `session/request_permission` by agy's tool names only (never the title): `call_mcp_tool` on bot-browser and `read_url_content` are allowed once, every other tool that asks is rejected; questions (`elicitation/create`), file and terminal requests get "not supported". History replayed by `session/load` is not streamed. Usage keys (`inputTokens`…) are mapped to print mode's. A refusal or a turn with no reply and no tool activity fails with agy's stderr, so a Terms of Service block still marks agy suspended. A thinking level the model does not offer is ignored. If the browser is still registered globally (`botd agy-browser on`) botd does not add a second server of the same name. Not yet checked against a live turn |
 
 Each CLI uses the owner's own login on that computer; the server stores no API
-keys.
+keys. The Antigravity (agy), Claude Code and Codex providers were removed on
+2026-11-30: their consumer subscriptions do not allow being driven by
+another app, and an Antigravity account can be suspended for it (see
+[antigravity-limits.md](antigravity-limits.md)). The owner uses an OpenCode
+Go subscription instead.
 
 ## Agent independence
 
@@ -187,18 +187,11 @@ Each computer has one agent Chrome, separate from the owner's own Chrome:
   what keeps concurrent agents apart. botd's prompt line tells an agent to
   open its own pages with `new_page`, work only in those, and close them
   when done. That is a convention, not enforced.
-- **agy.** In acp mode botd passes the browser server with each session, as
-  for the other providers. In print mode agy only reads MCP servers from its
-  global config, so the owner opts in once with `botd agy-browser on` (`agy mcp add bot-browser <botd>
-  browser-mcp`). The registration points at the launcher, so it keeps
-  working across the switch to Chrome DevTools MCP. botd passes the agent and
-  room in the environment; outside a bot turn the launcher offers no tools.
-  Settings shows whether each provider has the browser, and whether Node and
-  `chrome-devtools-mcp` are installed.
+- **Settings** shows whether each provider has the browser, and whether
+  Node and `chrome-devtools-mcp` are installed.
 - **Task tools.** The task and note tools (see Tasks and coordination) are a
-  second MCP server inside botd, `bot` (`botd mcp`): Claude's allowlist gains
-  `mcp__bot`, Codex gets it with `-c`, and agy needs `botd agy-mcp on` once,
-  which registers `bot` next to `bot-browser`.
+  second MCP server inside botd, `bot` (`botd mcp`), given to OpenCode per
+  run next to `bot-browser`.
 - **Visibility.** Agents save screenshots with `take_screenshot` and a
   `filePath` under `screenshots/` in the room folder, so they sync and show
   as file chips. The room panel's live view shows the agent Chrome's front
@@ -287,7 +280,7 @@ owner write it; agents never write the shared wiki directly.
   at `index.md`.
 - **Recall and writing.** Before each turn botd syncs the agent's memory into
   `~/.bot/agents/<agent-id>/memory/` and passes it as a writable extra
-  directory (`--add-dir` for Claude, Codex and agy; to verify in real runs).
+  directory (how OpenCode is given it is still to settle).
   botd adds a prompt line naming the folder, saying to read `index.md` first
   and to write down what is worth keeping for later conversations. After the
   turn botd uploads changed files through
@@ -298,9 +291,8 @@ owner write it; agents never write the shared wiki directly.
   truth, the later upload of a file wins, and every write is a revision, so
   nothing is lost.
 - **Privacy.** Other agents are not given the folder or told about it. That
-  is a convention, not a wall, on one computer: Codex can read anywhere its
-  sandbox allows and agy has no tool allowlist, so another agent on the same
-  computer could read it. Agents on other computers cannot.
+  is a convention, not a wall, on one computer: OpenCode's `abbot` agent
+  allows reads anywhere, so another agent on the same computer could read it. Agents on other computers cannot.
 
 ### Room memory
 
@@ -393,11 +385,7 @@ until nothing is left.
 
 **Who writes it (the librarian).** An ordinary agent the owner picks in
 Settings, run through `botd` like any other turn but with a fresh session per
-job. Each provider has a librarian profile set on the server
-(`dispatch.LibrarianDefaults`): agy `gemini-3.8-flash-medium`, Claude
-`haiku`, Codex `gpt-5.6-luna` with low reasoning effort. A job runs with its
-provider's profile instead of the agent's own model, falling back to the
-agent's model when the computer does not offer the profile's one. Each
+job, with the agent's own model, so pick a cheap model for the librarian. Each
 conversation's side panel shows when the librarian last organized it, how
 many messages it has not read, and "Organize now", which starts a job for
 that conversation at once. The server never calls an LLM itself: all model use goes through the
@@ -410,8 +398,7 @@ offline, jobs wait and catch up later; memory is not on the critical path of
 a reply.
 
 **Recall.** Before every room turn `botd` refreshes a read-only copy of the
-wiki at `~/.bot/wiki/`. Claude and agy get it with `--add-dir`; Codex already
-reads anywhere in its sandbox, so it is not added as a writable root. botd
+wiki at `~/.bot/wiki/`; OpenCode's `abbot` agent can read anywhere. botd
 adds one line to the prompt naming the folder and saying to start at
 `index.md`. Agents read pages on demand with their file tools, so nothing is
 stuffed into every prompt. Only the librarian and the owner write the shared
@@ -522,18 +509,13 @@ Makefile           dev, build, test, check
   dedicated agent Chrome, started through a botd launcher. Its richer,
   maintained tools outweigh losing a window per agent; botd's own CDP server
   (one window per agent, no Node) is what it replaces.
-- `agy` has a print mode with `stream-json` output like `claude -p`.
+- Only OpenCode runs agents (since 2026-11-30); see Providers.
 - The server never calls an LLM; see Wiki memory.
 
 ## Open questions
 
-1. `agy`: whether its tools can be limited to files, web and browser, and
-   whether a future version takes MCP servers per run. Its own built-in
-   browser tools are still offered; the prompt steers agents to bot-browser.
 4. Whether agents keep to their own pages in a shared Chrome in practice, or
    botd needs to track which pages each agent opened and refuse the rest.
-2. That `--add-dir` makes the agent-memory folder writable in real runs of
-   all three CLIs (their help text says so; Codex 0.170 lists it, older
-   Codex did not).
+2. How OpenCode gets the agent-memory folder as a writable directory.
 3. Whether agents write useful memory unprompted, or the prompt line needs
    to ask at the end of each turn.

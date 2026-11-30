@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Pairing is what `botd pair` saves.
@@ -33,27 +32,6 @@ func Home() (string, error) {
 // ShellPath is the PATH botd was started with; `botd install` records it so
 // the launchd job finds the same provider CLIs.
 func ShellPath() string { return os.Getenv("PATH") }
-
-// AgyMode is how botd runs agy: "acp" (`agy acp`) or "print" (`agy -p`, the
-// default), as set by `botd agy-mode`.
-func AgyMode(home string) string {
-	data, err := os.ReadFile(filepath.Join(home, "agy-mode"))
-	if err == nil && strings.TrimSpace(string(data)) == "acp" {
-		return "acp"
-	}
-	return "print"
-}
-
-// SetAgyMode saves the agy mode.
-func SetAgyMode(home, mode string) error {
-	if mode != "acp" && mode != "print" {
-		return fmt.Errorf("unknown agy mode %q; use acp or print", mode)
-	}
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(home, "agy-mode"), []byte(mode+"\n"), 0o600)
-}
 
 func pairingPath(home string) string { return filepath.Join(home, "botd.json") }
 

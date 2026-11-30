@@ -352,10 +352,9 @@ func (s *server) roomMemory(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"memory": room.Memory, "librarian": nil, "last_job": nil}
 	if id, _ := s.Store.GetMeta(ctx, dispatch.MetaLibrarian); id != "" {
 		if agent, err := s.Store.GetAgent(ctx, id); err == nil {
-			computer, _ := s.Store.GetComputer(ctx, agent.ComputerID)
 			out["librarian"] = map[string]any{
 				"id": agent.ID, "name": agent.Name, "provider": agent.Provider,
-				"profile": dispatch.LibrarianFor(agent, computer),
+				"profile": dispatch.LibrarianFor(agent),
 				"online":  s.Dispatcher.Online(agent.ComputerID),
 			}
 		}
