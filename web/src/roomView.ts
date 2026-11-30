@@ -1,0 +1,106 @@
+// Where the owner left each conversation, kept in this browser so the app
+// reopens where they were: the last open room, the scroll position and the
+// newest message read in each room, and each room's side panel choice.
+
+const VIEWS_KEY = "bot.roomViews";
+const LAST_KEY = "bot.lastRoom";
+const MAX_VIEWS = 200;
+
+export interface RoomView {
+  /** The first message in view and its distance from the list's top. */
+  anchor?: number;
+  offset?: number;
+  /** The reader was following the newest message. */
+  atBottom?: boolean;
+  /** The newest message that has been on screen. */
+  read?: number;
+  /** The side panel was open, and on which tab. */
+  panel?: boolean;
+  tab?: string;
+  /** When this entry last changed, for dropping the oldest. */
+  at?: number;
+}
+
+type Views = Record<string, RoomView>;
+
+function readViews(): Views {
+  try {
+    const raw = localStorage.getItem(VIEWS_KEY);
+    const v: unknown = raw ? JSON.parse(raw) : null;
+    return v && typeof v === "object" ? (v as Views) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readRoomView(roomId: string): RoomView {
+  return readViews()[roomId] ?? {};
+}
+
+/** Merges patch into the room's saved view; read never moves backwards. */
+export function saveRoomView(roomId: string, patch: RoomView) {
+  const views = readViews();
+  views[roomId] = mergeView(views[roomId], patch, Date.now());
+  try {
+    localStorage.setItem(VIEWS_KEY, JSON.stringify(prune(views)));
+  } catch {
+    // The position just won't stick.
+  }
+}
+
+export function mergeView(
+  prev: RoomView | undefined,
+  patch: RoomView,
+  now: number,
+): RoomView {
+  const next: RoomView = { ...prev, ...patch, at: now };
+  if (prev?.read !== undefined && (next.read ?? 0) < prev.read)
+    next.read = prev.read;
+  return next;
+}
+
+/** Keeps the most recently used rooms. */
+export function prune(views: Views, max = MAX_VIEWS): Views {
+  const ids = Object.keys(views);
+  if (ids.length <= max) return views;
+  ids.sort((a, b) => (views[b].at ?? 0) - (views[a].at ?? 0));
+  return Object.fromEntries(ids.slice(0, max).map((id) => [id, views[id]]));
+}
+
+export function lastRoomId(): string | null {
+  try {
+    return localStorage.getItem(LAST_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastRoomId(roomId: string) {
+  try {
+    localStorage.setItem(LAST_KEY, roomId);
+  } catch {
+    // Opening the app just won't resume here.
+  }
+}
+
+/**
+ * The seq of the message after which a "new since you left" divider goes:
+ * the newest message read (or the owner's own messages right after it),
+ * when someone else wrote after that. Null when nothing is new or the read
+ * message isn't among those loaded.
+ */
+export function unreadAfter(
+  messages: { seq: number; author_kind: string }[],
+  read: number | undefined,
+): number | null {
+  if (read === undefined || !messages.length) return null;
+  if (messages[0].seq > read) return null;
+  const fresh = messages.some((m) => m.seq > read && m.author_kind !== "owner");
+  if (!fresh) return null;
+  let at: number | null = null;
+  for (const m of messages) {
+    if (m.seq <= read || (at !== null && m.author_kind === "owner")) at = m.seq;
+    else if (at !== null) break;
+  }
+  return at;
+}

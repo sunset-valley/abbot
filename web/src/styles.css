@@ -900,6 +900,48 @@ button.pill:hover:not(:disabled) {
   margin: 14px 0 8px;
 }
 
+/* Where the last visit to the room ended. */
+.unread-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 4px;
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.unread-divider::before,
+.unread-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+.jump-latest {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  z-index: 2;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--fg);
+  background: var(--glass);
+  box-shadow: var(--shadow);
+}
+
+.jump-latest:hover:not(:disabled) {
+  background: var(--glass);
+}
+
 .thread-empty {
   margin: 0 auto;
   max-width: 360px;
@@ -1252,6 +1294,7 @@ button.pill:hover:not(:disabled) {
 
 /* Composer */
 .composer-wrap {
+  position: relative;
   width: 100%;
   max-width: 780px;
   margin: 0 auto;

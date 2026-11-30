@@ -87,6 +87,7 @@ export function MessageView({
     // run's reply.
     return (
       <div
+        data-seq={m.seq}
         className={`routine-line small${m.quiet ? " muted" : ""}`}
         title={m.body}
       >
@@ -255,6 +256,7 @@ export function MessageView({
   if (isOwner) {
     return (
       <article
+        data-seq={m.seq}
         className={`message from-owner status-${m.status}${cont ? " cont" : ""}`}
       >
         <div className="msg-col">
@@ -267,6 +269,7 @@ export function MessageView({
   }
   return (
     <article
+      data-seq={m.seq}
       className={`message from-agent status-${m.status}${cont ? " cont" : ""}`}
     >
       <div className="msg-col">
