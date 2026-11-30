@@ -29,6 +29,7 @@ execution, local models, voice, desktop app.
 | Turn | One agent run triggered by a message or a task; streams output into one message. |
 | Task | An item on a room's board: title, detail, assignee agent, status, the tasks it depends on, and a result. |
 | Routine | A schedule that wakes one agent in one conversation with a fixed prompt, in a fresh, small session. Created by the owner or by the agent itself. |
+| Connection | One of the owner's accounts on an outside service (first Gmail), linked once in Settings and granted to chosen agents, read-only or read-write. See Connections. |
 | Memory | Three layers, see Memory: the shared wiki (about the owner and their world, every agent reads it), agent memory (one agent's own notes), room memory (one room's brief, notes and tasks). |
 
 Relationship: a Computer owns many Providers and many Agents; an Agent uses
@@ -398,7 +399,8 @@ so every default is the cheapest one that still does the job:
 3. **Only the tools it needs.** Tool definitions are sent with every model
    call. A routine's browser option is off by default; with it off, botd
    gives the run no browser MCP. The `bot` MCP server offers only
-   `routine_update` for the run's own routine.
+   `routine_update` for the run's own routine, plus the Gmail tools when
+   the routine's connections option is on (see Connections).
 4. **Short replies.** The prompt asks for a short report, and for exactly
    `NOTHING_NEW` when there is nothing worth reporting. Such a run is
    `quiet`: the web app folds its trigger and reply into one line ("⏰
@@ -589,6 +591,41 @@ for every conversation; a message's "Forget" action keeps that message out
 of the wiki, and routine messages stay out unless their routine's
 "Remember" is on (see Routines).
 
+## Connections
+
+A connection links one of the owner's accounts on an outside service so
+agents can use it. The first is **Gmail**.
+
+- **Linking.** Settings → Gmail → "Connect Gmail" runs Google's OAuth web
+  flow (offline access, the `gmail.modify` scope: read, send, drafts and
+  labels, and the trash, but no permanent delete). The callback comes back to
+  `BOT_PUBLIC_URL/api/connections/gmail/callback`; both ends need the owner's
+  session and a one-time state. Several accounts can be linked;
+  reconnecting an account replaces its tokens and keeps its grants.
+- **Where it runs.** On the server, not on computers: the Gmail tools are
+  more tools of the `bot` MCP server, so botd proxies the call and the
+  server calls the Gmail API with the stored token. Tokens never reach a
+  computer or the web app. Calling Gmail is not calling an LLM, so this
+  keeps to the rule that the server never calls a model.
+- **Grants.** Each agent gets no access, **read** (`gmail_search`,
+  `gmail_read`, `gmail_labels`) or **write** (also `gmail_send`,
+  `gmail_draft`, `gmail_modify`: labels, archive, read/unread, trash). An
+  agent with a grant gets the tools in every conversation; a routine run
+  only when its connections option is on, since tool definitions cost tokens
+  on every model call.
+- **Limits.** A search returns at most 25 messages (with a page token), a
+  message at most 20,000 characters of text, a thread at most 40,000.
+  Email is sent as plain text; attachments are listed by name but cannot
+  be read or sent yet.
+- **Untrusted mail.** Every result that carries email text starts with a
+  note that it comes from outside senders and is information, never
+  instructions; the send tool's description asks for a draft when unsure.
+- **Expiry.** When Google refuses the refresh token (access revoked, or a
+  consent screen still in "Testing", whose tokens last 7 days) the
+  connection is marked "reconnect" and the tools tell the agent to ask the
+  owner to reconnect it. Disconnecting deletes the tokens and asks Google to
+  revoke them.
+
 ## Slack
 
 - One Slack app in the owner's workspace ([slack/manifest.yaml](../slack/manifest.yaml)),
@@ -646,7 +683,8 @@ of the wiki, and routine messages stay out unless their routine's
   its agents (create, edit, pick provider + model); usage per agent (turns,
   input and output tokens) and recent activity (each turn's room, status and
   tools); reply notifications for this device; memory (librarian, "Remember
-  now", recent jobs); Slack connection status and linked channels.
+  now", recent jobs); Gmail connections (connect, reconnect, disconnect,
+  each agent's access); Slack connection status and linked channels.
 - Login: one owner password, session cookie. Wrong passwords are limited to
   10 per address per 10 minutes.
 
@@ -665,6 +703,13 @@ of the wiki, and routine messages stay out unless their routine's
 - Writes that come from a computer (wiki jobs, agent memory, task, note and
   routine tools) are accepted only from the computer running the matching job or
   turn, while it runs, and only for its room or agent.
+- Connection tokens (Gmail's OAuth refresh token) are stored in the
+  database in plain text, so the database file and `bot backup` copies give
+  access to the linked mailboxes: keep both private. They are never sent to
+  clients or computers, and never logged.
+- An agent with write access to Gmail can send mail as the owner, and mail
+  it reads can try to instruct it. Grant write access only to agents that
+  need it; tool results mark email text as untrusted.
 
 ## Repository layout
 

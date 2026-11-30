@@ -13,6 +13,11 @@ services:
       BOT_SLACK_APP_TOKEN: ${BOT_SLACK_APP_TOKEN:-}
       BOT_SLACK_BOT_TOKEN: ${BOT_SLACK_BOT_TOKEN:-}
       BOT_SLACK_OWNER_ID: ${BOT_SLACK_OWNER_ID:-}
+      # Optional Gmail connections (see docs/deploy.md): both Google settings
+      # or neither; BOT_PUBLIC_URL is required with them.
+      BOT_GOOGLE_CLIENT_ID: ${BOT_GOOGLE_CLIENT_ID:-}
+      BOT_GOOGLE_CLIENT_SECRET: ${BOT_GOOGLE_CLIENT_SECRET:-}
+      BOT_PUBLIC_URL: ${BOT_PUBLIC_URL:-}
     expose:
       - "8091"
     volumes:

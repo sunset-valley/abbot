@@ -5,6 +5,9 @@ import {
   type Agent,
   type Computer,
   type SlackStatus,
+  type Connection,
+  type ConnectionAccess,
+  type Connections,
   type WikiStatus,
   type AgentUsage,
   type TurnRecord,
@@ -69,6 +72,13 @@ const SECTIONS: {
     icon: "chart",
     group: "Workspace",
     path: "/settings/usage",
+  },
+  {
+    key: "gmail",
+    label: "Gmail",
+    icon: "mail",
+    group: "Connections",
+    path: "/settings/gmail",
   },
   {
     key: "slack",
@@ -179,6 +189,7 @@ export function SettingsPage({
               </>
             )}
             {section === "usage" && <ActivitySection />}
+            {section === "gmail" && <GmailSection />}
             {section === "slack" && <SlackSection />}
             {section === "notifications" && <NotificationsSection />}
             {!SECTIONS.some((s) => s.key === section) && (
@@ -803,6 +814,197 @@ function MemorySection() {
         </section>
       )}
     </>
+  );
+}
+
+/** What OAuth sent back in the URL (?connected= or ?error=), read once. */
+function takeOAuthResult(): { connected?: string; error?: string } {
+  const q = new URLSearchParams(window.location.search);
+  const out = {
+    connected: q.get("connected") ?? undefined,
+    error: q.get("error") ?? undefined,
+  };
+  if (out.connected || out.error)
+    window.history.replaceState(null, "", window.location.pathname);
+  return out;
+}
+
+function GmailSection() {
+  const [data, setData] = useState<Connections | null>(null);
+  const [result] = useState(takeOAuthResult);
+  const [error, setError] = useState(result.error ?? "");
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.connections());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const gmail = data?.connections.filter((c) => c.kind === "gmail") ?? [];
+  return (
+    <>
+      <PageHead
+        title="Gmail"
+        action={
+          data?.google_configured && (
+            <button
+              onClick={() => window.location.assign(api.gmailConnectUrl())}
+            >
+              <Icon name="plus" size={14} />
+              Connect Gmail
+            </button>
+          )
+        }
+      >
+        Let agents read, send and organize your mail. The server keeps the
+        access; agents only get the tools.
+      </PageHead>
+      {result.connected && (
+        <p className="small muted">Connected {result.connected}.</p>
+      )}
+      {error && <p className="error small">{error}</p>}
+      {data && !data.google_configured && (
+        <div className="callout">
+          <Icon name="mail" />
+          <p>
+            Not set up. Create an OAuth client (Web application) in Google Cloud
+            with the Gmail API enabled, add the redirect URI{" "}
+            <code>&lt;BOT_PUBLIC_URL&gt;/api/connections/gmail/callback</code>,
+            then set BOT_GOOGLE_CLIENT_ID, BOT_GOOGLE_CLIENT_SECRET and
+            BOT_PUBLIC_URL on the server. docs/deploy.md has the steps.
+          </p>
+        </div>
+      )}
+      {data?.google_configured && gmail.length === 0 && (
+        <p className="muted">
+          No account connected yet. The redirect URI registered with Google must
+          be <code>{data.redirect_uri}</code>.
+        </p>
+      )}
+      {gmail.map((c) => (
+        <GmailCard
+          key={c.id}
+          connection={c}
+          onChange={load}
+          onError={setError}
+        />
+      ))}
+    </>
+  );
+}
+
+const ACCESS_LABELS: Record<ConnectionAccess | "", string> = {
+  "": "No access",
+  read: "Read",
+  write: "Read, send & organize",
+};
+
+function GmailCard({
+  connection: c,
+  onChange,
+  onError,
+}: {
+  connection: Connection;
+  onChange: () => Promise<void>;
+  onError: (msg: string) => void;
+}) {
+  const { agents } = useData();
+  const people = agents.filter((a) => !a.system);
+
+  async function setAccess(agentId: string, access: ConnectionAccess | "") {
+    const grants = c.agents.filter((g) => g.agent_id !== agentId);
+    if (access) grants.push({ agent_id: agentId, access });
+    try {
+      await api.setConnectionAgents(c.id, grants);
+      await onChange();
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }
+
+  async function disconnect() {
+    if (
+      !(await confirmDialog(
+        `Disconnect ${c.account}? Agents lose access and the server asks Google to revoke it.`,
+        { danger: true },
+      ))
+    )
+      return;
+    try {
+      await api.deleteConnection(c.id);
+      await onChange();
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }
+
+  const ok = c.status === "ok";
+  return (
+    <section className="settings-section">
+      <div className="computer-head">
+        <span className={`presence ${ok ? "online" : "offline"}`} />
+        <h2>{c.account}</h2>
+        <span className="meta">
+          {ok ? "Connected" : "Google stopped accepting it: reconnect"}
+        </span>
+        <span className="spacer" />
+        <button
+          className={ok ? "ghost" : "primary"}
+          onClick={() => window.location.assign(api.gmailConnectUrl(c.account))}
+        >
+          <Icon name="refresh" size={14} />
+          Reconnect
+        </button>
+        <button className="ghost danger" onClick={() => void disconnect()}>
+          Disconnect
+        </button>
+      </div>
+      <div className="group">
+        {people.length === 0 && (
+          <div className="group-row">
+            <span className="row-text muted">No agents yet.</span>
+          </div>
+        )}
+        {people.map((a) => {
+          const access =
+            c.agents.find((g) => g.agent_id === a.id)?.access ?? "";
+          return (
+            <div className="group-row" key={a.id}>
+              <AgentAvatar agent={a} size={24} />
+              <span className="row-text">
+                <span className="row-title">{a.name}</span>
+              </span>
+              <select
+                value={access}
+                onChange={(e) =>
+                  void setAccess(a.id, e.target.value as ConnectionAccess | "")
+                }
+                aria-label={`${a.name}'s access to ${c.account}`}
+                style={{ width: 220 }}
+              >
+                {(["", "read", "write"] as const).map((v) => (
+                  <option key={v} value={v}>
+                    {ACCESS_LABELS[v]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          );
+        })}
+      </div>
+      <p className="small muted">
+        Agents with access get the Gmail tools in every conversation; a routine
+        gets them only when its Connections box is ticked. Sending acts as you,
+        and email text can try to instruct an agent: give &quot;send&quot; only
+        to agents you trust with that.
+      </p>
+    </section>
   );
 }
 

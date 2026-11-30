@@ -35,6 +35,33 @@ The server marks replies that were running during a restart as failed;
 4. Settings in the web app shows "Connected". Invite the app to a channel
    (`/invite @Bot`) and run `/bot link <room>` there, or in a DM with the app.
 
+## Gmail (optional)
+
+Agents can read and send the owner's Gmail through the server. It needs an
+OAuth client of your own in Google Cloud:
+
+1. At <https://console.cloud.google.com>, create a project (or pick one) and
+   enable the **Gmail API** (APIs & Services → Library).
+2. OAuth consent screen (Google Auth Platform): user type **External**, add
+   your Gmail address as a test user, and add the scope
+   `https://www.googleapis.com/auth/gmail.modify`.
+   - While the app is in **Testing**, Google expires its refresh tokens after
+     7 days and the connection then asks to be reconnected. To avoid that,
+     **Publish** the app (Audience → Publish app). For your own account you
+     do not need Google's verification: the consent screen shows an
+     "unverified app" warning you click through (Advanced → Go to …).
+3. Clients → Create client → **Web application**. Authorized redirect URI:
+   `https://bot.ihugo.cc/api/connections/gmail/callback` (for local
+   development, `http://localhost:5173/api/connections/gmail/callback`).
+4. Set on the server: `BOT_GOOGLE_CLIENT_ID`, `BOT_GOOGLE_CLIENT_SECRET` and
+   `BOT_PUBLIC_URL=https://bot.ihugo.cc`. Redeploy.
+5. In the web app, Settings → Gmail → Connect Gmail, sign in and allow
+   access. Then choose each agent's access: none, Read, or Read, send &
+   organize. Routines that should use Gmail need their Connections box
+   ticked.
+
+The refresh token is kept in the database, so treat backups as secrets.
+
 ## botd on the Mac mini
 
 1. Build it: `make build` (or copy `bin/botd` from another Mac with the same

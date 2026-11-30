@@ -41,3 +41,24 @@ func TestLoadSlackNeedsAllSettings(t *testing.T) {
 		t.Fatalf("slack config: %v %+v", err, cfg)
 	}
 }
+
+func TestLoadGoogleSettings(t *testing.T) {
+	env := map[string]string{"BOT_OWNER_PASSWORD": "pw", "BOT_GOOGLE_CLIENT_ID": "id"}
+	get := func(k string) string { return env[k] }
+	if _, err := load(get); err == nil {
+		t.Fatal("expected an error without the client secret")
+	}
+	env["BOT_GOOGLE_CLIENT_SECRET"] = "secret"
+	if _, err := load(get); err == nil {
+		t.Fatal("expected an error without BOT_PUBLIC_URL")
+	}
+	env["BOT_PUBLIC_URL"] = "https://bot.example.com/"
+	cfg, err := load(get)
+	if err != nil || !cfg.GoogleEnabled() || cfg.PublicURL != "https://bot.example.com" {
+		t.Fatalf("google config: %v %+v", err, cfg)
+	}
+	env["BOT_PUBLIC_URL"] = "bot.example.com"
+	if _, err := load(get); err == nil {
+		t.Fatal("expected an error for a URL without a scheme")
+	}
+}

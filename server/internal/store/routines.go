@@ -31,22 +31,24 @@ const MaxRoutineState = 2000
 
 // Routine wakes one agent in one conversation on a schedule.
 type Routine struct {
-	ID        string     `json:"id"`
-	RoomID    string     `json:"room_id"`
-	AgentID   string     `json:"agent_id"`
-	Name      string     `json:"name"`
-	Prompt    string     `json:"prompt"`
-	Cron      string     `json:"cron"`         // five fields, or empty for a one-off
-	At        *time.Time `json:"at,omitempty"` // a one-off's time
-	TZ        string     `json:"tz"`
-	State     string     `json:"state"`
-	Browser   bool       `json:"browser"`
-	Remember  bool       `json:"remember"`
-	Missed    string     `json:"missed"`
-	Enabled   bool       `json:"enabled"`
-	NextRunAt *time.Time `json:"next_run_at"`
-	Failures  int        `json:"failures"`
-	MissedAt  *time.Time `json:"missed_at,omitempty"`
+	ID      string     `json:"id"`
+	RoomID  string     `json:"room_id"`
+	AgentID string     `json:"agent_id"`
+	Name    string     `json:"name"`
+	Prompt  string     `json:"prompt"`
+	Cron    string     `json:"cron"`         // five fields, or empty for a one-off
+	At      *time.Time `json:"at,omitempty"` // a one-off's time
+	TZ      string     `json:"tz"`
+	State   string     `json:"state"`
+	Browser bool       `json:"browser"`
+	// Connections gives runs the tools of the agent's connections (Gmail).
+	Connections bool       `json:"connections"`
+	Remember    bool       `json:"remember"`
+	Missed      string     `json:"missed"`
+	Enabled     bool       `json:"enabled"`
+	NextRunAt   *time.Time `json:"next_run_at"`
+	Failures    int        `json:"failures"`
+	MissedAt    *time.Time `json:"missed_at,omitempty"`
 	// MissedNoted: the owner was told runs are being missed; reset by the
 	// next run.
 	MissedNoted bool      `json:"-"`
@@ -80,14 +82,14 @@ func optTime(t *time.Time) any {
 }
 
 const routineColumns = `id, room_id, agent_id, name, prompt, cron, at, tz, state, browser, remember, missed, enabled,
-	next_run_at, failures, missed_at, missed_noted, created_by, created_at, updated_at`
+	next_run_at, failures, missed_at, missed_noted, created_by, created_at, updated_at, connections`
 
 func scanRoutine(scan func(...any) error) (Routine, error) {
 	var r Routine
 	var at, created, updated string
 	var next, missed sql.NullString
 	if err := scan(&r.ID, &r.RoomID, &r.AgentID, &r.Name, &r.Prompt, &r.Cron, &at, &r.TZ, &r.State, &r.Browser, &r.Remember,
-		&r.Missed, &r.Enabled, &next, &r.Failures, &missed, &r.MissedNoted, &r.CreatedBy, &created, &updated); err != nil {
+		&r.Missed, &r.Enabled, &next, &r.Failures, &missed, &r.MissedNoted, &r.CreatedBy, &created, &updated, &r.Connections); err != nil {
 		return Routine{}, notFound(err)
 	}
 	if at != "" {
@@ -133,9 +135,9 @@ func (s *Store) CreateRoutine(ctx context.Context, r Routine) (Routine, error) {
 		at = RunTime(*r.At)
 	}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO routines (id, room_id, agent_id, name, prompt, cron, at, tz, state, browser, remember, missed,
-		enabled, next_run_at, failures, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		enabled, next_run_at, failures, created_by, created_at, updated_at, connections) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
 		r.ID, r.RoomID, r.AgentID, r.Name, r.Prompt, r.Cron, at, r.TZ, r.State, r.Browser, r.Remember, r.Missed,
-		r.Enabled, optTime(r.NextRunAt), r.CreatedBy, formatTime(r.CreatedAt), formatTime(r.UpdatedAt))
+		r.Enabled, optTime(r.NextRunAt), r.CreatedBy, formatTime(r.CreatedAt), formatTime(r.UpdatedAt), r.Connections)
 	return r, err
 }
 
@@ -145,9 +147,9 @@ func (s *Store) SaveRoutine(ctx context.Context, r Routine) error {
 	if r.At != nil {
 		at = RunTime(*r.At)
 	}
-	return affected(s.DB.ExecContext(ctx, `UPDATE routines SET name = ?, prompt = ?, cron = ?, at = ?, tz = ?, state = ?, browser = ?,
+	return affected(s.DB.ExecContext(ctx, `UPDATE routines SET name = ?, prompt = ?, cron = ?, at = ?, tz = ?, state = ?, browser = ?, connections = ?,
 		remember = ?, missed = ?, enabled = ?, next_run_at = ?, failures = ?, missed_at = ?, missed_noted = ?, updated_at = ? WHERE id = ?`,
-		r.Name, r.Prompt, r.Cron, at, r.TZ, r.State, r.Browser, r.Remember, r.Missed, r.Enabled, optTime(r.NextRunAt), r.Failures,
+		r.Name, r.Prompt, r.Cron, at, r.TZ, r.State, r.Browser, r.Connections, r.Remember, r.Missed, r.Enabled, optTime(r.NextRunAt), r.Failures,
 		optTime(r.MissedAt), r.MissedNoted, now(), r.ID))
 }
 
