@@ -48,6 +48,8 @@ export interface Agent {
   provider: string;
   model: string;
   created_at: string;
+  /** The librarian: does system work, takes no DMs and joins no rooms. */
+  system?: boolean;
 }
 
 export type MessageStatus = "complete" | "streaming" | "failed" | "cancelled";

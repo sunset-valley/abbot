@@ -330,11 +330,15 @@ pre {
   border-radius: var(--radius);
   padding: 8px 12px;
   display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
 }
 
-.body.plain {
+/* The owner types single line breaks and expects to see them; Markdown
+   would join those lines. */
+.message.from-owner .body.markdown p {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .body.markdown > :first-child {

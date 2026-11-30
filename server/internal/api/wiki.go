@@ -280,8 +280,18 @@ func (s *server) wikiSetLibrarian(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.AgentID != "" {
-		if _, err := s.Store.GetAgent(r.Context(), req.AgentID); err != nil {
+		agent, err := s.Store.GetAgent(r.Context(), req.AgentID)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "AGENT_NOT_FOUND", "no such agent")
+			return
+		}
+		// The librarian only does system work, so it must not be anyone's
+		// room member.
+		if n, err := s.Store.AgentRoomCount(r.Context(), agent.ID); err != nil {
+			writeInternal(w, s.Logger, err)
+			return
+		} else if n > 0 {
+			writeError(w, http.StatusConflict, "AGENT_IN_ROOMS", agent.Name+" is in "+strconv.Itoa(n)+" room(s); remove it from them, or create a separate agent for the librarian")
 			return
 		}
 	}

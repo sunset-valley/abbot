@@ -414,6 +414,13 @@ func (s *Store) RoomAgents(ctx context.Context, roomID string) ([]Agent, error) 
 	return s.queryAgents(ctx, `SELECT `+prefixed("a.", agentColumns)+` FROM agents a JOIN room_agents ra ON ra.agent_id = a.id WHERE ra.room_id = ? ORDER BY a.name`, roomID)
 }
 
+// AgentRoomCount is how many rooms, not counting its DM, the agent is in.
+func (s *Store) AgentRoomCount(ctx context.Context, agentID string) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM room_agents ra JOIN rooms r ON r.id = ra.room_id WHERE ra.agent_id = ? AND r.kind = 'room'`, agentID).Scan(&n)
+	return n, err
+}
+
 func prefixed(p, cols string) string {
 	parts := strings.Split(cols, ", ")
 	for i := range parts {

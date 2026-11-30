@@ -57,6 +57,10 @@ func TestParseOpenCodeError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Model unavailable") {
 		t.Fatalf("err %v", err)
 	}
+	line = `{"type":"error","error":{"message":"Missing API key"}}`
+	if _, err := parseOpenCodeStream(strings.NewReader(line), func(Event) {}); err == nil || !strings.Contains(err.Error(), "botd's environment") {
+		t.Fatalf("key hint: %v", err)
+	}
 	res, err := parseOpenCodeStream(strings.NewReader(""), func(Event) {})
 	if res != nil || err != nil {
 		t.Fatalf("empty stream: %v %v", res, err)

@@ -193,7 +193,10 @@ func (d *Dispatcher) PostOwner(ctx context.Context, in store.Message) (store.Mes
 	}
 	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: m})
 	if room.IsDM() {
-		d.request(room.AgentID, roomID, 1)
+		// The librarian only does system work; its DM never wakes it.
+		if lib, _ := d.store.GetMeta(ctx, MetaLibrarian); lib != room.AgentID {
+			d.request(room.AgentID, roomID, 1)
+		}
 		return m, nil
 	}
 	agents, err := d.store.RoomAgents(ctx, roomID)

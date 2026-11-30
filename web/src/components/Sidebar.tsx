@@ -32,6 +32,8 @@ export function Sidebar({
   }
 
   const roomsOnly = rooms.filter((r) => r.kind !== "dm");
+  // System agents (the librarian) take no direct messages.
+  const chatAgents = agents.filter((a) => !a.system);
   const visible = roomsOnly.filter((r) => showArchived || !r.archived);
   const archivedCount = roomsOnly.filter((r) => r.archived).length;
   const dmOf = (agentId: string) =>
@@ -72,11 +74,11 @@ export function Sidebar({
         </button>
       </form>
       {error && <p className="error small">{error}</p>}
-      {agents.length > 0 && (
+      {chatAgents.length > 0 && (
         <>
           <h4 className="sidebar-heading">Direct messages</h4>
           <ul className="room-list dm-list">
-            {agents.map((a) => {
+            {chatAgents.map((a) => {
               const dm = dmOf(a.id);
               const active =
                 !!dm && route.name === "room" && route.id === dm.id;

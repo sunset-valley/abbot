@@ -186,6 +186,9 @@ func parseOpenCodeStream(r io.Reader, emit func(Event)) (*Result, error) {
 			if line.Error != nil && line.Error.Message != "" {
 				msg = line.Error.Message
 			}
+			if strings.Contains(strings.ToLower(msg), "api key") {
+				msg += " (a provider key set as {env:NAME} in the OpenCode config must be in botd's environment, or stored with `opencode auth login`)"
+			}
 			return nil, errors.New("opencode: " + msg)
 		}
 		if line.SessionID != "" && session == "" {

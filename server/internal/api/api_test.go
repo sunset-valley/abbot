@@ -941,3 +941,55 @@ func TestRoomMemoryPanel(t *testing.T) {
 		t.Fatalf("nothing new: %d %+v", code, fail)
 	}
 }
+
+// The librarian does system work: it takes no DMs and joins no rooms, and
+// an agent already in rooms cannot become the librarian.
+func TestLibrarianIsSystemAgent(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, _ := e.pairAndConnect()
+	var lib, chat store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Lib", "provider": "claude"}, &lib)
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "claude"}, &chat)
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "work"}, &room)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+chat.ID, nil, nil)
+	var libDM store.Room
+	e.do("GET", "/api/agents/"+lib.ID+"/dm", nil, &libDM) // opened while it still chatted
+
+	var fail struct {
+		Error struct{ Code string } `json:"error"`
+	}
+	if code := e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": chat.ID}, &fail); code != http.StatusConflict || fail.Error.Code != "AGENT_IN_ROOMS" {
+		t.Fatalf("room member as librarian: %d %+v", code, fail)
+	}
+	if code := e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": lib.ID}, nil); code != http.StatusNoContent {
+		t.Fatalf("set librarian: %d", code)
+	}
+
+	var agents []struct {
+		ID     string `json:"id"`
+		System bool   `json:"system"`
+	}
+	e.do("GET", "/api/agents", nil, &agents)
+	for _, a := range agents {
+		if a.System != (a.ID == lib.ID) {
+			t.Fatalf("system flag: %+v", agents)
+		}
+	}
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/api/agents/" + lib.ID + "/dm"},
+		{"PUT", "/api/rooms/" + room.ID + "/agents/" + lib.ID},
+		{"POST", "/api/rooms/" + libDM.ID + "/messages"},
+	} {
+		fail.Error.Code = ""
+		if code := e.do(c.method, c.path, map[string]string{"body": "hi"}, &fail); code != http.StatusConflict || fail.Error.Code != "SYSTEM_AGENT" {
+			t.Fatalf("%s %s: %d %+v", c.method, c.path, code, fail)
+		}
+	}
+	// Once it is no longer the librarian, it chats again.
+	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": ""}, nil)
+	if code := e.do("GET", "/api/agents/"+lib.ID+"/dm", nil, nil); code != 200 {
+		t.Fatalf("DM after unsetting librarian: %d", code)
+	}
+}

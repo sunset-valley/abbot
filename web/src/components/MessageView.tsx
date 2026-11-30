@@ -2,7 +2,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Message } from "../api";
 
-// roomFileFromHref maps a link in an agent reply to a room file path: a
+// roomFileFromHref maps a link in a message to a room file path: a
 // relative link ("notes/plan.md") or a file:// link into the agent's local
 // copy of this room. Other links stay ordinary links.
 export function roomFileFromHref(
@@ -73,41 +73,37 @@ export function MessageView({
           </button>
         )}
       </header>
-      {isOwner ? (
-        <div className="body plain">{m.body}</div>
-      ) : (
-        m.body && (
-          <div className="body markdown">
-            <Markdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                a: ({ href, children }) => {
-                  const file = roomFileFromHref(href, m.room_id);
-                  if (file) {
-                    return (
-                      <a
-                        href="#"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onOpenFile(file);
-                        }}
-                      >
-                        {children}
-                      </a>
-                    );
-                  }
+      {m.body && (
+        <div className="body markdown">
+          <Markdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              a: ({ href, children }) => {
+                const file = roomFileFromHref(href, m.room_id);
+                if (file) {
                   return (
-                    <a href={href} target="_blank" rel="noreferrer noopener">
+                    <a
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onOpenFile(file);
+                      }}
+                    >
                       {children}
                     </a>
                   );
-                },
-              }}
-            >
-              {m.body}
-            </Markdown>
-          </div>
-        )
+                }
+                return (
+                  <a href={href} target="_blank" rel="noreferrer noopener">
+                    {children}
+                  </a>
+                );
+              },
+            }}
+          >
+            {m.body}
+          </Markdown>
+        </div>
       )}
       {m.status === "streaming" && (
         <div className="activity">

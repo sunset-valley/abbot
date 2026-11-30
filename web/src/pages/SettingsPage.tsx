@@ -233,7 +233,7 @@ function ContextSection() {
 }
 
 function MemorySection() {
-  const { agents, rooms } = useData();
+  const { agents, rooms, refresh } = useData();
   const [status, setStatus] = useState<WikiStatus | null>(null);
   const [note, setNote] = useState("");
 
@@ -254,8 +254,9 @@ function MemorySection() {
 
   async function choose(agentId: string) {
     try {
+      setNote("");
       await api.setLibrarian(agentId);
-      await load();
+      await Promise.all([load(), refresh()]); // DMs list chat agents only
     } catch (err) {
       setNote(errorMessage(err));
     }
@@ -303,13 +304,12 @@ function MemorySection() {
       {note && <p className="small">{note}</p>}
       {status && status.jobs.length > 0 && (
         <ul className="agent-list">
-          {status.jobs.slice(0, 8).map((j) => (
+          {status.jobs.slice(0, 5).map((j) => (
             <li key={j.id}>
               <span className="small">
                 {new Date(j.created_at).toLocaleString()} ·{" "}
                 {roomName(j.room_id)} #{j.from_seq}–{j.to_seq} ·{" "}
                 <strong>{j.status}</strong>
-                {j.summary && ` · ${j.summary}`}
                 {j.error && <span className="error"> · {j.error}</span>}
               </span>
             </li>
@@ -584,6 +584,7 @@ function AgentRow({ agent, computer }: { agent: Agent; computer: Computer }) {
         <span className="muted small">
           {agent.provider}
           {agent.model && ` · ${agent.model}`}
+          {agent.system && " · librarian (no chat)"}
         </span>
       </div>
       <div className="actions">

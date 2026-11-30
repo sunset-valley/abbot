@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +65,19 @@ func TestWikiFailurePausesSchedule(t *testing.T) {
 	// Organizing one room by hand still works.
 	if reason := d.WikiIngestRoom(ctx, conn.starts[0].RoomID); reason != "" {
 		t.Fatalf("Organize now: %q", reason)
+	}
+}
+
+func TestWikiSummary(t *testing.T) {
+	got := wikiSummary("I'll start by reading the index.\n\nNow let me apply the updates.\n\nUpdated people/owner.md\nand index.md.")
+	if got != "Updated people/owner.md and index.md." {
+		t.Fatalf("summary %q", got)
+	}
+	long := wikiSummary(strings.Repeat("字", 300))
+	if r := []rune(long); len(r) != wikiSummaryLen || r[len(r)-1] != '…' {
+		t.Fatalf("long summary has %d runes", len(r))
+	}
+	if wikiSummary("No changes") != "No changes" || wikiSummary("") != "" {
+		t.Fatal("short summaries kept as is")
 	}
 }

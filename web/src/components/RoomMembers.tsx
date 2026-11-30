@@ -53,7 +53,9 @@ export function RoomMembers({
       off();
     };
   }, [roomId, checkBrowsers, members.length]);
-  const candidates = agents.filter((a) => !members.some((m) => m.id === a.id));
+  const candidates = agents.filter(
+    (a) => !a.system && !members.some((m) => m.id === a.id),
+  );
   const computer = (id: string) => computers.find((c) => c.id === id);
 
   async function add() {

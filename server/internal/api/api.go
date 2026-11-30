@@ -332,6 +332,9 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "ROOM_ARCHIVED", "the room is archived")
 		return
 	}
+	if room.IsDM() && s.refuseSystemAgent(w, r.Context(), room.AgentID) {
+		return
+	}
 	m, err := s.Dispatcher.PostOwnerMessage(r.Context(), room.ID, body)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
@@ -365,6 +368,9 @@ func (s *server) addRoomAgent(w http.ResponseWriter, r *http.Request) {
 	agent, err := s.Store.GetAgent(r.Context(), r.PathValue("agent"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "no such agent")
+		return
+	}
+	if err == nil && s.refuseSystemAgent(w, r.Context(), agent.ID) {
 		return
 	}
 	if err != nil || s.Store.AddRoomAgent(r.Context(), room.ID, agent.ID) != nil {
@@ -490,13 +496,40 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 	return "", ""
 }
 
+// agentView marks the agent doing system work (the librarian): it takes no
+// direct messages and joins no rooms.
+type agentView struct {
+	store.Agent
+	System bool `json:"system"`
+}
+
 func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	agents, err := s.Store.ListAgents(r.Context())
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, agents)
+	librarian := s.librarianID(r.Context())
+	out := make([]agentView, len(agents))
+	for i, a := range agents {
+		out[i] = agentView{Agent: a, System: a.ID == librarian}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) librarianID(ctx context.Context) string {
+	id, _ := s.Store.GetMeta(ctx, dispatch.MetaLibrarian)
+	return id
+}
+
+// refuseSystemAgent answers 409 when the agent is the librarian, which only
+// does system work.
+func (s *server) refuseSystemAgent(w http.ResponseWriter, ctx context.Context, agentID string) bool {
+	if agentID == "" || agentID != s.librarianID(ctx) {
+		return false
+	}
+	writeError(w, http.StatusConflict, "SYSTEM_AGENT", "this agent is the librarian: it does system work and cannot chat or join rooms; pick another librarian in Settings first")
+	return true
 }
 
 func (s *server) createAgent(w http.ResponseWriter, r *http.Request) {
@@ -578,6 +611,9 @@ func (s *server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 
 // agentDM returns the agent's DM, opening it the first time.
 func (s *server) agentDM(w http.ResponseWriter, r *http.Request) {
+	if s.refuseSystemAgent(w, r.Context(), r.PathValue("id")) {
+		return
+	}
 	room, err := s.Store.DM(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "no such agent")

@@ -245,6 +245,11 @@ these files. File changes made by an agent show as a chip on its message.
 - Every owner message in a DM wakes its agent. A DM has no other members, no
   task board and no room memory; to bring in another agent, the owner starts
   a room.
+- The librarian is a system agent: it gets no DM row, its DM (if one was
+  opened earlier) refuses messages and never wakes it, it cannot be added to
+  rooms (`SYSTEM_AGENT`), and an agent that is in rooms cannot be made the
+  librarian (`AGENT_IN_ROOMS`). Choosing another librarian makes it a chat
+  agent again.
 - The sidebar lists DMs under "Direct messages", one row per agent with its
   computer's online state, apart from rooms. Search results and wiki sources
   label them "DM with <agent>". A DM cannot be archived or renamed.
