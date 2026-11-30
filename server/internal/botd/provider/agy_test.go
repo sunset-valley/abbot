@@ -57,3 +57,17 @@ func TestParseAgyModels(t *testing.T) {
 		t.Fatalf("got %+v", models)
 	}
 }
+
+func TestAgyArgsAllowBrowserAndWeb(t *testing.T) {
+	args := agyArgs(Request{Prompt: "hi", Model: "m", Session: "s", ExtraDirs: []string{"/wiki"}})
+	n := len(args)
+	if n < 2 || args[n-2] != "--settings" || args[n-1] != `{"permissions":{"allow":["mcp(bot-browser/*)","read_url(*)"]}}` {
+		t.Fatalf("settings: %q", args)
+	}
+	want := []string{"-p", "hi", "--output-format", "stream-json", "--mode", "accept-edits", "--model", "m", "--conversation", "s", "--add-dir", "/wiki"}
+	for i, w := range want {
+		if args[i] != w {
+			t.Fatalf("arg %d = %q, want %q (%q)", i, args[i], w, args)
+		}
+	}
+}

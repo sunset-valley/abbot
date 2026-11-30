@@ -79,6 +79,19 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 	if err != nil {
 		return Result{}, errors.New("agy is not installed on this computer")
 	}
+	args := append(agyArgs(req), a.ExtraArgs...)
+	return runStreaming(ctx, bin, args, req, "agy", func(r io.Reader) (*Result, error) {
+		return parseAgyStream(r, emit)
+	})
+}
+
+// agyPermissions are allowed for every run. In print mode nobody can answer
+// agy's "Ask" prompts, so a tool that would ask is refused instead: the
+// bot-browser MCP tools and web page reading must be allowed up front. The
+// rules apply to this run only (--settings is never saved).
+var agyPermissions = []string{"mcp(" + BrowserServer + "/*)", "read_url(*)"}
+
+func agyArgs(req Request) []string {
 	args := []string{"-p", req.Prompt, "--output-format", "stream-json", "--mode", "accept-edits"}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
@@ -89,10 +102,8 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 	for _, d := range req.ExtraDirs {
 		args = append(args, "--add-dir", d)
 	}
-	args = append(args, a.ExtraArgs...)
-	return runStreaming(ctx, bin, args, req, "agy", func(r io.Reader) (*Result, error) {
-		return parseAgyStream(r, emit)
-	})
+	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": agyPermissions}})
+	return append(args, "--settings", string(settings))
 }
 
 // parseAgyStream turns stream-json lines into events and returns the final
