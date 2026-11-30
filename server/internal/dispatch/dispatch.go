@@ -6,7 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -148,25 +149,43 @@ func (d *Dispatcher) failComputerTurns(computerID, reason string) {
 	}
 }
 
-var mentionRE = regexp.MustCompile(`(?:^|[^\w@])@([A-Za-z0-9][A-Za-z0-9_-]*)`)
-
 // Mentions returns the agents named with @name in body, in first-mention
-// order, matching names case-insensitively.
+// order, matching names case-insensitively. Names may contain spaces, so at
+// each "@" the longest agent name that follows wins ("@Ada Lovelace" over
+// "@Ada"). An "@" inside a word (mail@ada.dev) or a name running on into
+// more name characters (@adam for Ada) is not a mention.
 func Mentions(body string, agents []store.Agent) []store.Agent {
-	byName := map[string]store.Agent{}
-	for _, a := range agents {
-		byName[strings.ToLower(a.Name)] = a
-	}
+	byLen := slices.Clone(agents)
+	sort.SliceStable(byLen, func(i, j int) bool { return len(byLen[i].Name) > len(byLen[j].Name) })
 	var out []store.Agent
 	seen := map[string]bool{}
-	for _, m := range mentionRE.FindAllStringSubmatch(body, -1) {
-		a, ok := byName[strings.ToLower(m[1])]
-		if ok && !seen[a.ID] {
-			seen[a.ID] = true
-			out = append(out, a)
+	for i := 0; i < len(body); i++ {
+		if body[i] != '@' || (i > 0 && (nameByte(body[i-1]) || body[i-1] == '@')) {
+			continue
+		}
+		rest := body[i+1:]
+		for _, a := range byLen {
+			n := len(a.Name)
+			if n == 0 || n > len(rest) || !strings.EqualFold(rest[:n], a.Name) {
+				continue
+			}
+			if n < len(rest) && nameByte(rest[n]) {
+				continue
+			}
+			if !seen[a.ID] {
+				seen[a.ID] = true
+				out = append(out, a)
+			}
+			i += n
+			break
 		}
 	}
 	return out
+}
+
+// nameByte reports whether c can continue an agent name's word.
+func nameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
 }
 
 // PostOwnerMessage stores an owner message and wakes who should reply: the

@@ -100,6 +100,17 @@ type Room struct {
 	Archived  bool      `json:"archived"`
 	Memory    bool      `json:"memory"` // the librarian reads this room
 	CreatedAt time.Time `json:"created_at"`
+	// LastMessage is the newest message, set only by ListRooms.
+	LastMessage *RoomPreview `json:"last_message,omitempty"`
+}
+
+// RoomPreview is what a room list shows of a room's newest message.
+type RoomPreview struct {
+	AuthorKind string    `json:"author_kind"`
+	AuthorName string    `json:"author_name"`
+	Body       string    `json:"body"` // the first 200 characters
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // IsDM reports whether the room is a direct message.
@@ -169,7 +180,8 @@ func (s *Store) DM(ctx context.Context, agentID string) (Room, error) {
 	return s.FindDM(ctx, agentID)
 }
 
-// ListRooms returns all rooms and DMs, newest first.
+// ListRooms returns all rooms and DMs, newest first, each with a preview
+// of its newest message.
 func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+roomColumns+` FROM rooms ORDER BY created_at DESC`)
 	if err != nil {
@@ -183,6 +195,39 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 			return nil, err
 		}
 		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	previews, err := s.lastMessages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if p, ok := previews[out[i].ID]; ok {
+			out[i].LastMessage = &p
+		}
+	}
+	return out, nil
+}
+
+// lastMessages returns each room's newest message, keyed by room id.
+func (s *Store) lastMessages(ctx context.Context) (map[string]RoomPreview, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.room_id, m.author_kind, m.author_name, substr(m.body, 1, 200), m.status, m.created_at
+		FROM messages m JOIN (SELECT room_id, MAX(seq) AS seq FROM messages GROUP BY room_id) last ON last.seq = m.seq`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]RoomPreview{}
+	for rows.Next() {
+		var roomID, created string
+		var p RoomPreview
+		if err := rows.Scan(&roomID, &p.AuthorKind, &p.AuthorName, &p.Body, &p.Status, &created); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = parseTime(created)
+		out[roomID] = p
 	}
 	return out, rows.Err()
 }
@@ -356,18 +401,19 @@ type Agent struct {
 	ComputerID   string    `json:"computer_id"`
 	Name         string    `json:"name"`
 	Avatar       string    `json:"avatar"`
+	Color        string    `json:"color"` // #rrggbb, or empty for a derived one
 	SystemPrompt string    `json:"system_prompt"`
 	Provider     string    `json:"provider"`
 	Model        string    `json:"model"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-const agentColumns = `id, computer_id, name, avatar, system_prompt, provider, model, created_at`
+const agentColumns = `id, computer_id, name, avatar, color, system_prompt, provider, model, created_at`
 
 func scanAgent(scan func(...any) error) (Agent, error) {
 	var a Agent
 	var created string
-	if err := scan(&a.ID, &a.ComputerID, &a.Name, &a.Avatar, &a.SystemPrompt, &a.Provider, &a.Model, &created); err != nil {
+	if err := scan(&a.ID, &a.ComputerID, &a.Name, &a.Avatar, &a.Color, &a.SystemPrompt, &a.Provider, &a.Model, &created); err != nil {
 		return Agent{}, notFound(err)
 	}
 	a.CreatedAt = parseTime(created)
@@ -378,15 +424,15 @@ func scanAgent(scan func(...any) error) (Agent, error) {
 func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 	a.ID = ids.New("agt")
 	a.CreatedAt = time.Now().UTC()
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.ComputerID, a.Name, a.Avatar, a.SystemPrompt, a.Provider, a.Model, formatTime(a.CreatedAt))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.ComputerID, a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, formatTime(a.CreatedAt))
 	return a, conflict(err)
 }
 
 // UpdateAgent saves an agent's editable fields.
 func (s *Store) UpdateAgent(ctx context.Context, a Agent) error {
-	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, system_prompt = ?, provider = ?, model = ? WHERE id = ?`,
-		a.Name, a.Avatar, a.SystemPrompt, a.Provider, a.Model, a.ID))
+	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, color = ?, system_prompt = ?, provider = ?, model = ? WHERE id = ?`,
+		a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, a.ID))
 	if err != nil {
 		return conflict(err)
 	}

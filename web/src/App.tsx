@@ -4,11 +4,12 @@ import { DataProvider } from "./data";
 import { Login } from "./pages/Login";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { WikiPage } from "./pages/WikiPage";
 import { SearchPage } from "./pages/SearchPage";
 import { useReplyNotifications } from "./notify";
 import { Sidebar } from "./components/Sidebar";
-import { useRoute } from "./router";
+import { navigate, useRoute } from "./router";
+import { Icon } from "./components/Icon";
+import { Palette } from "./components/Palette";
 import { DialogHost } from "./components/Dialog";
 
 type Auth = "checking" | "signed_out" | "signed_in" | { error: string };
@@ -45,45 +46,91 @@ export function App() {
 function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const route = useRoute();
   const [navOpen, setNavOpen] = useState(false);
+  const [palette, setPalette] = useState(false);
   useReplyNotifications();
   // Close the phone drawer whenever the screen changes.
   const where = JSON.stringify(route);
   useEffect(() => setNavOpen(false), [where]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
-    <div className={`shell ${navOpen ? "nav-open" : ""}`}>
+    <div
+      className={`shell${navOpen ? " nav-open" : ""}${route.name === "settings" || route.name === "wiki" ? " settings-mode" : ""}`}
+    >
       <header className="topbar">
         <button
-          className="link"
+          className="icon-btn"
           onClick={() => setNavOpen((v) => !v)}
           aria-label="Menu"
           aria-expanded={navOpen}
         >
-          ☰
+          <Icon name="menu" size={18} />
         </button>
-        <strong>Bot</strong>
+        <span className="brand-mark">B</span>
+        <span style={{ flex: 1 }}>Bot</span>
+        <button
+          className="icon-btn"
+          onClick={() => setPalette(true)}
+          aria-label="Search"
+        >
+          <Icon name="search" size={18} />
+        </button>
       </header>
-      <Sidebar route={route} onSignedOut={onSignedOut} />
+      <Sidebar
+        route={route}
+        onSignedOut={onSignedOut}
+        onSearch={() => setPalette(true)}
+      />
       {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} />}
       <main className="main">
         {route.name === "room" && <RoomPage key={route.id} roomId={route.id} />}
-        {route.name === "settings" && <SettingsPage />}
-        {route.name === "wiki" && <WikiPage path={route.path} />}
+        {route.name === "settings" && (
+          <SettingsPage section={route.section} onSignedOut={onSignedOut} />
+        )}
+        {route.name === "wiki" && (
+          <SettingsPage
+            section="wiki"
+            wikiPath={route.path}
+            onSignedOut={onSignedOut}
+          />
+        )}
         {route.name === "search" && <SearchPage q={route.q} />}
-        {route.name === "home" && <Home />}
+        {route.name === "home" && <Home onSearch={() => setPalette(true)} />}
       </main>
+      {palette && <Palette onClose={() => setPalette(false)} />}
     </div>
   );
 }
 
-function Home() {
+function Home({ onSearch }: { onSearch: () => void }) {
   return (
     <div className="empty">
+      <span className="empty-icon">
+        <Icon name="message" size={20} />
+      </span>
       <h2>Pick a conversation</h2>
       <p className="muted">
-        Open an agent under Direct messages to talk to it one to one, or create
-        a room, add agents, and @mention one to get a reply. Pair a computer and
-        create agents in Settings.
+        Talk to one agent from the list, or create a room, add agents and
+        @mention one to get a reply.
       </p>
+      <div className="actions" style={{ marginTop: 6 }}>
+        <button onClick={onSearch}>
+          <Icon name="search" size={14} />
+          Search <kbd>⌘K</kbd>
+        </button>
+        <button onClick={() => navigate("/settings")}>
+          <Icon name="settings" size={14} />
+          Computers &amp; agents
+        </button>
+      </div>
     </div>
   );
 }

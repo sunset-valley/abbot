@@ -17,58 +17,305 @@ import {
 } from "../notify";
 import { subscribe } from "../events";
 import { useData } from "../data";
+import { navigate } from "../router";
 import { confirmDialog, promptDialog } from "../components/Dialog";
+import { AGENT_COLORS, AgentAvatar, agentColor } from "../components/Avatar";
+import { Icon, type IconName } from "../components/Icon";
+import { WikiPage } from "./WikiPage";
+import { clock, shortTime } from "../time";
+import { lastChatPath } from "../router";
 
-export function SettingsPage() {
-  const { computers, agents } = useData();
+const SECTIONS: {
+  key: string;
+  label: string;
+  icon: IconName;
+  group: string;
+  path: string;
+}[] = [
+  {
+    key: "computers",
+    label: "Computers & agents",
+    icon: "monitor",
+    group: "Workspace",
+    path: "/settings",
+  },
+  {
+    key: "context",
+    label: "Context",
+    icon: "pulse",
+    group: "Workspace",
+    path: "/settings/context",
+  },
+  {
+    key: "memory",
+    label: "Memory & wiki",
+    icon: "book",
+    group: "Workspace",
+    path: "/settings/memory",
+  },
+  {
+    key: "usage",
+    label: "Usage",
+    icon: "chart",
+    group: "Workspace",
+    path: "/settings/usage",
+  },
+  {
+    key: "slack",
+    label: "Slack",
+    icon: "message",
+    group: "Connections",
+    path: "/settings/slack",
+  },
+  {
+    key: "notifications",
+    label: "Notifications",
+    icon: "bell",
+    group: "Connections",
+    path: "/settings/notifications",
+  },
+];
+
+export function SettingsPage({
+  section = "computers",
+  wikiPath = "",
+  onSignedOut,
+}: {
+  section?: string;
+  wikiPath?: string;
+  onSignedOut: () => void;
+}) {
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  // The wiki lives under "Memory & wiki".
+  const navKey = section === "wiki" ? "memory" : section;
+  useEffect(() => setSheet(null), [section]);
+  let lastGroup = "";
   return (
-    <div className="settings">
-      <h2>Settings</h2>
-      <PairComputer />
-      {computers.length === 0 && (
-        <p className="muted">
-          No computers yet. Pair one to create agents on it.
-        </p>
+    <div className="settings-layout">
+      <nav className="settings-nav scroll" aria-label="Settings">
+        <a
+          href={backPath()}
+          className="nav-item back-link"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate(backPath());
+          }}
+        >
+          <Icon name="chevronLeft" />
+          Back to chats
+        </a>
+        {SECTIONS.map((s) => {
+          const head = s.group !== lastGroup;
+          lastGroup = s.group;
+          return (
+            <div key={s.key} style={{ display: "contents" }}>
+              {head && <div className="nav-head">{s.group}</div>}
+              <a
+                href={s.path}
+                className={`nav-item${navKey === s.key ? " active" : ""}`}
+                aria-current={navKey === s.key ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(s.path);
+                }}
+              >
+                <Icon name={s.icon} />
+                {s.label}
+              </a>
+            </div>
+          );
+        })}
+        <span className="nav-spacer" style={{ flex: 1 }} />
+        <button
+          className="nav-item"
+          onClick={() => void api.logout().then(onSignedOut)}
+        >
+          <Icon name="logout" />
+          Sign out
+        </button>
+      </nav>
+      {section === "wiki" ? (
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          <WikiPage path={wikiPath} />
+        </div>
+      ) : (
+        <div className="settings-main scroll">
+          <div className="settings-page">
+            {section === "computers" && (
+              <ComputersSection sheet={sheet} onSheet={setSheet} />
+            )}
+            {section === "context" && <ContextSection />}
+            {section === "memory" && <MemorySection />}
+            {section === "usage" && <ActivitySection />}
+            {section === "slack" && <SlackSection />}
+            {section === "notifications" && <NotificationsSection />}
+            {!SECTIONS.some((s) => s.key === section) && (
+              <p className="muted">No such settings page.</p>
+            )}
+          </div>
+        </div>
       )}
+      {section === "computers" && sheet && (
+        <AgentSheet sheet={sheet} onClose={() => setSheet(null)} />
+      )}
+    </div>
+  );
+}
+
+/** The agent being edited, or a new one on a computer. */
+interface Sheet {
+  computerId: string;
+  agentId?: string;
+}
+
+/** Where "Back to chats" goes: the last conversation, else home. */
+function backPath(): string {
+  return lastChatPath() ?? "/";
+}
+
+function AgentSheet({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
+  const { computers, agents } = useData();
+  const computer = computers.find((c) => c.id === sheet.computerId);
+  const agent = sheet.agentId
+    ? agents.find((a) => a.id === sheet.agentId)
+    : undefined;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  if (!computer || (sheet.agentId && !agent)) return null;
+  return (
+    <aside
+      className="sheet scroll"
+      aria-label={agent ? `Edit ${agent.name}` : "New agent"}
+    >
+      <div className="sheet-head">
+        <span />
+        <h2>{agent ? agent.name : `New agent on ${computer.name}`}</h2>
+        <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <Icon name="x" />
+        </button>
+      </div>
+      <AgentForm
+        key={sheet.agentId ?? `new:${sheet.computerId}`}
+        computer={computer}
+        agent={agent}
+        onDone={onClose}
+      />
+    </aside>
+  );
+}
+
+/** "18:02" today, else "Mon 18:02" or "Nov 3 18:02". */
+function lastSeen(iso: string): string {
+  const today = new Date(iso).toDateString() === new Date().toDateString();
+  return today ? clock(iso) : `${shortTime(iso)} ${clock(iso)}`;
+}
+
+/** Where each provider's CLI is installed from. */
+const INSTALL_URLS: Record<string, string> = {
+  claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
+  codex: "https://github.com/openai/codex",
+  opencode: "https://opencode.ai/docs/",
+};
+
+/** A CLI's version line without terminal color codes. */
+function cleanVersion(v: string): string {
+  return v.replace(/\u001b?\[[0-9;]*m/g, "").trim();
+}
+
+function PageHead({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children?: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {children && <p>{children}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function ComputersSection({
+  sheet,
+  onSheet,
+}: {
+  sheet: Sheet | null;
+  onSheet: (s: Sheet) => void;
+}) {
+  const { computers, agents } = useData();
+  const [pairing, setPairing] = useState(false);
+  return (
+    <>
+      <PageHead
+        title="Computers & agents"
+        action={
+          <button onClick={() => setPairing((v) => !v)} aria-expanded={pairing}>
+            <Icon name="plus" size={14} />
+            Pair a computer
+          </button>
+        }
+      >
+        Agents run your own CLIs on a paired computer through botd.
+      </PageHead>
+      {(pairing || computers.length === 0) && <PairComputer />}
       {computers.map((c) => (
         <ComputerCard
           key={c.id}
           computer={c}
           agents={agents.filter((a) => a.computer_id === c.id)}
+          sheet={sheet}
+          onSheet={onSheet}
         />
       ))}
-      <NotificationsSection />
-      <ActivitySection />
-      <ContextSection />
-      <MemorySection />
-      <SlackSection />
-    </div>
+    </>
   );
 }
 
 function NotificationsSection() {
   const [on, setOn] = useState(notificationsOn());
-  if (!notificationsSupported()) return null;
   return (
-    <section className="card">
-      <h3>Notifications</h3>
-      <label className="small">
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={(e) => {
-            void setNotifications(e.target.checked).then(setOn);
-          }}
-        />{" "}
-        Notify me on this device when an agent finishes a reply while the app is
-        in the background
-      </label>
-      {Notification.permission === "denied" && (
-        <p className="muted small">
-          Notifications are blocked for this site in the browser settings.
-        </p>
+    <>
+      <PageHead title="Notifications" />
+      {!notificationsSupported() ? (
+        <p className="muted">This browser cannot show notifications.</p>
+      ) : (
+        <div className="group">
+          <label className="group-row check-row">
+            <input
+              type="checkbox"
+              checked={on}
+              onChange={(e) => {
+                void setNotifications(e.target.checked).then(setOn);
+              }}
+            />
+            <span className="row-text">
+              <span className="row-title">Notify me on this device</span>
+              <span className="row-sub">
+                When an agent finishes a reply while the app is in the
+                background.
+              </span>
+            </span>
+          </label>
+          {Notification.permission === "denied" && (
+            <div className="group-extra row-sub">
+              Notifications are blocked for this site in the browser settings.
+            </div>
+          )}
+        </div>
       )}
-    </section>
+    </>
   );
 }
 
@@ -84,7 +331,6 @@ function ActivitySection() {
   const { agents, rooms } = useData();
   const [usage, setUsage] = useState<AgentUsage[]>([]);
   const [turns, setTurns] = useState<TurnRecord[]>([]);
-  const [open, setOpen] = useState(false);
 
   const load = useCallback(() => {
     api.usage().then(setUsage, () => undefined);
@@ -98,43 +344,67 @@ function ActivitySection() {
     });
   }, [load]);
 
-  const name = (id: string) =>
-    agents.find((a) => a.id === id)?.name ?? "removed agent";
+  const agent = (id: string) => agents.find((a) => a.id === id);
+  const name = (id: string) => agent(id)?.name ?? "removed agent";
   const room = (id: string) => rooms.find((r) => r.id === id)?.name ?? "";
   return (
-    <section className="card">
-      <h3>Usage</h3>
-      {usage.length === 0 && <p className="muted small">No turns yet.</p>}
-      <ul className="agent-list">
-        {usage.map((u) => (
-          <li key={u.agent_id}>
-            <span className="small">
-              <strong>{name(u.agent_id)}</strong> · {u.turns} turns
-              {u.failed > 0 && ` (${u.failed} failed)`} ·{" "}
-              {tokens(u.input_tokens)} in / {tokens(u.output_tokens)} out
-              {u.last_at && ` · last ${new Date(u.last_at).toLocaleString()}`}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <button className="link small" onClick={() => setOpen((v) => !v)}>
-        {open ? "Hide activity" : "Show recent activity"}
-      </button>
-      {open && (
-        <ul className="agent-list activity-log">
-          {turns.map((t) => (
-            <li key={t.id}>
-              <span className="small">
-                {new Date(t.created_at).toLocaleString()} ·{" "}
-                <strong>{name(t.agent_id)}</strong> in {room(t.room_id)} ·{" "}
-                {t.status}
-                {t.tools.length > 0 && ` · used ${t.tools.join(", ")}`}
-              </span>
-            </li>
-          ))}
-        </ul>
+    <>
+      <PageHead title="Usage">Turns and tokens per agent.</PageHead>
+      {usage.length === 0 ? (
+        <p className="muted">No turns yet.</p>
+      ) : (
+        <div className="group">
+          {usage.map((u) => {
+            const a = agent(u.agent_id);
+            return (
+              <div className="group-row" key={u.agent_id}>
+                {a && <AgentAvatar agent={a} size={32} />}
+                <span className="row-text">
+                  <span className="row-title">{name(u.agent_id)}</span>
+                  <span className="row-sub">
+                    {u.turns} turns{u.failed > 0 && ` · ${u.failed} failed`}
+                    {u.last_at &&
+                      ` · last ${new Date(u.last_at).toLocaleString()}`}
+                  </span>
+                </span>
+                <span className="meta num">
+                  {tokens(u.input_tokens)} in
+                  <br />
+                  {tokens(u.output_tokens)} out
+                </span>
+              </div>
+            );
+          })}
+        </div>
       )}
-    </section>
+      {turns.length > 0 && (
+        <section className="settings-section">
+          <h3>Recent activity</h3>
+          <div className="group activity-log scroll">
+            {turns.map((t) => (
+              <div className="group-row" key={t.id} style={{ minHeight: 0 }}>
+                <span className="row-text">
+                  <span className="small">
+                    <strong style={{ fontWeight: 500 }}>
+                      {name(t.agent_id)}
+                    </strong>{" "}
+                    in {room(t.room_id)} · {t.status}
+                  </span>
+                  {t.tools.length > 0 && (
+                    <span className="row-sub trunc">
+                      used {t.tools.join(", ")}
+                    </span>
+                  )}
+                </span>
+                <span className="meta">
+                  {new Date(t.created_at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -176,49 +446,57 @@ function ContextSection() {
     (String(saved.messages) !== messages ||
       String(saved.token_limit) !== limit);
   return (
-    <section className="card">
-      <h3>Context</h3>
-      <p className="muted small">
+    <>
+      <PageHead title="Context">
         Each agent keeps a session per conversation and gets only new messages
-        on later replies. Once one reply&apos;s input (summed over all its model
-        calls) reaches the limit, the agent starts a new session with just the
-        recent messages.
-      </p>
+        on later replies. Once one reply&apos;s input reaches the limit, the
+        agent starts a new session with just the recent messages.
+      </PageHead>
       <form
-        className="context-form"
+        className="group"
         onSubmit={(e) => {
           e.preventDefault();
           void save({ messages: Number(messages), token_limit: Number(limit) });
         }}
       >
-        <label>
-          Recent messages in a new session
+        <label className="group-row wrap">
+          <span className="row-text">
+            <span className="row-title">Recent messages</span>
+            <span className="row-sub">What a new session starts with</span>
+          </span>
           <input
             type="number"
             min={1}
             max={200}
             value={messages}
             onChange={(e) => setMessages(e.target.value)}
+            style={{ width: 140 }}
           />
         </label>
-        <label>
-          Start a new session after (tokens, 0 = never)
+        <label className="group-row wrap">
+          <span className="row-text">
+            <span className="row-title">Token limit</span>
+            <span className="row-sub">
+              Start a new session after; 0 is never
+            </span>
+          </span>
           <input
             type="number"
             min={0}
             step={1000}
             value={limit}
             onChange={(e) => setLimit(e.target.value)}
+            style={{ width: 140 }}
           />
         </label>
-        <div className="actions">
-          <button type="submit" disabled={!changed}>
+        <div className="group-row actions">
+          <button type="submit" className="primary" disabled={!changed}>
             Save
           </button>
           {defaults && (
             <button
               type="button"
-              className="link small"
+              className="ghost"
               onClick={() => void save(defaults)}
             >
               Restore defaults ({defaults.messages} messages,{" "}
@@ -227,8 +505,8 @@ function ContextSection() {
           )}
         </div>
       </form>
-      {note && <p className="small">{note}</p>}
-    </section>
+      {note && <p className="small muted">{note}</p>}
+    </>
   );
 }
 
@@ -275,48 +553,83 @@ function MemorySection() {
 
   const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
   return (
-    <section className="card">
-      <h3>Memory</h3>
-      <p className="muted small">
+    <>
+      <PageHead
+        title="Memory"
+        action={
+          <button onClick={() => navigate("/wiki")}>
+            <Icon name="file" size={14} />
+            Open the wiki
+          </button>
+        }
+      >
         The librarian turns conversations into the wiki after a room has been
         quiet for a while. Every agent can read the wiki.
-      </p>
-      <div className="add-member">
-        <select
-          value={status?.librarian_agent_id ?? ""}
-          onChange={(e) => void choose(e.target.value)}
-          aria-label="Librarian agent"
-        >
-          <option value="">No librarian (memory off)</option>
-          {agents.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name} ({a.provider})
-            </option>
-          ))}
-        </select>
-        <button
-          onClick={() => void ingest()}
-          disabled={!status?.librarian_agent_id || status.running}
-        >
-          {status?.running ? "Reading…" : "Remember now"}
-        </button>
+      </PageHead>
+      <div className="group">
+        <div className="group-row wrap">
+          <span className="row-text">
+            <span className="row-title">Librarian</span>
+            <span className="row-sub">The agent that writes the wiki</span>
+          </span>
+          <select
+            value={status?.librarian_agent_id ?? ""}
+            onChange={(e) => void choose(e.target.value)}
+            aria-label="Librarian agent"
+            style={{ width: 240 }}
+          >
+            <option value="">No librarian (memory off)</option>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.provider})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="group-row wrap">
+          <span className="row-text">
+            <span className="row-title">Remember now</span>
+            <span className="row-sub">
+              Read every conversation with new messages
+            </span>
+          </span>
+          <button
+            onClick={() => void ingest()}
+            disabled={!status?.librarian_agent_id || status.running}
+          >
+            {status?.running ? "Reading…" : "Remember now"}
+          </button>
+        </div>
       </div>
-      {note && <p className="small">{note}</p>}
+      {note && <p className="small muted">{note}</p>}
       {status && status.jobs.length > 0 && (
-        <ul className="agent-list">
-          {status.jobs.slice(0, 5).map((j) => (
-            <li key={j.id}>
-              <span className="small">
-                {new Date(j.created_at).toLocaleString()} ·{" "}
-                {roomName(j.room_id)} #{j.from_seq}–{j.to_seq} ·{" "}
-                <strong>{j.status}</strong>
-                {j.error && <span className="error"> · {j.error}</span>}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <section className="settings-section">
+          <h3>Recent runs</h3>
+          <div className="group">
+            {status.jobs.slice(0, 5).map((j) => (
+              <div className="group-row" key={j.id} style={{ minHeight: 0 }}>
+                <span className="row-text">
+                  <span className="small">
+                    {roomName(j.room_id)} · messages {j.from_seq}–{j.to_seq}
+                  </span>
+                  {j.error && (
+                    <span className="row-sub error trunc">{j.error}</span>
+                  )}
+                </span>
+                <span
+                  className={`badge${j.status === "failed" ? " warn" : ""}`}
+                >
+                  {j.status}
+                </span>
+                <span className="meta">
+                  {new Date(j.created_at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
-    </section>
+    </>
   );
 }
 
@@ -346,43 +659,52 @@ function SlackSection() {
   }
 
   return (
-    <section className="card">
-      <h3>Slack</h3>
+    <>
+      <PageHead title="Slack">Talk to rooms from a Slack channel.</PageHead>
       {status && !status.enabled && (
-        <p className="muted small">
-          Not set up. Create a Slack app from slack/manifest.yaml in the
-          repository, then set BOT_SLACK_APP_TOKEN, BOT_SLACK_BOT_TOKEN and
-          BOT_SLACK_OWNER_ID on the server.
-        </p>
+        <div className="callout">
+          <Icon name="message" />
+          <p>
+            Not set up. Create a Slack app from slack/manifest.yaml in the
+            repository, then set BOT_SLACK_APP_TOKEN, BOT_SLACK_BOT_TOKEN and
+            BOT_SLACK_OWNER_ID on the server.
+          </p>
+        </div>
       )}
       {status?.enabled && (
-        <p className="small">
-          <span
-            className={`presence ${status.connected ? "online" : "offline"}`}
-          />{" "}
-          {status.connected ? "Connected" : "Connecting…"}. In a channel or DM
-          with the app, run <code>/bot link &lt;room&gt;</code>.
-        </p>
-      )}
-      {status && status.links.length > 0 && (
-        <ul className="agent-list">
+        <div className="group">
+          <div className="group-row">
+            <span
+              className={`presence ${status.connected ? "online" : "offline"}`}
+            />
+            <span className="row-text">
+              <span className="row-title">
+                {status.connected ? "Connected" : "Connecting…"}
+              </span>
+              <span className="row-sub">
+                In a channel or DM with the app, run{" "}
+                <code>/bot link &lt;room&gt;</code>.
+              </span>
+            </span>
+          </div>
           {status.links.map((l) => (
-            <li key={l.channel_id}>
-              <span>
-                <code>{l.channel_id}</code> → {l.room_name || l.room_id}
+            <div className="group-row" key={l.channel_id}>
+              <span className="row-text">
+                <span className="row-title">{l.room_name || l.room_id}</span>
+                <span className="row-sub mono">{l.channel_id}</span>
               </span>
               <button
-                className="link small danger"
+                className="ghost danger"
                 onClick={() => void unlink(l.channel_id)}
               >
                 Unlink
               </button>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
       {error && <p className="error small">{error}</p>}
-    </section>
+    </>
   );
 }
 
@@ -403,25 +725,32 @@ function PairComputer() {
   }
 
   return (
-    <section className="card">
-      <h3>Pair a computer</h3>
-      <p className="muted small">
-        Agents run on your computers through botd. Generate a code, then run the
-        command on the computer.
-      </p>
-      {code ? (
-        <>
-          <pre className="command">{`botd pair ${origin} ${code.code}`}</pre>
-          <p className="muted small">
-            The code works once and expires at{" "}
-            {new Date(code.expires_at).toLocaleTimeString()}. Then start it with{" "}
-            <code>botd run</code>.
-          </p>
-        </>
-      ) : (
-        <button onClick={() => void create()}>Generate pairing code</button>
-      )}
-      {error && <p className="error small">{error}</p>}
+    <section className="group">
+      <div className="inline-form">
+        <span className="row-text">
+          <span className="row-title">Pair a computer</span>
+          <span className="row-sub">
+            Generate a code, then run the command on the computer.
+          </span>
+        </span>
+        {code ? (
+          <>
+            <pre className="command">{`botd pair ${origin} ${code.code}`}</pre>
+            <span className="row-sub">
+              The code works once and expires at{" "}
+              {new Date(code.expires_at).toLocaleTimeString()}. Then start it
+              with <code>botd run</code>.
+            </span>
+          </>
+        ) : (
+          <div>
+            <button className="primary" onClick={() => void create()}>
+              Generate pairing code
+            </button>
+          </div>
+        )}
+        {error && <p className="error small">{error}</p>}
+      </div>
     </section>
   );
 }
@@ -429,13 +758,18 @@ function PairComputer() {
 function ComputerCard({
   computer: c,
   agents,
+  sheet,
+  onSheet,
 }: {
   computer: Computer;
   agents: Agent[];
+  sheet: Sheet | null;
+  onSheet: (s: Sheet) => void;
 }) {
   const { refresh } = useData();
-  const [creating, setCreating] = useState(false);
+  const creating = sheet?.computerId === c.id && !sheet.agentId;
   const [browserNote, setBrowserNote] = useState("");
+  const [menu, setMenu] = useState(false);
 
   async function openBrowser() {
     setBrowserNote("Opening…");
@@ -450,6 +784,7 @@ function ComputerCard({
   }
 
   async function rotate() {
+    setMenu(false);
     if (
       !(await confirmDialog(
         `Give ${c.name} a new token? botd there saves it and the old one stops working.`,
@@ -466,6 +801,7 @@ function ComputerCard({
   }
 
   async function rename() {
+    setMenu(false);
     const name = (await promptDialog("Computer name", c.name))?.trim();
     if (!name || name === c.name) return;
     await api.renameComputer(c.id, name);
@@ -473,6 +809,7 @@ function ComputerCard({
   }
 
   async function remove() {
+    setMenu(false);
     if (
       !(await confirmDialog(
         `Remove ${c.name}? Its ${agents.length} agent(s) are deleted and botd there must pair again.`,
@@ -485,127 +822,212 @@ function ComputerCard({
   }
 
   return (
-    <section className="card">
-      <header className="card-head">
-        <h3>
-          <span className={`presence ${c.online ? "online" : "offline"}`} />{" "}
-          {c.name}
-        </h3>
-        <div className="actions">
+    <section className="settings-section">
+      <div className="computer-head">
+        <span className={`presence ${c.online ? "online" : "offline"}`} />
+        <h2>{c.name}</h2>
+        <span className="meta">
+          {c.online
+            ? "Online"
+            : c.last_seen_at
+              ? `Offline · last seen ${lastSeen(c.last_seen_at)}`
+              : "Never connected"}
+          {c.daemon_version && ` · botd ${c.daemon_version}`}
+        </span>
+        <span className="spacer" />
+        <button
+          className="ghost"
+          onClick={() => void openBrowser()}
+          disabled={!c.online}
+          title="Open the agents' browser on this computer to sign in to sites"
+        >
+          <Icon name="globe" size={14} />
+          Open browser
+        </button>
+        <div style={{ position: "relative" }}>
           <button
-            className="link small"
-            onClick={() => void openBrowser()}
-            disabled={!c.online}
-            title="Open the agents' browser on this computer to sign in to sites"
+            className="icon-btn"
+            aria-label={`More actions for ${c.name}`}
+            aria-haspopup="menu"
+            aria-expanded={menu}
+            onClick={() => setMenu((v) => !v)}
           >
-            Open browser
+            <Icon name="more" />
           </button>
-          <button className="link small" onClick={() => void rename()}>
-            Rename
-          </button>
-          <button
-            className="link small"
-            onClick={() => void rotate()}
-            disabled={!c.online}
-            title="Replace this computer's token"
-          >
-            New token
-          </button>
-          <button className="link small danger" onClick={() => void remove()}>
-            Remove
-          </button>
+          {menu && (
+            <div className="menu" role="menu" style={{ right: 0, top: 36 }}>
+              <button role="menuitem" onClick={() => void rename()}>
+                <Icon name="pencil" />
+                Rename
+              </button>
+              <button
+                role="menuitem"
+                onClick={() => void rotate()}
+                disabled={!c.online}
+              >
+                <Icon name="key" />
+                New token
+              </button>
+              <hr />
+              <button
+                role="menuitem"
+                className="danger"
+                onClick={() => void remove()}
+              >
+                <Icon name="trash" />
+                Remove computer
+              </button>
+            </div>
+          )}
         </div>
-      </header>
-      <p className="muted small">
-        {c.online
-          ? "Online"
-          : c.last_seen_at
-            ? `Offline · last seen ${new Date(c.last_seen_at).toLocaleString()}`
-            : "Never connected"}
-        {c.daemon_version && ` · botd ${c.daemon_version}`}
-      </p>
-      {browserNote && <p className="small">{browserNote}</p>}
-      <ul className="providers">
-        {c.providers.map((p) => (
-          <li key={p.name}>
-            <strong>{p.name}</strong>{" "}
-            <span className="muted small">
-              {!p.installed
-                ? "not installed"
-                : p.logged_in
-                  ? `${p.version ?? ""} · ${p.models.length} models`
-                  : (p.error ?? "not signed in")}
-              {p.installed &&
-                (p.browser
-                  ? " · browser"
-                  : p.name === "agy"
-                    ? " · no browser (run `botd agy-browser on`)"
-                    : " · no browser (Chrome not found)")}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <h4>Agents</h4>
-      {agents.length === 0 && !creating && (
-        <p className="muted small">No agents on this computer.</p>
+      </div>
+      {browserNote && <p className="small muted">{browserNote}</p>}
+      {c.providers.length > 0 && (
+        <div className="group">
+          {c.providers.map((p) => (
+            <div className="group-row" key={p.name}>
+              <span className="row-text">
+                <span
+                  className="row-title"
+                  style={p.installed ? undefined : { color: "var(--fg-2)" }}
+                >
+                  {p.name}
+                </span>
+                <span
+                  className="row-sub trunc"
+                  title={!p.logged_in && p.error ? p.error : undefined}
+                >
+                  {!p.installed ? (
+                    "Not installed"
+                  ) : !p.logged_in ? (
+                    <>
+                      Not signed in. Run <code>{p.name}</code> on this computer
+                      to sign in.
+                    </>
+                  ) : (
+                    <>
+                      {p.version && `${cleanVersion(p.version)} · `}
+                      {p.models.length} models
+                      {!p.browser && p.name === "agy" && (
+                        <>
+                          {" "}
+                          · run <code>botd agy-browser on</code> for a browser
+                        </>
+                      )}
+                    </>
+                  )}
+                </span>
+              </span>
+              {!p.installed && INSTALL_URLS[p.name] && (
+                <a
+                  className="small"
+                  href={INSTALL_URLS[p.name]}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  How to install
+                </a>
+              )}
+              {p.installed && (
+                <span className="actions">
+                  <span className={`badge${p.logged_in ? "" : " warn"}`}>
+                    {p.logged_in && (
+                      <span
+                        className="presence online"
+                        style={{ width: 6, height: 6 }}
+                      />
+                    )}
+                    {p.logged_in ? "Signed in" : "Signed out"}
+                  </span>
+                  <span
+                    className={`badge${p.browser ? "" : " warn"}`}
+                    title={
+                      p.browser
+                        ? "Its agents get the browser tools"
+                        : p.name === "agy"
+                          ? "Run `botd agy-browser on` on this computer"
+                          : "Chrome was not found on this computer"
+                    }
+                  >
+                    {p.browser ? "Browser" : "No browser"}
+                  </span>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
       )}
-      <ul className="agent-list">
+      <div className="section-head" style={{ marginTop: 8 }}>
+        <h3>Agents on {c.name}</h3>
+        <button
+          className="primary"
+          onClick={() => onSheet({ computerId: c.id })}
+          aria-pressed={creating}
+        >
+          <Icon name="plus" size={14} />
+          New agent
+        </button>
+      </div>
+      <div className="group">
+        {agents.length === 0 && (
+          <div className="group-row row-sub">No agents on this computer.</div>
+        )}
         {agents.map((a) => (
-          <AgentRow key={a.id} agent={a} computer={c} />
+          <AgentRow
+            key={a.id}
+            agent={a}
+            computer={c}
+            selected={sheet?.agentId === a.id}
+            onEdit={() => onSheet({ computerId: c.id, agentId: a.id })}
+          />
         ))}
-      </ul>
-      {creating ? (
-        <AgentForm computer={c} onDone={() => setCreating(false)} />
-      ) : (
-        <button onClick={() => setCreating(true)}>New agent</button>
-      )}
+      </div>
     </section>
   );
 }
 
-function AgentRow({ agent, computer }: { agent: Agent; computer: Computer }) {
-  const { refresh } = useData();
-  const [editing, setEditing] = useState(false);
-  if (editing)
-    return (
-      <AgentForm
-        computer={computer}
-        agent={agent}
-        onDone={() => setEditing(false)}
-      />
-    );
+function AgentRow({
+  agent,
+  computer,
+  selected,
+  onEdit,
+}: {
+  agent: Agent;
+  computer: Computer;
+  selected: boolean;
+  onEdit: () => void;
+}) {
   return (
-    <li className="agent-row">
-      <div>
-        <strong>
-          {agent.avatar && <span className="avatar">{agent.avatar}</span>}
-          {agent.name}
-        </strong>{" "}
-        <span className="muted small">
-          {agent.provider}
-          {agent.model && ` · ${agent.model}`}
-          {agent.system && " · librarian (no chat)"}
+    <button
+      className={`group-row${selected ? " selected" : ""}`}
+      onClick={onEdit}
+      aria-label={`Edit ${agent.name}`}
+      aria-pressed={selected}
+    >
+      {agent.system ? (
+        <span className="avatar room-icon" style={{ width: 32, height: 32 }}>
+          <Icon name="book" size={15} />
         </span>
-      </div>
-      <div className="actions">
-        <button className="link small" onClick={() => setEditing(true)}>
-          Edit
-        </button>
-        <button
-          className="link small danger"
-          onClick={() => {
-            void confirmDialog(
-              `Delete ${agent.name}? Its messages in rooms stay, but its direct messages and their files are deleted.`,
-              { danger: true },
-            ).then((yes) => {
-              if (yes) void api.deleteAgent(agent.id).then(refresh);
-            });
-          }}
-        >
-          Delete
-        </button>
-      </div>
-    </li>
+      ) : (
+        <AgentAvatar agent={agent} size={32} dim={!computer.online} />
+      )}
+      <span className="row-text">
+        <span className="row-title">
+          {agent.name}
+          {agent.system && (
+            <span className="badge" style={{ marginLeft: 8 }}>
+              Librarian
+            </span>
+          )}
+        </span>
+        <span className="row-sub">
+          {agent.provider}
+          {agent.model ? ` · ${agent.model}` : " · provider default"}
+          {agent.system && " · keeps the wiki, takes no chat"}
+        </span>
+      </span>
+      <Icon name="chevronRight" className="muted" />
+    </button>
   );
 }
 
@@ -621,25 +1043,35 @@ function AgentForm({
   const { refresh } = useData();
   const usable = computer.providers.filter((p) => p.installed);
   const [name, setName] = useState(agent?.name ?? "");
-  const [avatar, setAvatar] = useState(agent?.avatar ?? "");
+  const [color, setColor] = useState(
+    agent ? agentColor(agent) : AGENT_COLORS[0],
+  );
   const [provider, setProvider] = useState(
     agent?.provider ?? usable[0]?.name ?? "agy",
   );
   const [model, setModel] = useState(agent?.model ?? "");
   const [prompt, setPrompt] = useState(agent?.system_prompt ?? "");
   const [error, setError] = useState("");
+
   const models =
     computer.providers.find((p) => p.name === provider)?.models ?? [];
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(name)) {
+    const clean = name.trim().replace(/\s+/g, " ");
+    if (!/^[A-Za-z0-9]([A-Za-z0-9 _-]{0,30}[A-Za-z0-9])?$/.test(clean)) {
       setError(
-        "Names are 1 to 32 letters, digits, - or _, starting with a letter or digit.",
+        "Names are 1 to 32 letters, digits, spaces, - or _, starting and ending with a letter or digit.",
       );
       return;
     }
-    const input = { name, avatar, provider, model, system_prompt: prompt };
+    const input = {
+      name: clean,
+      color,
+      provider,
+      model,
+      system_prompt: prompt,
+    };
     try {
       if (agent) await api.updateAgent(agent.id, input);
       else await api.createAgent({ ...input, computer_id: computer.id });
@@ -650,30 +1082,53 @@ function AgentForm({
     }
   }
 
+  async function remove() {
+    if (!agent) return;
+    const yes = await confirmDialog(
+      `Delete ${agent.name}? Its messages in rooms stay, but its direct messages and their files are deleted.`,
+      { danger: true },
+    );
+    if (!yes) return;
+    await api.deleteAgent(agent.id);
+    await refresh();
+  }
+
   return (
-    <form className="agent-form" onSubmit={save}>
-      <div className="row">
-        <label>
-          Name
-          <input
-            value={name}
-            onChange={(e) => (setName(e.target.value), setError(""))}
-            placeholder="Ada"
-            autoFocus
-          />
-        </label>
-        <label className="narrow">
-          Avatar
-          <input
-            value={avatar}
-            onChange={(e) => setAvatar(e.target.value)}
-            placeholder="🤖"
-            maxLength={8}
-          />
-        </label>
+    <form className="sheet-form" onSubmit={save}>
+      <div className="agent-form-head">
+        <AgentAvatar
+          agent={{ id: agent?.id ?? "new", color, name: name || "?" }}
+          size={56}
+        />
+        <div className="field" style={{ gap: 8 }}>
+          <span>Color</span>
+          <div className="swatches" role="radiogroup" aria-label="Agent color">
+            {AGENT_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className="swatch"
+                role="radio"
+                aria-checked={color === c}
+                aria-label={c}
+                style={{ background: c, color: c }}
+                onClick={() => setColor(c)}
+              />
+            ))}
+          </div>
+        </div>
       </div>
-      <div className="row">
-        <label>
+      <label className="field">
+        Name
+        <input
+          value={name}
+          onChange={(e) => (setName(e.target.value), setError(""))}
+          placeholder="Ada"
+          autoFocus
+        />
+      </label>
+      <div className="field-row">
+        <label className="field">
           Provider
           <select
             value={provider}
@@ -694,7 +1149,7 @@ function AgentForm({
             })}
           </select>
         </label>
-        <label>
+        <label className="field">
           Model
           <select value={model} onChange={(e) => setModel(e.target.value)}>
             <option value="">Provider default</option>
@@ -709,7 +1164,7 @@ function AgentForm({
           </select>
         </label>
       </div>
-      <label>
+      <label className="field">
         Instructions
         <textarea
           rows={4}
@@ -720,11 +1175,29 @@ function AgentForm({
       </label>
       {error && <p className="error small">{error}</p>}
       <div className="actions">
-        <button type="submit">{agent ? "Save" : "Create agent"}</button>
-        <button type="button" className="link" onClick={onDone}>
+        <button type="submit" className="primary">
+          {agent ? "Save" : "Create agent"}
+        </button>
+        <button type="button" className="ghost" onClick={onDone}>
           Cancel
         </button>
+        <span style={{ flex: 1 }} />
+        {agent && (
+          <button
+            type="button"
+            className="danger destructive"
+            onClick={() => void remove()}
+          >
+            Delete
+          </button>
+        )}
       </div>
+      {agent && (
+        <p className="row-sub sheet-note">
+          Deleting keeps {agent.name}&apos;s messages in rooms. Its direct
+          messages and their files go.
+        </p>
+      )}
     </form>
   );
 }

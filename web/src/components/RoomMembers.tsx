@@ -3,15 +3,20 @@ import { api, errorMessage, type Agent } from "../api";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { BrowserView } from "./BrowserView";
+import { AgentAvatar } from "./Avatar";
+import { Icon } from "./Icon";
 
 export function RoomMembers({
   roomId,
   members,
   onChange,
   fixed,
+  working,
 }: {
   roomId: string;
   members: Agent[];
+  /** Agents replying right now. */
+  working: Set<string>;
   onChange: (agents: Agent[]) => void;
   /** A DM: its one agent cannot be removed and no one can be added. */
   fixed?: boolean;
@@ -21,7 +26,6 @@ export function RoomMembers({
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<Agent | null>(null);
   const [browsers, setBrowsers] = useState<Record<string, boolean>>({});
-
   // The live view is offered only for agents whose browser window is open.
   // A reply that used the browser, or a computer coming online, can change
   // that, so recheck after replies and now and then.
@@ -78,53 +82,61 @@ export function RoomMembers({
   }
 
   return (
-    <section className="members">
-      <h3>{fixed ? "Agent" : "Agents"}</h3>
-      {members.length === 0 && (
-        <p className="muted small">No agents in this room yet.</p>
-      )}
-      <ul>
-        {members.map((a) => {
-          const c = computer(a.computer_id);
-          return (
-            <li key={a.id}>
-              <span
-                className={`presence ${c?.online ? "online" : "offline"}`}
-                title={c?.online ? "Online" : "Offline"}
-              />
-              <div className="member">
-                <strong>
-                  {a.avatar && <span className="avatar">{a.avatar}</span>}
-                  {a.name}
-                </strong>
-                <span className="muted small">
-                  {a.provider}
-                  {a.model && ` · ${a.model}`} · {c?.name ?? "unknown computer"}
+    <section className="panel-section members">
+      <div className="section-head">
+        <h3>{fixed ? "Agent" : "Agents in this room"}</h3>
+      </div>
+      {members.length === 0 ? (
+        <p className="row-sub" style={{ margin: 0 }}>
+          No agents in this room yet.
+        </p>
+      ) : (
+        <div className="group">
+          {members.map((a) => {
+            const c = computer(a.computer_id);
+            const busy = working.has(a.id);
+            return (
+              <div className="group-row" key={a.id}>
+                <AgentAvatar agent={a} size={32} dim={!c?.online} />
+                <span className="row-text">
+                  <span className="row-title">{a.name}</span>
+                  <span className="row-sub trunc">
+                    {a.provider}
+                    {a.model && ` · ${a.model}`} ·{" "}
+                    {c?.name ?? "unknown computer"}
+                  </span>
                 </span>
+                <span className={`status${busy ? " working" : ""}`}>
+                  <span
+                    className={`presence ${c?.online ? "online" : "offline"}`}
+                  />
+                  {!c?.online ? "Offline" : busy ? "Working" : "Idle"}
+                </span>
+                {c?.online && browsers[a.id] && (
+                  <button
+                    className="icon-btn"
+                    onClick={() => setViewing(a)}
+                    aria-label={`Watch ${a.name}'s browser`}
+                    title="Watch this agent's browser window live"
+                  >
+                    <Icon name="globe" />
+                  </button>
+                )}
+                {!fixed && (
+                  <button
+                    className="icon-btn"
+                    onClick={() => void remove(a.id)}
+                    aria-label={`Remove ${a.name}`}
+                    title={`Remove ${a.name} from the room`}
+                  >
+                    <Icon name="x" />
+                  </button>
+                )}
               </div>
-              {c?.online && browsers[a.id] && (
-                <button
-                  className="link small"
-                  onClick={() => setViewing(a)}
-                  aria-label={`Watch ${a.name}'s browser`}
-                  title="Watch this agent's browser window live"
-                >
-                  Browser
-                </button>
-              )}
-              {!fixed && (
-                <button
-                  className="link small"
-                  onClick={() => void remove(a.id)}
-                  aria-label={`Remove ${a.name}`}
-                >
-                  Remove
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+            );
+          })}
+        </div>
+      )}
       {fixed ? null : candidates.length > 0 ? (
         <div className="add-member">
           <select
@@ -133,6 +145,7 @@ export function RoomMembers({
               setPick(e.target.value);
               setError("");
             }}
+            aria-label="Agent to add"
           >
             <option value="">Add an agent…</option>
             {candidates.map((a) => (
@@ -141,11 +154,16 @@ export function RoomMembers({
               </option>
             ))}
           </select>
-          <button onClick={() => void add()}>Add</button>
+          <button onClick={() => void add()}>
+            <Icon name="plus" size={14} />
+            Add
+          </button>
         </div>
       ) : (
         agents.length === 0 && (
-          <p className="muted small">Create agents in Settings.</p>
+          <p className="row-sub" style={{ margin: 0 }}>
+            Create agents in Settings.
+          </p>
         )
       )}
       {error && <p className="error small">{error}</p>}

@@ -8,6 +8,8 @@ import {
   type Tokens,
 } from "../api";
 import { subscribe } from "../events";
+import { AgentAvatar } from "./Avatar";
+import { Icon } from "./Icon";
 
 const fmt = (n: number) =>
   n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n);
@@ -74,7 +76,6 @@ export function RoomContext({
 }) {
   const [agents, setAgents] = useState<AgentContext[]>([]);
   const [settings, setSettings] = useState<ContextSettings | null>(null);
-  const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -125,44 +126,34 @@ export function RoomContext({
     }
   }
 
-  const name = (id: string) => members.find((m) => m.id === id)?.name ?? id;
+  const agentOf = (id: string) => members.find((m) => m.id === id);
   const limit = settings?.token_limit ?? 0;
-  // Collapsed, the header shows the fullest agent's share of the limit.
-  const fullest = agents.reduce((m, c) => Math.max(m, c.last_input), 0);
   return (
-    <section className="room-context">
-      <button
-        className="context-toggle"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-      >
-        <span className={`chevron ${open ? "open" : ""}`} aria-hidden>
-          ▸
-        </span>
-        <h3>Context</h3>
-        {!open && fullest > 0 && (
-          <span className="muted small context-summary">
-            {fmt(fullest)}
-            {limit > 0 && ` · ${pct(fullest, limit)} of limit`}
-          </span>
-        )}
-      </button>
-      {open && (
-        <>
-          {agents.length === 0 && <p className="muted small">No agents yet.</p>}
-          <ul className="context-agents">
-            {agents.map((c) => (
-              <AgentRow
-                key={c.agent_id}
-                c={c}
-                name={name(c.agent_id)}
-                limit={limit}
-                messages={settings?.messages}
-                onReset={() => void reset(c.agent_id)}
-              />
-            ))}
-          </ul>
-        </>
+    <section className="panel-section room-context">
+      <div className="section-head">
+        <h3>Context per agent</h3>
+        {limit > 0 && <span className="meta">limit {fmt(limit)}</span>}
+      </div>
+      {agents.length === 0 && (
+        <p className="row-sub" style={{ margin: 0 }}>
+          No agents yet.
+        </p>
+      )}
+      {agents.map((c) => (
+        <AgentRow
+          key={c.agent_id}
+          c={c}
+          agent={agentOf(c.agent_id)}
+          name={agentOf(c.agent_id)?.name ?? c.agent_id}
+          limit={limit}
+          messages={settings?.messages}
+          onReset={() => void reset(c.agent_id)}
+        />
+      ))}
+      {agents.length > 0 && (
+        <p className="meta" style={{ margin: 0 }}>
+          Summed over every model call in the last reply, one per tool step.
+        </p>
       )}
       {error && <p className="error small">{error}</p>}
     </section>
@@ -171,12 +162,14 @@ export function RoomContext({
 
 function AgentRow({
   c,
+  agent,
   name,
   limit,
   messages,
   onReset,
 }: {
   c: AgentContext;
+  agent?: Agent;
   name: string;
   limit: number;
   messages?: number;
@@ -185,75 +178,81 @@ function AgentRow({
   const total = totalTokens(c.last);
   const used = limit > 0 ? Math.min(100, (c.last_input / limit) * 100) : 0;
   return (
-    <li className="context-agent">
-      <div className="context-row">
-        <strong>{name}</strong>
-        <span className="muted small">
-          {c.running
-            ? "replying…"
-            : c.session
-              ? "resumes its session"
-              : `new session, last ${messages ?? "?"} messages`}
+    <div className="ctx-agent">
+      <div className="ctx-head">
+        {agent && <AgentAvatar agent={agent} size={28} />}
+        <span className="row-text">
+          <span className="row-title">{name}</span>
+          <span className="row-sub">
+            {c.running
+              ? "Replying…"
+              : c.session
+                ? "Resumes its session"
+                : `New session, last ${messages ?? "?"} messages`}
+          </span>
         </span>
+        {c.session && (
+          <button
+            className="small"
+            onClick={onReset}
+            title="Its next reply starts a new session with the recent messages"
+          >
+            <Icon name="refresh" size={14} />
+            New session
+          </button>
+        )}
       </div>
       {total > 0 ? (
         <>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+            <span className="ctx-big">{fmt(c.last_input)}</span>
+            <span className="muted">
+              {limit > 0 ? `of ${fmt(limit)} sent` : "sent"}
+            </span>
+            <span style={{ flex: 1 }} />
+            {limit > 0 && (
+              <span className={`badge${used >= 80 ? " warn" : ""}`}>
+                {pct(c.last_input, limit)}
+              </span>
+            )}
+          </div>
+          {limit > 0 && (
+            <div
+              className="limit-bar"
+              role="meter"
+              aria-valuemin={0}
+              aria-valuemax={limit}
+              aria-valuenow={c.last_input}
+              aria-label={`${name}'s input against the limit`}
+            >
+              <span
+                style={{ width: `${used}%` }}
+                className={used >= 80 ? "high" : ""}
+              />
+            </div>
+          )}
           <TokenGroup
             title="Sent to the model"
             name={name}
             t={c.last}
             kinds={SENT}
           />
-          {limit > 0 && (
-            <>
-              <div
-                className="limit-bar"
-                role="meter"
-                aria-valuemin={0}
-                aria-valuemax={limit}
-                aria-valuenow={c.last_input}
-                aria-label={`${name}'s input against the limit`}
-              >
-                <span
-                  style={{ width: `${used}%` }}
-                  className={used >= 80 ? "high" : ""}
-                />
-              </div>
-              <span className="muted small">
-                {pct(c.last_input, limit)} of the {fmt(limit)} limit
-              </span>
-            </>
-          )}
           <TokenGroup
             title="Written by the model"
             name={name}
             t={c.last}
             kinds={GENERATED}
           />
-          <span className="muted small">
-            Summed over every model call in the last reply (one per tool step).
-          </span>
         </>
       ) : (
-        <span className="muted small">No replies here yet.</span>
+        <span className="row-sub">No replies here yet.</span>
       )}
-      <div className="context-row">
-        <span className="muted small">
-          {c.unseen > 0
-            ? `${c.unseen} new message${c.unseen === 1 ? "" : "s"} for it`
-            : "Up to date"}
-        </span>
-        {c.session && (
-          <button
-            className="link small"
-            onClick={onReset}
-            title="Its next reply starts a new session with the recent messages"
-          >
-            New session
-          </button>
-        )}
-      </div>
-    </li>
+      <span className="meta">
+        {c.unseen > 0
+          ? `${c.unseen} new message${c.unseen === 1 ? "" : "s"} for it`
+          : "Up to date"}
+      </span>
+    </div>
   );
 }
 
@@ -272,8 +271,8 @@ function TokenGroup({
   const shown = kinds.filter((k) => t[k.key] > 0);
   return (
     <div className="token-group">
-      <div className="context-row small">
-        <span>{title}</span>
+      <div className="section-head small">
+        <span className="muted">{title}</span>
         <span className="num">{total.toLocaleString()}</span>
       </div>
       {total > 0 && (

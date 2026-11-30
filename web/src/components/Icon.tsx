@@ -1,0 +1,103 @@
+// Icons come from Lucide (https://lucide.dev, ISC license). They are stroke
+// icons that take the text color; the names here are the app's own, so a
+// call site never imports Lucide directly.
+import {
+  Activity,
+  Archive,
+  ArrowUp,
+  Bell,
+  Book,
+  BookX,
+  ChartLine,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Ellipsis,
+  File,
+  Globe,
+  Hash,
+  KeyRound,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Monitor,
+  PanelLeft,
+  PanelRight,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Square,
+  Terminal,
+  Trash2,
+  Upload,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+
+const icons = {
+  search: Search,
+  plus: Plus,
+  x: X,
+  menu: Menu,
+  panelLeft: PanelLeft,
+  panelRight: PanelRight,
+  settings: Settings,
+  book: Book,
+  bookOff: BookX,
+  hash: Hash,
+  arrowUp: ArrowUp,
+  file: File,
+  monitor: Monitor,
+  terminal: Terminal,
+  globe: Globe,
+  chevronDown: ChevronDown,
+  chevronRight: ChevronRight,
+  chevronLeft: ChevronLeft,
+  archive: Archive,
+  pencil: Pencil,
+  copy: Copy,
+  upload: Upload,
+  download: Download,
+  trash: Trash2,
+  logout: LogOut,
+  refresh: RefreshCw,
+  bell: Bell,
+  chart: ChartLine,
+  pulse: Activity,
+  message: MessageSquare,
+  more: Ellipsis,
+  stop: Square,
+  check: Check,
+  key: KeyRound,
+} satisfies Record<string, LucideIcon>;
+
+// Icons that read as solid shapes rather than outlines.
+const filled = new Set<IconName>(["stop"]);
+
+export type IconName = keyof typeof icons;
+
+export function Icon({
+  name,
+  size = 16,
+  className,
+}: {
+  name: IconName;
+  size?: number;
+  className?: string;
+}) {
+  const Svg = icons[name];
+  return (
+    <Svg
+      className={className ? `icon ${className}` : "icon"}
+      size={size}
+      strokeWidth={1.75}
+      fill={filled.has(name) ? "currentColor" : "none"}
+      aria-hidden="true"
+    />
+  );
+}

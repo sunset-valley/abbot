@@ -18,7 +18,7 @@ func names(agents []store.Agent) string {
 }
 
 func TestMentions(t *testing.T) {
-	agents := []store.Agent{{ID: "1", Name: "Ada"}, {ID: "2", Name: "bob-2"}, {ID: "3", Name: "Cy"}}
+	agents := []store.Agent{{ID: "1", Name: "Ada"}, {ID: "2", Name: "bob-2"}, {ID: "3", Name: "Cy"}, {ID: "4", Name: "Cy Twombly"}}
 	cases := map[string]string{
 		"@ada hi":                 "Ada",
 		"hi @BOB-2, and @ada":     "bob-2,Ada",
@@ -28,6 +28,9 @@ func TestMentions(t *testing.T) {
 		"(@cy) thoughts?":         "Cy",
 		"no mention at all":       "",
 		"line one\n@bob-2 line 2": "bob-2",
+		"@cy twombly, paint":      "Cy Twombly",
+		"@cy two and @Cy Twombly": "Cy,Cy Twombly",
+		"@cy twomblyx":            "Cy",
 	}
 	for body, want := range cases {
 		if got := names(Mentions(body, agents)); got != want {
