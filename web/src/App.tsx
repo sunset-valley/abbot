@@ -5,9 +5,11 @@ import { Login } from "./pages/Login";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { WikiPage } from "./pages/WikiPage";
+import { MemoryPage } from "./pages/MemoryPage";
 import { SearchPage } from "./pages/SearchPage";
 import { useReplyNotifications } from "./notify";
 import { Sidebar } from "./components/Sidebar";
+import { RoutinesPage } from "./pages/RoutinesPage";
 import { useRoute } from "./router";
 import { DialogHost } from "./components/Dialog";
 
@@ -68,7 +70,11 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         {route.name === "room" && <RoomPage key={route.id} roomId={route.id} />}
         {route.name === "settings" && <SettingsPage />}
         {route.name === "wiki" && <WikiPage path={route.path} />}
+        {route.name === "memory" && (
+          <MemoryPage agentId={route.agentId} path={route.path} />
+        )}
         {route.name === "search" && <SearchPage q={route.q} />}
+        {route.name === "routines" && <RoutinesPage roomId={route.roomId} />}
         {route.name === "home" && <Home />}
       </main>
     </div>

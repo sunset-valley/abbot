@@ -9,6 +9,7 @@ import {
   type AgentUsage,
   type TurnRecord,
   type ContextSettings,
+  type RoutineSettings,
 } from "../api";
 import {
   notificationsOn,
@@ -18,6 +19,9 @@ import {
 import { subscribe } from "../events";
 import { useData } from "../data";
 import { confirmDialog, promptDialog } from "../components/Dialog";
+import { memoryUrl } from "./MemoryPage";
+import { browserZone } from "./RoutinesPage";
+import { navigate } from "../router";
 
 export function SettingsPage() {
   const { computers, agents } = useData();
@@ -40,6 +44,7 @@ export function SettingsPage() {
       <NotificationsSection />
       <ActivitySection />
       <ContextSection />
+      <RoutinesSection />
       <MemorySection />
       <SlackSection />
     </div>
@@ -134,6 +139,88 @@ function ActivitySection() {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function RoutinesSection() {
+  const [saved, setSaved] = useState<RoutineSettings | null>(null);
+  const [tz, setTz] = useState("");
+  const [budget, setBudget] = useState("");
+  const [note, setNote] = useState("");
+
+  const show = (s: RoutineSettings) => {
+    setSaved(s);
+    setTz(s.timezone);
+    setBudget(String(s.budget));
+  };
+  useEffect(() => {
+    api
+      .routineSettings()
+      .then(show, (err: unknown) => setNote(errorMessage(err)));
+  }, []);
+
+  async function save() {
+    setNote("");
+    try {
+      show(
+        await api.saveRoutineSettings({ timezone: tz, budget: Number(budget) }),
+      );
+      setNote("Saved.");
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }
+
+  const here = browserZone();
+  const changed =
+    saved !== null &&
+    (saved.timezone !== tz || String(saved.budget) !== budget);
+  return (
+    <section className="card">
+      <h3>Routines</h3>
+      <p className="muted small">
+        Your time zone is the default for new routines and decides when
+        &ldquo;today&rdquo; starts for the budget. Once routines use the daily
+        budget (input plus output tokens), further runs that day are capped.
+      </p>
+      <form
+        className="context-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <label>
+          Time zone
+          <input value={tz} onChange={(e) => setTz(e.target.value)} />
+        </label>
+        {here && here !== tz && (
+          <button
+            type="button"
+            className="link small"
+            onClick={() => setTz(here)}
+          >
+            Use this browser&apos;s ({here})
+          </button>
+        )}
+        <label>
+          Daily token budget (0 = none)
+          <input
+            type="number"
+            min={0}
+            step={100000}
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+          />
+        </label>
+        <div className="actions">
+          <button type="submit" disabled={!changed}>
+            Save
+          </button>
+        </div>
+      </form>
+      {note && <p className="small">{note}</p>}
     </section>
   );
 }
@@ -273,7 +360,19 @@ function MemorySection() {
     }
   }
 
+  async function tidy() {
+    setNote("");
+    try {
+      await api.tidyWiki();
+      setNote("The librarian is tidying up.");
+      await load();
+    } catch (err) {
+      setNote(errorMessage(err));
+    }
+  }
+
   const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
+  const lastTidy = status?.tidy.last;
   return (
     <section className="card">
       <h3>Memory</h3>
@@ -301,6 +400,30 @@ function MemorySection() {
           {status?.running ? "Reading…" : "Remember now"}
         </button>
       </div>
+      {status && (
+        <div className="tidy-status small">
+          <span>
+            Tidy-up: {status.tidy.changed} page
+            {status.tidy.changed === 1 ? "" : "s"} changed since the last one
+            (starts on its own at {status.tidy.threshold}).
+            {lastTidy &&
+              ` Last: ${new Date(lastTidy.created_at).toLocaleString()}, ${lastTidy.status}${
+                lastTidy.summary ? `: ${lastTidy.summary}` : ""
+              }${lastTidy.error ? `: ${lastTidy.error}` : ""}.`}
+          </span>
+          <button
+            className="link small"
+            onClick={() => void tidy()}
+            disabled={
+              !status.librarian_agent_id ||
+              status.running ||
+              status.tidy.changed === 0
+            }
+          >
+            Tidy up now
+          </button>
+        </div>
+      )}
       {note && <p className="small">{note}</p>}
       {status && status.jobs.length > 0 && (
         <ul className="agent-list">
@@ -308,8 +431,10 @@ function MemorySection() {
             <li key={j.id}>
               <span className="small">
                 {new Date(j.created_at).toLocaleString()} ·{" "}
-                {roomName(j.room_id)} #{j.from_seq}–{j.to_seq} ·{" "}
-                <strong>{j.status}</strong>
+                {j.kind === "tidy"
+                  ? "tidy-up"
+                  : `${roomName(j.room_id)} #${j.from_seq}–${j.to_seq}`}{" "}
+                · <strong>{j.status}</strong>
                 {j.error && <span className="error"> · {j.error}</span>}
               </span>
             </li>
@@ -538,9 +663,7 @@ function ComputerCard({
               {p.installed &&
                 (p.browser
                   ? " · browser"
-                  : p.name === "agy"
-                    ? " · no browser (run `botd agy-browser on`)"
-                    : " · no browser (Chrome not found)")}
+                  : ` · no browser (${p.browser_missing ?? "unknown reason"})`)}
             </span>
           </li>
         ))}
@@ -591,11 +714,23 @@ function AgentRow({ agent, computer }: { agent: Agent; computer: Computer }) {
         <button className="link small" onClick={() => setEditing(true)}>
           Edit
         </button>
+        {!agent.system && (
+          <a
+            className="link small"
+            href={memoryUrl(agent.id)}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate(memoryUrl(agent.id));
+            }}
+          >
+            Memory
+          </a>
+        )}
         <button
           className="link small danger"
           onClick={() => {
             void confirmDialog(
-              `Delete ${agent.name}? Its messages in rooms stay, but its direct messages and their files are deleted.`,
+              `Delete ${agent.name}? Its messages in rooms stay, but its direct messages, their files and its memory are deleted.`,
               { danger: true },
             ).then((yes) => {
               if (yes) void api.deleteAgent(agent.id).then(refresh);

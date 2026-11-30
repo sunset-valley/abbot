@@ -2,19 +2,52 @@ import { useCallback, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  api,
   ApiError,
   errorMessage,
+  wikiApi,
+  type PageAuthor,
+  type PagesApi,
   type WikiPage as Page,
   type WikiRevision,
 } from "../api";
 import { useData } from "../data";
-import { subscribe } from "../events";
+import { subscribe, type ServerEvent } from "../events";
 import { navigate } from "../router";
 import { alertDialog, confirmDialog, promptDialog } from "../components/Dialog";
 
-const wikiUrl = (path: string) =>
-  "/wiki/" + path.split("/").map(encodeURIComponent).join("/");
+const encodePath = (path: string) =>
+  path.split("/").map(encodeURIComponent).join("/");
+
+/** A set of Markdown pages with history: the wiki or one agent's memory. */
+export interface PageSpace {
+  title: string;
+  /** Names the space in "Search …". */
+  searchLabel: string;
+  api: PagesApi;
+  /** The app URL of a page. */
+  url: (path: string) => string;
+  /** Who writes the pages besides you ("the librarian", an agent's name). */
+  writer: string;
+  /** Shown when the space has no pages yet. */
+  empty: string;
+  /** Whether a server event may have changed these pages. */
+  changed: (e: ServerEvent) => boolean;
+}
+
+export const wikiSpace: PageSpace = {
+  title: "Wiki",
+  searchLabel: "the wiki",
+  api: wikiApi,
+  url: (path) => "/wiki/" + encodePath(path),
+  writer: "the librarian",
+  empty:
+    "The wiki is empty. Pick a librarian agent in Settings and talk in a room; once the room is quiet for a while, the librarian writes what is worth remembering here.",
+  changed: (e) => e.type === "wiki.changed",
+};
+
+export function authorLabel(author: PageAuthor, writer: string): string {
+  return author === "owner" ? "you" : writer;
+}
 
 /** Resolves a link in a page against the page's folder. */
 export function resolveWikiLink(from: string, href: string): string | null {
@@ -29,6 +62,10 @@ export function resolveWikiLink(from: string, href: string): string | null {
 }
 
 export function WikiPage({ path }: { path: string }) {
+  return <Pages path={path} space={wikiSpace} />;
+}
+
+export function Pages({ path, space }: { path: string; space: PageSpace }) {
   const [pages, setPages] = useState<Page[]>([]);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ path: string; snippet: string }[] | null>(
@@ -37,15 +74,15 @@ export function WikiPage({ path }: { path: string }) {
   const current = path || "index.md";
 
   const loadPages = useCallback(() => {
-    api.wikiPages().then(setPages, () => undefined);
-  }, []);
+    space.api.pages().then(setPages, () => undefined);
+  }, [space]);
 
   useEffect(() => {
     loadPages();
     return subscribe((e) => {
-      if (e.type === "ready" || e.type === "wiki.changed") loadPages();
+      if (e.type === "ready" || space.changed(e)) loadPages();
     });
-  }, [loadPages]);
+  }, [loadPages, space]);
 
   useEffect(() => {
     const q = query.trim();
@@ -54,10 +91,10 @@ export function WikiPage({ path }: { path: string }) {
       return;
     }
     const t = window.setTimeout(() => {
-      api.searchWiki(q).then(setHits, () => setHits([]));
+      space.api.search(q).then(setHits, () => setHits([]));
     }, 200);
     return () => window.clearTimeout(t);
-  }, [query]);
+  }, [query, space]);
 
   async function newPage() {
     const p = (
@@ -65,12 +102,12 @@ export function WikiPage({ path }: { path: string }) {
     )?.trim();
     if (!p) return;
     try {
-      await api.saveWikiPage(
+      await space.api.save(
         p,
         `# ${p.replace(/^.*\//, "").replace(/\.md$/, "")}\n`,
       );
       loadPages();
-      navigate(wikiUrl(p));
+      navigate(space.url(p));
     } catch (err) {
       await alertDialog(errorMessage(err));
     }
@@ -80,17 +117,17 @@ export function WikiPage({ path }: { path: string }) {
     <div className="wiki">
       <aside className="wiki-nav">
         <div className="section-head">
-          <h3>Wiki</h3>
+          <h3>{space.title}</h3>
           <button className="link small" onClick={() => void newPage()}>
             New page
           </button>
         </div>
         <input
           type="search"
-          placeholder="Search the wiki"
+          placeholder={`Search ${space.searchLabel}`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search the wiki"
+          aria-label={`Search ${space.searchLabel}`}
         />
         {hits ? (
           <ul className="wiki-list">
@@ -98,10 +135,10 @@ export function WikiPage({ path }: { path: string }) {
             {hits.map((h) => (
               <li key={h.path}>
                 <a
-                  href={wikiUrl(h.path)}
+                  href={space.url(h.path)}
                   onClick={(e) => {
                     e.preventDefault();
-                    navigate(wikiUrl(h.path));
+                    navigate(space.url(h.path));
                   }}
                 >
                   {h.path}
@@ -112,20 +149,15 @@ export function WikiPage({ path }: { path: string }) {
           </ul>
         ) : (
           <ul className="wiki-list">
-            {pages.length === 0 && (
-              <li className="muted small">
-                Empty. Choose a librarian in Settings; it writes here after
-                rooms go quiet.
-              </li>
-            )}
+            {pages.length === 0 && <li className="muted small">Empty.</li>}
             {pages.map((p) => (
               <li key={p.path}>
                 <a
-                  href={wikiUrl(p.path)}
+                  href={space.url(p.path)}
                   className={p.path === current ? "active" : ""}
                   onClick={(e) => {
                     e.preventDefault();
-                    navigate(wikiUrl(p.path));
+                    navigate(space.url(p.path));
                   }}
                 >
                   {p.path}
@@ -135,18 +167,26 @@ export function WikiPage({ path }: { path: string }) {
           </ul>
         )}
       </aside>
-      <PageView key={current} path={current} onChanged={loadPages} />
+      <PageView
+        key={current}
+        path={current}
+        space={space}
+        onChanged={loadPages}
+      />
     </div>
   );
 }
 
 function PageView({
   path,
+  space,
   onChanged,
 }: {
   path: string;
+  space: PageSpace;
   onChanged: () => void;
 }) {
+  const api = space.api;
   const { rooms } = useData();
   const [page, setPage] = useState<WikiRevision | null>(null);
   const [missing, setMissing] = useState(false);
@@ -157,25 +197,25 @@ function PageView({
 
   const load = useCallback(async () => {
     try {
-      setPage(await api.wikiPage(path));
+      setPage(await api.page(path));
       setMissing(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) setMissing(true);
       else setError(errorMessage(err));
     }
-  }, [path]);
+  }, [path, api]);
 
   useEffect(() => {
     void load();
     return subscribe((e) => {
-      if (e.type === "wiki.changed") void load();
+      if (space.changed(e)) void load();
     });
-  }, [load]);
+  }, [load, space]);
 
   async function save() {
     if (editing === null) return;
     try {
-      setPage(await api.saveWikiPage(path, editing));
+      setPage(await api.save(path, editing));
       setEditing(null);
       setHistory(null);
       onChanged();
@@ -192,9 +232,9 @@ function PageView({
     )
       return;
     try {
-      await api.deleteWikiPage(path);
+      await api.remove(path);
       onChanged();
-      navigate("/wiki");
+      navigate(space.url(""));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -202,7 +242,7 @@ function PageView({
 
   async function showHistory() {
     try {
-      setHistory(await api.wikiHistory(path));
+      setHistory(await api.history(path));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -210,9 +250,9 @@ function PageView({
 
   async function revert(id: number) {
     try {
-      setPage(await api.revertWiki(id));
+      setPage(await api.revert(id));
       setViewing(null);
-      setHistory(await api.wikiHistory(path));
+      setHistory(await api.history(path));
       onChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -231,13 +271,9 @@ function PageView({
       <section className="wiki-page">
         <h2>{path}</h2>
         <p className="muted">
-          {path === "index.md"
-            ? "The wiki is empty. Pick a librarian agent in Settings and talk in a room; once the room is quiet for a while, the librarian writes what is worth remembering here."
-            : "This page does not exist."}
+          {path === "index.md" ? space.empty : "This page does not exist."}
         </p>
-        {path !== "index.md" && (
-          <button onClick={() => setEditing(`# ${path}\n`)}>Create it</button>
-        )}
+        <button onClick={() => setEditing(`# ${path}\n`)}>Create it</button>
       </section>
     );
   }
@@ -284,7 +320,7 @@ function PageView({
         <p className="muted small">
           {page.author === "owner"
             ? "Edited by you"
-            : "Written by the librarian"}{" "}
+            : `Written by ${space.writer}`}{" "}
           · {new Date(page.created_at).toLocaleString()}
           {page.sources.map((s) => (
             <span key={`${s.room_id}${s.from_seq}`}>
@@ -346,11 +382,11 @@ function PageView({
                       );
                     return (
                       <a
-                        href={wikiUrl(target)}
+                        href={space.url(target)}
                         onClick={(e) => {
                           e.preventDefault();
                           setViewing(null);
-                          navigate(wikiUrl(target));
+                          navigate(space.url(target));
                         }}
                       >
                         {children}
@@ -375,7 +411,7 @@ function PageView({
                   className="link small"
                   onClick={() => {
                     api
-                      .wikiRevision(r.id)
+                      .revision(r.id)
                       .then(setViewing, (err: unknown) =>
                         setError(errorMessage(err)),
                       );
@@ -385,7 +421,7 @@ function PageView({
                 </button>{" "}
                 <span className="small">
                   {new Date(r.created_at).toLocaleString()} ·{" "}
-                  {r.author === "owner" ? "you" : "librarian"}
+                  {authorLabel(r.author, space.writer)}
                   {r.deleted && " · deleted"}
                   {r.note && ` · ${r.note}`}
                   {r.sources.map((s) => (

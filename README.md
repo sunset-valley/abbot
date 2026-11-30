@@ -55,6 +55,9 @@ folders in `~/.bot` (override with `BOTD_HOME`).
   (the same as "Open browser" in Settings).
 - `botd agy-browser on|off`: give agy agents the browser by adding botd's MCP
   server to agy's global config. Claude and Codex agents get it per turn.
+- `botd agy-mcp on|off`: give agy agents the bot tools (room notes, tasks,
+  routines) the same way. Claude, Codex and OpenCode agents get them per
+  turn.
 
 Providers, each used through its own CLI login on that computer:
 

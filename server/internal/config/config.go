@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -28,6 +29,10 @@ type Config struct {
 	// WikiIdle is how long a room must be quiet before the librarian reads
 	// it (BOT_WIKI_IDLE, a Go duration; default 10m).
 	WikiIdle time.Duration
+	// RoomAutoTurns caps the turns a room starts on its own (agent mentions,
+	// task wakes) between two owner messages (BOT_ROOM_AUTO_TURNS; default
+	// 20).
+	RoomAutoTurns int
 }
 
 // SlackEnabled reports whether the Slack bridge is configured.
@@ -86,6 +91,14 @@ func load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("BOT_WIKI_IDLE %q is not a duration like 10m", v)
 		}
 		cfg.WikiIdle = d
+	}
+	cfg.RoomAutoTurns = 20
+	if v := getenv("BOT_ROOM_AUTO_TURNS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return Config{}, fmt.Errorf("BOT_ROOM_AUTO_TURNS %q is not a positive number", v)
+		}
+		cfg.RoomAutoTurns = n
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":8091"

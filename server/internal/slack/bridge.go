@@ -106,7 +106,7 @@ func (b *Bridge) handle(ctx context.Context, env Envelope) any {
 
 // ---- Commands ----
 
-const help = "Commands:\n• `/bot link <room>`: link this channel or DM to a room\n• `/bot link @<agent>`: link it to your direct messages with that agent\n• `/bot unlink`: remove the link\n• `/bot rooms`: list rooms and direct messages\nThen write here; in a room, mention agents with @name."
+const help = "Commands:\n• `/bot link <room>`: link this channel or DM to a room\n• `/bot link @<agent>`: link it to your direct messages with that agent\n• `/bot unlink`: remove the link\n• `/bot rooms`: list rooms and direct messages\n• `/bot routines`: list the linked conversation's routines\n• `/bot routine pause|resume <name>`: pause or resume one\nThen write here; in a room, mention agents with @name."
 
 func (b *Bridge) command(ctx context.Context, user, channel, text string) string {
 	if user != b.OwnerID {
@@ -146,6 +146,11 @@ func (b *Bridge) command(ctx context.Context, user, channel, text string) string
 			return "Could not unlink: " + err.Error()
 		}
 		return "Unlinked."
+	case "routines":
+		return b.listRoutines(ctx, channel)
+	case "routine":
+		action, name, _ := strings.Cut(arg, " ")
+		return b.toggleRoutine(ctx, channel, strings.ToLower(action), strings.TrimSpace(name))
 	case "rooms":
 		rooms, err := b.Store.ListRooms(ctx)
 		if err != nil {
@@ -177,6 +182,67 @@ func (b *Bridge) command(ctx context.Context, user, channel, text string) string
 		return strings.Join(out, "\n")
 	}
 	return help
+}
+
+// listRoutines lists the routines of the conversation linked here.
+func (b *Bridge) listRoutines(ctx context.Context, channel string) string {
+	roomID, err := b.Store.SlackRoom(ctx, channel)
+	if err != nil || roomID == "" {
+		return "This channel is not linked. Use `/bot link <room>` first."
+	}
+	rs, err := b.Store.Routines(ctx, roomID)
+	if err != nil {
+		return "Could not list routines."
+	}
+	if len(rs) == 0 {
+		return "No routines here. Ask an agent (\"every weekday at 8, …\") or add one in the web app."
+	}
+	now := time.Now()
+	lines := make([]string, len(rs))
+	for i, r := range rs {
+		state := "paused"
+		if r.Enabled {
+			state = "on"
+			if next := dispatch.NextRuns(r, now, 1); len(next) > 0 {
+				loc, _ := time.LoadLocation(r.TZ)
+				if loc == nil {
+					loc = time.UTC
+				}
+				state += ", next " + next[0].In(loc).Format("Mon 15:04")
+			}
+		}
+		lines[i] = "• *" + r.Name + "*: " + dispatch.DescribeSchedule(r) + " (" + state + ")"
+	}
+	return strings.Join(lines, "\n")
+}
+
+// toggleRoutine pauses or resumes a routine of the linked conversation.
+func (b *Bridge) toggleRoutine(ctx context.Context, channel, action, name string) string {
+	if (action != "pause" && action != "resume") || name == "" {
+		return "Usage: `/bot routine pause|resume <name>`"
+	}
+	roomID, err := b.Store.SlackRoom(ctx, channel)
+	if err != nil || roomID == "" {
+		return "This channel is not linked. Use `/bot link <room>` first."
+	}
+	rs, err := b.Store.Routines(ctx, roomID)
+	if err != nil {
+		return "Could not list routines."
+	}
+	for _, r := range rs {
+		if !strings.EqualFold(r.Name, name) {
+			continue
+		}
+		on := action == "resume"
+		if _, err := b.Dispatcher.UpdateRoutine(ctx, r.ID, dispatch.RoutineInput{Enabled: &on}, time.Now()); err != nil {
+			return "Could not " + action + " *" + r.Name + "*: " + err.Error()
+		}
+		if on {
+			return "Resumed *" + r.Name + "*."
+		}
+		return "Paused *" + r.Name + "*."
+	}
+	return "No routine named *" + name + "* here. `/bot routines` lists them."
 }
 
 // linkDM links the channel to the owner's DM with the named agent, opening
@@ -391,7 +457,9 @@ func (b *Bridge) drain(ctx context.Context, frames <-chan hub.Frame) {
 			switch f.Type {
 			case dispatch.EventMessageCreated:
 				var m store.Message
-				if json.Unmarshal(f.JSON, &m) == nil {
+				// A routine run reaches Slack only once it is done, and
+				// only if it found something (see finish).
+				if json.Unmarshal(f.JSON, &m) == nil && m.RoutineID == "" {
 					b.mirror(ctx, m)
 				}
 			case dispatch.EventMessageDelta:
@@ -427,7 +495,7 @@ func (b *Bridge) mirror(ctx context.Context, m store.Message) {
 	if err != nil || len(links) == 0 {
 		return
 	}
-	post := Post{Text: Render(m)}
+	post := Post{Text: b.text(ctx, m)}
 	if m.AuthorKind == "owner" {
 		post.Username = "owner (web)"
 	} else {
@@ -449,16 +517,34 @@ func (b *Bridge) mirror(ctx context.Context, m store.Message) {
 	}
 }
 
+// text is a message as Slack shows it; a routine run's reply is headed by
+// the routine's name.
+func (b *Bridge) text(ctx context.Context, m store.Message) string {
+	if m.RoutineID == "" {
+		return Render(m)
+	}
+	name := "a routine"
+	if r, err := b.Store.GetRoutine(ctx, m.RoutineID); err == nil {
+		name = r.Name
+	}
+	return "⏰ _" + name + "_\n" + Render(m)
+}
+
 // finish sends the final text at once and shares the files the turn made.
 func (b *Bridge) finish(ctx context.Context, m store.Message) {
 	posts, err := b.Store.SlackPosts(ctx, m.ID)
+	if err == nil && len(posts) == 0 && m.RoutineID != "" && m.AuthorKind == "agent" &&
+		(m.Status == store.StatusComplete && !m.Quiet || m.Status == store.StatusFailed) {
+		b.mirror(ctx, m)
+		posts, err = b.Store.SlackPosts(ctx, m.ID)
+	}
 	if err != nil || len(posts) == 0 {
 		return
 	}
 	b.mu.Lock()
 	delete(b.dirty, m.ID)
 	b.mu.Unlock()
-	text := Render(m)
+	text := b.text(ctx, m)
 	for _, p := range posts {
 		if err := b.Client.UpdateMessage(ctx, p.ChannelID, p.TS, text); err != nil {
 			b.Logger.Warn("slack.update_failed", "error", err)
@@ -530,7 +616,7 @@ func (b *Bridge) updater(ctx context.Context) {
 			}
 			posts, _ := b.Store.SlackPosts(ctx, id)
 			for _, p := range posts {
-				if err := b.Client.UpdateMessage(ctx, p.ChannelID, p.TS, Render(m)); err != nil {
+				if err := b.Client.UpdateMessage(ctx, p.ChannelID, p.TS, b.text(ctx, m)); err != nil {
 					b.Logger.Warn("slack.update_failed", "error", err)
 				}
 			}

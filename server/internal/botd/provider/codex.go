@@ -67,16 +67,26 @@ func parseCodexModels(out string) []protocol.Model {
 	return models
 }
 
-// codexBrowserArgs registers the browser for this run with config
+// codexMCPArgs registers the turn's MCP servers for this run with config
 // overrides. JSON strings and arrays of strings are valid TOML values.
-func codexBrowserArgs(b *MCPServer) []string {
-	if b == nil {
+func codexMCPArgs(req Request) []string {
+	var out []string
+	for _, s := range mcpServers(req) {
+		cmd, _ := json.Marshal(s.Server.Command)
+		args, _ := json.Marshal(s.Server.Args)
+		key := "mcp_servers." + s.Name
+		out = append(out, "-c", key+".command="+string(cmd), "-c", key+".args="+string(args))
+	}
+	return out
+}
+
+// codexWritableArgs adds directories to the workspace-write sandbox.
+func codexWritableArgs(dirs []string) []string {
+	if len(dirs) == 0 {
 		return nil
 	}
-	cmd, _ := json.Marshal(b.Command)
-	args, _ := json.Marshal(b.Args)
-	key := "mcp_servers." + BrowserServer
-	return []string{"-c", key + ".command=" + string(cmd), "-c", key + ".args=" + string(args)}
+	roots, _ := json.Marshal(dirs)
+	return []string{"-c", "sandbox_workspace_write.writable_roots=" + string(roots)}
 }
 
 // Run implements Provider. Codex has no way to turn its shell off; the
@@ -98,8 +108,11 @@ func (c Codex) Run(ctx context.Context, req Request, emit func(Event)) (Result, 
 		args = append(args, "-c", `model_reasoning_effort="`+req.Effort+`"`)
 	}
 	// ExtraDirs are not passed: --add-dir would make them writable, and the
-	// workspace-write sandbox already lets Codex read anywhere.
-	args = append(args, codexBrowserArgs(req.Browser)...)
+	// workspace-write sandbox already lets Codex read anywhere. WritableDirs
+	// go in as sandbox writable roots, a config key, since `codex exec
+	// resume` has no --add-dir.
+	args = append(args, codexWritableArgs(req.WritableDirs)...)
+	args = append(args, codexMCPArgs(req)...)
 	args = append(args, c.ExtraArgs...)
 	if req.Session != "" {
 		args = append(args, req.Session)

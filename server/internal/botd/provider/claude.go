@@ -23,22 +23,25 @@ type Claude struct {
 // There is no shell, per the design.
 const claudeTools = "Read,Write,Edit,MultiEdit,Glob,Grep,WebSearch,WebFetch"
 
-func claudeAllowed(b *MCPServer) string {
-	if b == nil {
-		return claudeTools
+func claudeAllowed(req Request) string {
+	tools := claudeTools
+	for _, s := range mcpServers(req) {
+		tools += ",mcp__" + s.Name
 	}
-	return claudeTools + ",mcp__" + BrowserServer
+	return tools
 }
 
-// claudeBrowserArgs passes the browser as this run's only MCP server, so the
-// owner's own Claude MCP setup does not leak into agents.
-func claudeBrowserArgs(b *MCPServer) []string {
-	if b == nil {
+// claudeMCPArgs passes the turn's MCP servers (browser, bot) as this run's
+// only ones, so the owner's own Claude MCP setup does not leak into agents.
+func claudeMCPArgs(req Request) []string {
+	servers := map[string]any{}
+	for _, s := range mcpServers(req) {
+		servers[s.Name] = map[string]any{"command": s.Server.Command, "args": s.Server.Args}
+	}
+	if len(servers) == 0 {
 		return nil
 	}
-	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		BrowserServer: map[string]any{"command": b.Command, "args": b.Args},
-	}})
+	cfg, _ := json.Marshal(map[string]any{"mcpServers": servers})
 	return []string{"--mcp-config", string(cfg), "--strict-mcp-config"}
 }
 
@@ -104,7 +107,7 @@ func (c Claude) Run(ctx context.Context, req Request, emit func(Event)) (Result,
 	args := []string{"-p", req.Prompt,
 		"--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--permission-mode", "acceptEdits",
-		"--allowedTools", claudeAllowed(req.Browser), "--disallowedTools", "Bash",
+		"--allowedTools", claudeAllowed(req), "--disallowedTools", "Bash",
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
@@ -115,10 +118,10 @@ func (c Claude) Run(ctx context.Context, req Request, emit func(Event)) (Result,
 	if req.Session != "" {
 		args = append(args, "--resume", req.Session)
 	}
-	for _, d := range req.ExtraDirs {
+	for _, d := range append(append([]string{}, req.ExtraDirs...), req.WritableDirs...) {
 		args = append(args, "--add-dir", d)
 	}
-	args = append(args, claudeBrowserArgs(req.Browser)...)
+	args = append(args, claudeMCPArgs(req)...)
 	args = append(args, c.ExtraArgs...)
 	return runStreaming(ctx, bin, args, req, "claude", func(r io.Reader) (*Result, error) {
 		return parseClaudeStream(r, emit)

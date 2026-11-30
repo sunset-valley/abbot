@@ -3,6 +3,8 @@ import { api, errorMessage, type Agent } from "../api";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { BrowserView } from "./BrowserView";
+import { memoryUrl } from "../pages/MemoryPage";
+import { navigate } from "../router";
 
 export function RoomMembers({
   roomId,
@@ -22,7 +24,7 @@ export function RoomMembers({
   const [viewing, setViewing] = useState<Agent | null>(null);
   const [browsers, setBrowsers] = useState<Record<string, boolean>>({});
 
-  // The live view is offered only for agents whose browser window is open.
+  // The live view is offered only while the agent Chrome has a page open.
   // A reply that used the browser, or a computer coming online, can change
   // that, so recheck after replies and now and then.
   const checkBrowsers = useCallback(() => {
@@ -102,12 +104,23 @@ export function RoomMembers({
                   {a.model && ` · ${a.model}`} · {c?.name ?? "unknown computer"}
                 </span>
               </div>
+              <a
+                className="link small"
+                href={memoryUrl(a.id)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(memoryUrl(a.id));
+                }}
+                title={`What ${a.name} keeps in its own memory`}
+              >
+                Memory
+              </a>
               {c?.online && browsers[a.id] && (
                 <button
                   className="link small"
                   onClick={() => setViewing(a)}
                   aria-label={`Watch ${a.name}'s browser`}
-                  title="Watch this agent's browser window live"
+                  title="Watch the agent browser on this computer live (agents of one computer share it)"
                 >
                   Browser
                 </button>

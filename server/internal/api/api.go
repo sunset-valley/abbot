@@ -82,6 +82,9 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("POST /api/turns/{id}/cancel", s.owner(s.cancelTurn))
 
 	s.registerFileRoutes(mux)
+	s.registerNoteRoutes(mux)
+	s.registerTaskRoutes(mux)
+	s.registerRoutineRoutes(mux)
 	s.registerBrowserRoutes(mux)
 	s.registerWikiRoutes(mux)
 	s.registerActivityRoutes(mux)
@@ -253,13 +256,24 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     *string `json:"name"`
 		Archived *bool   `json:"archived"`
+		Brief    *string `json:"brief"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
-	if room.IsDM() && (req.Name != nil || req.Archived != nil) {
-		writeError(w, http.StatusConflict, "DM_FIXED", "a direct message cannot be renamed or archived")
+	if room.IsDM() && (req.Name != nil || req.Archived != nil || req.Brief != nil) {
+		writeError(w, http.StatusConflict, "DM_FIXED", "a direct message cannot be renamed, archived or given a brief")
 		return
+	}
+	notice := ""
+	if req.Brief != nil {
+		brief := strings.TrimSpace(*req.Brief)
+		if len([]rune(brief)) > maxBrief {
+			writeError(w, http.StatusBadRequest, "INVALID_BRIEF", "the brief is limited to 4000 characters")
+			return
+		}
+		notice = briefNotice(room.Brief, brief)
+		room.Brief = brief
 	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
@@ -275,6 +289,17 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.UpdateRoom(r.Context(), room); err != nil {
 		writeInternal(w, s.Logger, err)
 		return
+	}
+	if room.Archived {
+		s.Dispatcher.PauseRoutines(r.Context(), room.ID, "")
+	}
+	if notice != "" {
+		m, err := s.Store.InsertMessage(r.Context(), store.Message{
+			RoomID: room.ID, AuthorKind: "system", AuthorName: "system", Body: notice, Status: store.StatusComplete,
+		})
+		if err == nil {
+			s.publishMessage(m)
+		}
 	}
 	writeJSON(w, http.StatusOK, room)
 }
@@ -393,6 +418,7 @@ func (s *server) removeRoomAgent(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
+	s.Dispatcher.PauseRoutines(r.Context(), room.ID, r.PathValue("agent"))
 	w.WriteHeader(http.StatusNoContent)
 }
 

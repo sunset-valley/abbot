@@ -169,12 +169,12 @@ Each computer has one agent Chrome, separate from the owner's own Chrome:
 - **Control.** Google's Chrome DevTools MCP (`chrome-devtools-mcp`, Apache-2.0,
   pinned version, installed once per computer; needs Node 20.19+). The
   provider CLIs still start `botd browser-mcp`, now a launcher: it makes sure
-  the agent Chrome runs, then runs `chrome-devtools-mcp --browserUrl
+  the agent Chrome runs, then runs `chrome-devtools-mcp --browser-url
   http://127.0.0.1:<port>` on its stdio with the current port, so the port
   can change between Chrome restarts. Options botd always sets:
-  `--filesystemRoot <agent's room folder>` (screenshots and uploads stay in
-  the room), `--backgroundNewPages` (agents never steal focus from each other
-  or the owner), `--no-usage-statistics`, `--no-performance-crux`, and only
+  `--filesystem-root <agent's room folder>` (screenshots and uploads stay in
+  the room), `--background-new-pages` (agents never steal focus from each other
+  or the owner), `--no-usage-statistics`, `--no-performance-crux`, `--no-file-navigations`, and only
   the input, navigation, network and debugging tool categories (performance,
   memory, emulation, extensions, PWA, WebAuthn and the experimental ones
   off). Tools include `new_page`, `navigate_page`, `take_snapshot` (the
@@ -287,7 +287,12 @@ owner write it; agents never write the shared wiki directly.
   at `index.md`.
 - **Recall and writing.** Before each turn botd syncs the agent's memory into
   `~/.bot/agents/<agent-id>/memory/` and passes it as a writable extra
-  directory (`--add-dir` for Claude, Codex and agy; to verify in real runs).
+  directory (`--add-dir` for Claude and agy; a
+  `sandbox_workspace_write.writable_roots` override for Codex, since
+  `codex exec resume` has no `--add-dir`; an edit allow rule after the
+  denials for OpenCode; to verify in real runs). The pull keeps local files
+  another running turn changed and has not uploaded yet, so concurrent
+  turns of one agent never undo each other's notes.
   botd adds a prompt line naming the folder, saying to read `index.md` first
   and to write down what is worth keeping for later conversations. After the
   turn botd uploads changed files through
@@ -312,9 +317,16 @@ owner write it; agents never write the shared wiki directly.
   server, so agents on several computers never conflict over a file.
 - **Tasks.** The board (next section).
 - **Recall.** botd syncs a read-only `~/.bot/rooms/<room-id>/memory/` with
-  `brief.md`, `notes.md` and `tasks.md` (the board rendered as Markdown)
-  before each room turn and names it in the prompt. The brief and the open
-  tasks are also included in the prompt itself, since they are short.
+  `brief.md`, `notes.md` and `tasks.md` (the board rendered as Markdown,
+  from `GET /api/daemon/rooms/<id>/memory`) before each room turn and names
+  it in the prompt. A new session's prompt includes the brief and the open
+  tasks, since they are short; a change of brief is posted as a system
+  message, so resumed sessions see it with the other new messages.
+- **Tools.** botd's `bot` MCP server (`botd mcp`) is a thin proxy: it lists
+  and calls the turn's tools through `/api/daemon/turns/<turn>/tools`, and
+  the server decides which tools a turn gets and runs every call. Claude,
+  Codex and OpenCode get it per turn; agy through `botd agy-mcp on`, with
+  the turn ID in the environment.
 
 ## Tasks and coordination
 
@@ -345,7 +357,8 @@ task and note tools are not offered.
   continues" happens.
 - **Merge, not double.** If the agent already has a turn waiting in that
   room (for example A marked #1 done and also `@mentioned` B), the wake is
-  merged into it.
+  merged into it. A wake that only carries tasks is dropped if, by the time
+  it would start, those tasks were done or handed to someone else.
 - **Turn ended without an update.** If the turn ends and its task is still
   `doing`, the server posts "@Writer finished without updating #3" and
   notifies the owner. No automatic retry.
@@ -362,6 +375,9 @@ task and note tools are not offered.
   limit on mention chains stays.
 - **All done.** When every task on the board is `done` or `cancelled`, the
   server posts a system message and notifies the owner.
+- **Notifications.** The web app notifies the owner of every system message
+  (wakes, waits, pauses, "finished without updating", blocked, all done)
+  while it is in the background, as it does for replies.
 
 **Lead (later).** A room may later name a lead agent that is woken after
 every turn to decide the next step. Not in this design: it spends a turn per
@@ -422,8 +438,14 @@ remember, missed runs. Runs use the agent's own provider and model.
   run.
 
 **Runs.** Every 30 seconds the server starts routines whose next run time
-has passed. A run posts a routine message (author kind `routine`, showing
-the routine's name) and starts a turn for the agent:
+has passed. A run posts a routine message (a system message named after
+the routine, holding its prompt; it and the run's reply carry the routine's
+ID) and starts a turn for the agent. It uses the agent's slot in that
+conversation like any reply, so while the agent is replying there the run
+waits (up to 12 hours) instead of running beside it. A run whose time passed
+more than 10 minutes ago while the server was down counts as missed. Each
+run is claimed by moving the routine's next run time in the database first,
+so it never starts twice.
 
 - **Already running.** If the previous run of the same routine has not
   finished, the run is `skipped`.
@@ -538,10 +560,12 @@ vaguely named pages and fixes the links to them, fixes frontmatter,
 updates their `index.md` lines, splits pages over 100 KB, and lists open
 `CONFLICT` marks in its summary. It reads no messages and runs with the
 librarian's profile. The server starts one when 20 pages have changed
-since the last tidy-up and no ingest job is waiting, so its cost grows with
+since the last tidy-up and no ingest job is waiting; one job takes at most
+25 of them, oldest change first, and the next job takes the rest. A
+tidy-up's own writes do not count as changes, so its cost grows with
 what changed, not with the size of the wiki; "Tidy up now" in Settings
 starts one at once. On success the tidy-up checkpoint moves to the newest
-revision it saw; its summary shows in the memory section of Settings.
+revision, its own writes included; its summary shows in the memory section of Settings.
 
 **Who writes it (the librarian).** An ordinary agent the owner picks in
 Settings, run through `botd` like any other turn but with a fresh session per
@@ -643,10 +667,6 @@ of the wiki, and routine messages stay out unless their routine's
 
 ## Known limitations
 
-- Until per-agent room folders land (with tasks), agents of one computer in
-  the same room share the room folder. When two of them run at once, files
-  one writes can be uploaded at the end of the other's turn and show as chips
-  (and Slack uploads) on that other reply.
 - Agent memory is private by convention only among agents of one computer
   (see Memory).
 

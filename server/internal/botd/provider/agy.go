@@ -90,7 +90,7 @@ func (a Agy) Run(ctx context.Context, req Request, emit func(Event)) (Result, er
 // agy's "Ask" prompts, so a tool that would ask is refused instead: the
 // bot-browser MCP tools and web page reading must be allowed up front. The
 // rules apply to this run only (--settings is never saved).
-var agyPermissions = []string{"mcp(" + BrowserServer + "/*)", "read_url(*)"}
+var agyPermissions = []string{"mcp(" + BrowserServer + "/*)", "mcp(" + BotServer + "/*)", "read_url(*)"}
 
 func agyArgs(req Request) []string {
 	args := []string{"-p", req.Prompt, "--output-format", "stream-json", "--mode", "accept-edits"}
@@ -103,7 +103,7 @@ func agyArgs(req Request) []string {
 	if req.Session != "" {
 		args = append(args, "--conversation", req.Session)
 	}
-	for _, d := range req.ExtraDirs {
+	for _, d := range append(append([]string{}, req.ExtraDirs...), req.WritableDirs...) {
 		args = append(args, "--add-dir", d)
 	}
 	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"allow": agyPermissions}})

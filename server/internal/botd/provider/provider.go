@@ -28,11 +28,35 @@ type Request struct {
 	Dir     string // working directory
 	// ExtraDirs are more directories the agent may read (the wiki copy).
 	ExtraDirs []string
+	// WritableDirs are more directories the agent may read and write (its
+	// own memory).
+	WritableDirs []string
 	// Env is added to the CLI's environment.
 	Env []string
 	// Browser, when set, is the stdio MCP server that gives the agent its
 	// browser window. Providers register it under BrowserServer.
 	Browser *MCPServer
+	// Bot, when set, is botd's bot MCP server (room notes, tasks, routines).
+	// Providers register it under BotServer.
+	Bot *MCPServer
+}
+
+// namedServer is one MCP server of a turn.
+type namedServer struct {
+	Name   string
+	Server *MCPServer
+}
+
+// mcpServers lists the turn's MCP servers in a fixed order.
+func mcpServers(req Request) []namedServer {
+	var out []namedServer
+	if req.Browser != nil {
+		out = append(out, namedServer{BrowserServer, req.Browser})
+	}
+	if req.Bot != nil {
+		out = append(out, namedServer{BotServer, req.Bot})
+	}
+	return out
 }
 
 // MCPServer is a stdio MCP server command.
@@ -41,8 +65,11 @@ type MCPServer struct {
 	Args    []string
 }
 
-// BrowserServer is the MCP server name of the browser.
-const BrowserServer = "bot-browser"
+// MCP server names providers register.
+const (
+	BrowserServer = "bot-browser"
+	BotServer     = "bot"
+)
 
 // Event is streamed while a turn runs. Exactly one field is set.
 type Event struct {

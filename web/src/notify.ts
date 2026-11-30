@@ -26,28 +26,45 @@ export async function setNotifications(on: boolean): Promise<boolean> {
 }
 
 /**
- * Shows a system notification when an agent finishes a reply while the app
- * is in the background. Clicking it opens the room.
+ * Shows a system notification when an agent finishes a reply, or the room
+ * posts a system message (a task handed on, a pause, the board done), while
+ * the app is in the background. Clicking it opens the room.
  */
 export function useReplyNotifications() {
   useEffect(
     () =>
       subscribe((e) => {
-        if (e.type !== "message.updated" || !notificationsOn()) return;
+        if (!notificationsOn() || !document.hidden) return;
+        if (
+          e.type === "message.created" &&
+          e.data.author_kind === "system" &&
+          !e.data.routine_id // a routine's trigger; its reply notifies
+        ) {
+          show(e.data.room_id, e.data.id, "Bot", e.data.body);
+          return;
+        }
+        if (e.type !== "message.updated") return;
         const m = e.data;
-        if (m.author_kind !== "agent" || !document.hidden) return;
+        if (m.author_kind !== "agent" || m.quiet) return;
         if (m.status !== "complete" && m.status !== "failed") return;
         const body =
           m.status === "failed"
             ? `Failed: ${m.error ?? ""}`
             : m.body.replace(/\s+/g, " ").slice(0, 160);
-        const n = new Notification(m.author_name, { body, tag: m.id });
-        n.onclick = () => {
-          window.focus();
-          navigate(`/rooms/${m.room_id}`);
-          n.close();
-        };
+        show(m.room_id, m.id, m.author_name, body);
       }),
     [],
   );
+}
+
+function show(roomId: string, tag: string, title: string, body: string) {
+  const n = new Notification(title, {
+    body: body.replace(/\s+/g, " ").slice(0, 160),
+    tag,
+  });
+  n.onclick = () => {
+    window.focus();
+    navigate(`/rooms/${roomId}`);
+    n.close();
+  };
 }

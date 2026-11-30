@@ -5,8 +5,10 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +27,7 @@ const (
 	EventTurnTool        = "turn.tool"
 	EventComputerUpdated = "computer.updated"
 	EventFilesChanged    = "files.changed"
+	EventTasksChanged    = "tasks.changed"
 )
 
 // maxHops bounds a chain of agents mentioning agents, so two agents that keep
@@ -48,11 +51,18 @@ type Dispatcher struct {
 	hub    *hub.Hub
 	logger *slog.Logger
 
+	// AutoTurns caps the turns a room starts on its own between two owner
+	// messages (BOT_ROOM_AUTO_TURNS); 0 means the default, 20.
+	AutoTurns int
+
 	mu      sync.Mutex
 	conns   map[string]Conn  // computer ID -> daemon connection
 	running map[string]*turn // agent|room -> running turn
 	byID    map[string]*turn // turn ID -> running turn
-	pending map[string]int   // agent|room -> hop of a mention that arrived while running
+	pending map[string]*wake // agent|room -> a wake that arrived while running
+
+	queued       map[string]bool // task IDs handed to a wake that has not started
+	offlineNoted map[string]bool // ready task IDs whose wait for a computer was announced
 
 	browserWaits map[string]browserWait // browser request ID -> waiter
 	tokenWaits   map[string]tokenWait   // token request ID -> waiter
@@ -62,6 +72,8 @@ type Dispatcher struct {
 	wikiLastFail time.Time            // any failed job; pauses the schedule
 	wikiCfg      WikiConfig
 	wikiForce    bool // the owner asked to ingest everything now
+
+	routineWaited map[string]bool // routine ID -> its due run waits for a busy agent
 }
 
 type turn struct {
@@ -75,29 +87,54 @@ type turn struct {
 	session    string // provider session, once known
 	reset      bool   // the owner asked for a new session; do not save this one
 	hop        int    // position in a chain of mentions; 1 for the owner's
+	auto       bool   // the room started it (an agent's mention, a task), not the owner
+	mention    bool   // a message asked for it (not only tasks)
+	tasks      []string
+
+	// A routine run instead of a reply to the conversation.
+	routine   string
+	runID     string
+	triggerID string
 
 	// A librarian job instead of a room reply.
-	wikiJob string
-	fromSeq int64
-	toSeq   int64
-	started time.Time
+	wikiJob  string
+	wikiKind string // store.WikiIngest or store.WikiTidy
+	fromSeq  int64
+	toSeq    int64
+	started  time.Time
 }
 
 // New returns a dispatcher.
 func New(st *store.Store, h *hub.Hub, logger *slog.Logger) *Dispatcher {
 	return &Dispatcher{
 		store: st, hub: h, logger: logger,
-		conns:        map[string]Conn{},
-		browserWaits: map[string]browserWait{},
-		tokenWaits:   map[string]tokenWait{},
-		wikiFailedAt: map[string]time.Time{},
-		running:      map[string]*turn{},
-		byID:         map[string]*turn{},
-		pending:      map[string]int{},
+		conns:         map[string]Conn{},
+		browserWaits:  map[string]browserWait{},
+		tokenWaits:    map[string]tokenWait{},
+		wikiFailedAt:  map[string]time.Time{},
+		routineWaited: map[string]bool{},
+		running:       map[string]*turn{},
+		byID:          map[string]*turn{},
+		pending:       map[string]*wake{},
+		queued:        map[string]bool{},
+		offlineNoted:  map[string]bool{},
 	}
 }
 
 func key(agentID, roomID string) string { return agentID + "|" + roomID }
+
+// AgentRunning reports whether one of the agent's conversation turns (not a
+// librarian job) is running on that computer.
+func (d *Dispatcher) AgentRunning(computerID, agentID string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, t := range d.byID {
+		if t.agentID == agentID && t.computerID == computerID && t.wikiJob == "" {
+			return true
+		}
+	}
+	return false
+}
 
 // Online reports whether a computer's daemon is connected.
 func (d *Dispatcher) Online(computerID string) bool {
@@ -118,6 +155,8 @@ func (d *Dispatcher) Connect(computerID string, c Conn) {
 		d.failComputerTurns(computerID, "The computer reconnected during this reply.")
 	}
 	d.hub.Publish(hub.Event{Type: EventComputerUpdated, Data: map[string]any{"id": computerID, "online": true}})
+	// Tasks that waited for this computer can start now.
+	go d.wakeAllReady(context.Background())
 }
 
 // Disconnect unregisters c if it is still the computer's connection and fails
@@ -192,6 +231,13 @@ func (d *Dispatcher) PostOwner(ctx context.Context, in store.Message) (store.Mes
 		return store.Message{}, err
 	}
 	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: m})
+	if !room.IsDM() {
+		// The owner's message starts the room's self-started budget over,
+		// and lets a paused board continue.
+		if paused, err := d.store.ResetAutoTurns(ctx, roomID); err == nil && paused {
+			defer d.WakeReady(context.Background(), roomID)
+		}
+	}
 	if room.IsDM() {
 		// The librarian only does system work; its DM never wakes it.
 		if lib, _ := d.store.GetMeta(ctx, MetaLibrarian); lib != room.AgentID {
@@ -209,23 +255,55 @@ func (d *Dispatcher) PostOwner(ctx context.Context, in store.Message) (store.Mes
 	return m, nil
 }
 
+// wake is a reason to run an agent's turn: a message mentioning it, or
+// tasks handed to it.
+type wake struct {
+	hop     int      // position in a chain of mentions; 1 starts a chain
+	auto    bool     // the room started it, not the owner
+	mention bool     // a message asked for it, not only tasks
+	tasks   []string // task IDs handed to the agent
+}
+
+// merge folds another reason into one waiting turn: the owner's wins over
+// the room's, and the tasks add up.
+func (w *wake) merge(o wake) {
+	if o.hop < w.hop {
+		w.hop = o.hop
+	}
+	w.auto = w.auto && o.auto
+	w.mention = w.mention || o.mention
+	for _, id := range o.tasks {
+		if !slices.Contains(w.tasks, id) {
+			w.tasks = append(w.tasks, id)
+		}
+	}
+}
+
 // request runs a turn for the agent in the room now, or right after its
-// running turn there finishes.
+// running turn there finishes. A hop past 1 is an agent's mention, which
+// the room started on its own.
 func (d *Dispatcher) request(agentID, roomID string, hop int) {
-	if hop > maxHops {
+	d.wakeAgent(agentID, roomID, wake{hop: hop, auto: hop > 1, mention: true})
+}
+
+func (d *Dispatcher) wakeAgent(agentID, roomID string, w wake) {
+	if w.hop > maxHops {
 		d.logger.Info("dispatch.hop_limit", "agent_id", agentID, "room_id", roomID)
+		d.unqueue(w.tasks)
 		return
 	}
 	k := key(agentID, roomID)
 	d.mu.Lock()
 	if _, busy := d.running[k]; busy {
-		if p := d.pending[k]; p == 0 || hop < p {
-			d.pending[k] = hop
+		if p := d.pending[k]; p == nil {
+			d.pending[k] = &w
+		} else {
+			p.merge(w)
 		}
 		d.mu.Unlock()
 		return
 	}
-	t := &turn{id: ids.New("turn"), key: k, agentID: agentID, roomID: roomID, hop: hop}
+	t := &turn{id: ids.New("turn"), key: k, agentID: agentID, roomID: roomID, hop: w.hop, auto: w.auto, mention: w.mention, tasks: w.tasks}
 	d.running[k] = t
 	d.byID[t.id] = t
 	d.mu.Unlock()
@@ -240,14 +318,45 @@ func (d *Dispatcher) start(t *turn) {
 		d.release(t)
 		return
 	}
+	d.mu.Lock()
 	t.computerID = agent.ComputerID
+	d.mu.Unlock()
 	room, err := d.store.GetRoom(ctx, t.roomID)
 	if err != nil {
 		d.release(t)
 		return
 	}
+	if !t.mention && !d.hasLiveTask(ctx, t.tasks, agent.ID) {
+		// Only tasks woke it, and they were done or reassigned meanwhile.
+		d.release(t)
+		return
+	}
+	d.mu.Lock()
+	conn := d.conns[agent.ComputerID]
+	d.mu.Unlock()
+	if conn == nil && len(t.tasks) > 0 {
+		// Tasks wait for the computer instead of failing.
+		d.taskWaitOffline(ctx, room, agent, t.tasks)
+		t.tasks = nil
+		if t.auto {
+			d.release(t)
+			return
+		}
+	}
+	if t.auto && !room.IsDM() {
+		ok, justPaused, err := d.store.TakeAutoTurn(ctx, room.ID, d.autoTurns())
+		if err != nil || !ok {
+			if justPaused {
+				d.postSystem(ctx, room.ID, fmt.Sprintf("Paused: agents started %d replies here on their own since your last message. Write in the room to let them continue.", d.autoTurns()))
+			}
+			d.unqueue(t.tasks)
+			d.release(t)
+			return
+		}
+	}
 	state, err := d.store.GetAgentRoomState(ctx, agent.ID, room.ID)
 	if err != nil {
+		d.unqueue(t.tasks)
 		d.release(t)
 		return
 	}
@@ -279,23 +388,27 @@ func (d *Dispatcher) start(t *turn) {
 	t.messageID = msg.ID
 	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: msg})
 	if err := d.store.CreateTurn(ctx, t.id, room.ID, agent.ID, msg.ID); err != nil {
+		d.unqueue(t.tasks)
 		d.fail(t, store.StatusFailed, "Could not record the turn.")
 		return
 	}
 
-	d.mu.Lock()
-	conn := d.conns[agent.ComputerID]
-	d.mu.Unlock()
 	if conn == nil {
 		d.fail(t, store.StatusFailed, "This agent's computer is offline.")
 		return
+	}
+	prompt := BuildPrompt(agent, room, history, fresh)
+	if !room.IsDM() {
+		prompt += d.taskPrompt(ctx, t, room, agent, fresh)
 	}
 	err = conn.Send(protocol.TypeTurnStart, protocol.TurnStart{
 		TurnID:  t.id,
 		RoomID:  room.ID,
 		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model},
 		Session: state.ProviderSession,
-		Prompt:  BuildPrompt(agent, room, history, fresh),
+		Prompt:  prompt,
+		DM:      room.IsDM(),
+		Tools:   true,
 	})
 	if err != nil {
 		d.fail(t, store.StatusFailed, "Could not reach this agent's computer.")
@@ -324,11 +437,16 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 		b.WriteString("Your working directory holds the shared files of " + where + ": read them when relevant, and save documents ")
 		b.WriteString("you produce there so the owner (and in a room, other agents) can use them. Refer to files by their path relative ")
 		b.WriteString("to that directory (for example notes/plan.md), never by absolute path or file:// link.\n")
-		b.WriteString("If you have the bot-browser tools (browser_navigate, browser_snapshot, browser_click and so on), they drive ")
-		b.WriteString("your own window of a real Chrome that shares the owner's signed-in sessions; prefer them over any other ")
-		b.WriteString("browser tool. Use browser_screenshot to show the owner a page: it saves the image in the room files.\n")
+		b.WriteString("If you have the bot-browser tools (new_page, navigate_page, take_snapshot, click, fill and so on), they drive ")
+		b.WriteString("a real Chrome that shares the owner's signed-in sessions; prefer them over any other browser tool. Other agents ")
+		b.WriteString("use the same Chrome: open your own pages with new_page, pass that page's pageId to every tool, work only in those (never in pages you did not open), ")
+		b.WriteString("and close them with close_page when done. To show the owner a page, save it with take_screenshot and a filePath ")
+		b.WriteString("under screenshots/ (for example screenshots/login.png): it lands in the room files.\n")
 		if p := strings.TrimSpace(agent.SystemPrompt); p != "" {
 			b.WriteString("\nYour instructions:\n" + p + "\n")
+		}
+		if brief := strings.TrimSpace(room.Brief); brief != "" && !room.IsDM() {
+			b.WriteString("\nThe room's brief, from the owner:\n" + brief + "\n")
 		}
 		b.WriteString("\nRecent messages in " + where + ":\n")
 	} else {
@@ -338,10 +456,14 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 		b.WriteString("New messages in " + where + " since your last reply:\n")
 	}
 	for _, m := range history {
-		if !fresh && m.AgentID == agent.ID {
+		if !fresh && m.AgentID == agent.ID && m.RoutineID == "" {
 			continue // a resumed session already holds the agent's own replies
 		}
-		b.WriteString("\n" + m.AuthorName + ": " + m.Body + "\n")
+		name := m.AuthorName
+		if m.IsRoutineTrigger() {
+			name = "Routine \"" + name + "\" (scheduled)"
+		}
+		b.WriteString("\n" + name + ": " + m.Body + "\n")
 	}
 	return b.String()
 }
@@ -468,6 +590,10 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 		d.wikiComplete(t, m)
 		return
 	}
+	if t.routine != "" {
+		d.routineComplete(t, m)
+		return
+	}
 	ctx := context.Background()
 	var body *string
 	if m.Text != "" {
@@ -509,6 +635,7 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 		d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: msg})
 	}
 	d.release(t)
+	d.tasksAfterTurn(ctx, t, "")
 	if err == nil {
 		d.routeAgentMentions(t, msg.Body)
 	}
@@ -541,6 +668,10 @@ func (d *Dispatcher) fail(t *turn, status, reason string) {
 		d.wikiFail(t, status, reason)
 		return
 	}
+	if t.routine != "" {
+		d.routineFail(t, status, reason)
+		return
+	}
 	ctx := context.Background()
 	if t.messageID != "" {
 		if msg, err := d.store.FinishMessage(ctx, t.messageID, status, reason, nil); err == nil {
@@ -559,11 +690,16 @@ func (d *Dispatcher) fail(t *turn, status, reason string) {
 		}
 	}
 	d.release(t)
+	if reason == "" {
+		reason = "The reply was stopped."
+	}
+	d.tasksAfterTurn(ctx, t, reason)
 }
 
 // release forgets a finished turn and starts the next one if a mention
 // arrived meanwhile.
 func (d *Dispatcher) release(t *turn) {
+	d.unqueue(t.tasks) // tasks the turn never took go back to waiting
 	d.mu.Lock()
 	if d.byID[t.id] != t {
 		d.mu.Unlock()
@@ -576,10 +712,10 @@ func (d *Dispatcher) release(t *turn) {
 		return
 	}
 	delete(d.running, t.key)
-	hop := d.pending[t.key]
+	next := d.pending[t.key]
 	delete(d.pending, t.key)
 	d.mu.Unlock()
-	if hop > 0 {
-		d.request(t.agentID, t.roomID, hop)
+	if next != nil {
+		d.wakeAgent(t.agentID, t.roomID, *next)
 	}
 }

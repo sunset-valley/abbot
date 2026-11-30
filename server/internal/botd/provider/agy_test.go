@@ -61,7 +61,7 @@ func TestParseAgyModels(t *testing.T) {
 func TestAgyArgsAllowBrowserAndWeb(t *testing.T) {
 	args := agyArgs(Request{Prompt: "hi", Model: "m", Session: "s", ExtraDirs: []string{"/wiki"}})
 	n := len(args)
-	if n < 2 || args[n-2] != "--settings" || args[n-1] != `{"permissions":{"allow":["mcp(bot-browser/*)","read_url(*)"]}}` {
+	if n < 2 || args[n-2] != "--settings" || args[n-1] != `{"permissions":{"allow":["mcp(bot-browser/*)","mcp(bot/*)","read_url(*)"]}}` {
 		t.Fatalf("settings: %q", args)
 	}
 	want := []string{"-p", "hi", "--output-format", "stream-json", "--mode", "accept-edits", "--model", "m", "--conversation", "s", "--add-dir", "/wiki"}

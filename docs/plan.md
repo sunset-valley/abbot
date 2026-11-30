@@ -212,8 +212,8 @@ and the owner is notified, all without a second owner message.
 ## M12 Chrome DevTools MCP
 
 - `botd browser-mcp` becomes a launcher: ensure the agent Chrome, then run a
-  pinned `chrome-devtools-mcp` with `--browserUrl` (current port),
-  `--filesystemRoot` (the agent's room folder), `--backgroundNewPages`,
+  pinned `chrome-devtools-mcp` with `--browser-url` (current port),
+  `--filesystem-root` (the agent's room folder), `--background-new-pages`,
   telemetry off, and only the input, navigation, network and debugging
   categories.
 - botd detects Node 20.19+ and `chrome-devtools-mcp`; Settings shows them per

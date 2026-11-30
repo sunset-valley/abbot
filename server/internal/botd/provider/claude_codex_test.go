@@ -100,19 +100,27 @@ func TestParseCodexModels(t *testing.T) {
 
 func TestBrowserArgs(t *testing.T) {
 	b := &MCPServer{Command: "/opt/bot d/botd", Args: []string{"browser-mcp", "--agent", "agent_1"}}
-	got := strings.Join(codexBrowserArgs(b), " ")
+	bot := &MCPServer{Command: "/opt/bot d/botd", Args: []string{"mcp", "--turn", "turn_1"}}
+	req := Request{Browser: b, Bot: bot}
+	got := strings.Join(codexMCPArgs(Request{Browser: b}), " ")
 	want := `-c mcp_servers.bot-browser.command="/opt/bot d/botd" -c mcp_servers.bot-browser.args=["browser-mcp","--agent","agent_1"]`
 	if got != want {
 		t.Fatalf("codex args\n got %s\nwant %s", got, want)
 	}
-	c := claudeBrowserArgs(b)
-	if len(c) != 3 || c[0] != "--mcp-config" || c[2] != "--strict-mcp-config" || !strings.Contains(c[1], `"bot-browser":{"args":["browser-mcp","--agent","agent_1"],"command":"/opt/bot d/botd"}`) {
+	if got := strings.Join(codexMCPArgs(req), " "); !strings.Contains(got, `-c mcp_servers.bot.args=["mcp","--turn","turn_1"]`) {
+		t.Fatalf("codex bot args %s", got)
+	}
+	c := claudeMCPArgs(req)
+	if len(c) != 3 || c[0] != "--mcp-config" || c[2] != "--strict-mcp-config" || !strings.Contains(c[1], `"bot-browser":{"args":["browser-mcp","--agent","agent_1"],"command":"/opt/bot d/botd"}`) || !strings.Contains(c[1], `"bot":{"args":["mcp","--turn","turn_1"]`) {
 		t.Fatalf("claude args %q", c)
 	}
-	if claudeAllowed(b) != claudeTools+",mcp__bot-browser" || claudeAllowed(nil) != claudeTools {
+	if claudeAllowed(req) != claudeTools+",mcp__bot-browser,mcp__bot" || claudeAllowed(Request{}) != claudeTools {
 		t.Fatal("claude allowed tools")
 	}
-	if codexBrowserArgs(nil) != nil || claudeBrowserArgs(nil) != nil {
+	if got := strings.Join(codexWritableArgs([]string{"/h/agents/a/memory"}), " "); got != `-c sandbox_workspace_write.writable_roots=["/h/agents/a/memory"]` {
+		t.Fatalf("codex writable %s", got)
+	}
+	if codexMCPArgs(Request{}) != nil || claudeMCPArgs(Request{}) != nil || codexWritableArgs(nil) != nil {
 		t.Fatal("no browser should add no args")
 	}
 }

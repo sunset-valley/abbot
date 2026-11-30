@@ -162,6 +162,16 @@ export function Sidebar({
           Wiki
         </a>
         <a
+          href="/routines"
+          className={route.name === "routines" ? "active" : ""}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/routines");
+          }}
+        >
+          Routines
+        </a>
+        <a
           href="/settings"
           className={route.name === "settings" ? "active" : ""}
           onClick={(e) => {

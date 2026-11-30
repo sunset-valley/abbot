@@ -7,6 +7,9 @@ import { RoomFiles } from "../components/RoomFiles";
 import { RoomContext } from "../components/RoomContext";
 import { RoomMembers } from "../components/RoomMembers";
 import { RoomMemory } from "../components/RoomMemory";
+import { RoomNotes } from "../components/RoomNotes";
+import { RoomTasks } from "../components/RoomTasks";
+import { RoomRoutines } from "../components/RoomRoutines";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { promptDialog } from "../components/Dialog";
@@ -137,6 +140,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
           )}
           {room.name}
           {dm && <span className="muted small"> · direct message</span>}
+          {!dm && room.brief && (
+            <span className="room-brief muted small" title={room.brief}>
+              {room.brief}
+            </span>
+          )}
         </h2>
         <div className="actions">
           <button
@@ -212,6 +220,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             onChange={setMembers}
             fixed={dm}
           />
+          {!dm && <RoomTasks roomId={roomId} members={members} />}
+          {!dm && <RoomNotes room={room} />}
+          <RoomRoutines roomId={roomId} />
           <RoomContext roomId={roomId} members={members} />
           <RoomMemory roomId={roomId} />
           <RoomFiles roomId={roomId} onOpen={setPreview} />

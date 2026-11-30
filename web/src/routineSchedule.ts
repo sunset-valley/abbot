@@ -1,0 +1,112 @@
+// Schedule presets for the routine form. Each fills in a cron expression
+// (or a one-off time), and an existing routine's schedule is read back into
+// the preset that produced it, or "custom".
+
+export type Preset =
+  "daily" | "weekdays" | "weekly" | "hours" | "once" | "custom";
+
+export interface ScheduleForm {
+  preset: Preset;
+  /** "HH:MM" for daily, weekdays and weekly. */
+  time: string;
+  /** 0 (Sunday) to 6, for weekly. */
+  day: number;
+  /** Every N hours. */
+  hours: number;
+  /** "YYYY-MM-DDTHH:MM" for once (a datetime-local value). */
+  at: string;
+  /** The expression for custom. */
+  cron: string;
+}
+
+export const DAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+export const defaultSchedule: ScheduleForm = {
+  preset: "daily",
+  time: "08:00",
+  day: 1,
+  hours: 4,
+  at: "",
+  cron: "0 8 * * *",
+};
+
+function hm(time: string): [number, number] {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!m) return [8, 0];
+  return [Math.min(23, Number(m[1])), Math.min(59, Number(m[2]))];
+}
+
+/** The cron expression or one-off time the form describes. */
+export function toSchedule(f: ScheduleForm): { cron: string; at: string } {
+  const [h, m] = hm(f.time);
+  switch (f.preset) {
+    case "daily":
+      return { cron: `${m} ${h} * * *`, at: "" };
+    case "weekdays":
+      return { cron: `${m} ${h} * * 1-5`, at: "" };
+    case "weekly":
+      return { cron: `${m} ${h} * * ${f.day}`, at: "" };
+    case "hours":
+      return {
+        cron: `0 */${Math.max(1, Math.min(23, Math.round(f.hours)))} * * *`,
+        at: "",
+      };
+    case "once":
+      return { cron: "", at: f.at.replace("T", " ") };
+    case "custom":
+      return { cron: f.cron.trim(), at: "" };
+  }
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Reads a routine's schedule back into the form. at is the one-off time
+ * already in the routine's zone ("YYYY-MM-DD HH:MM"), if any.
+ */
+export function fromSchedule(cron: string, at?: string): ScheduleForm {
+  const f = { ...defaultSchedule, cron };
+  if (!cron && at) return { ...f, preset: "once", at: at.replace(" ", "T") };
+  const p = cron.trim().split(/\s+/);
+  if (p.length !== 5) return { ...f, preset: "custom" };
+  const [min, hour, dom, mon, dow] = p;
+  const num = /^\d+$/;
+  if (dom !== "*" || mon !== "*") return { ...f, preset: "custom" };
+  const every = /^\*\/(\d+)$/.exec(hour);
+  if (min === "0" && every && dow === "*")
+    return { ...f, preset: "hours", hours: Number(every[1]) };
+  if (!num.test(min) || !num.test(hour)) return { ...f, preset: "custom" };
+  const time = `${pad(Number(hour))}:${pad(Number(min))}`;
+  if (dow === "*") return { ...f, preset: "daily", time };
+  if (dow === "1-5") return { ...f, preset: "weekdays", time };
+  if (/^[0-7]$/.test(dow))
+    return { ...f, preset: "weekly", time, day: Number(dow) % 7 };
+  return { ...f, preset: "custom" };
+}
+
+/** A one-line description, such as "weekdays at 08:00". */
+export function describeSchedule(cron: string, at?: string): string {
+  const f = fromSchedule(cron, at);
+  switch (f.preset) {
+    case "daily":
+      return `every day at ${f.time}`;
+    case "weekdays":
+      return `weekdays at ${f.time}`;
+    case "weekly":
+      return `${DAYS[f.day]}s at ${f.time}`;
+    case "hours":
+      return f.hours === 1 ? "every hour" : `every ${f.hours} hours`;
+    case "once":
+      return `once, ${f.at.replace("T", " ")}`;
+    case "custom":
+      return `cron ${cron}`;
+  }
+}

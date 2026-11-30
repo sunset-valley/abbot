@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
@@ -18,17 +19,24 @@ import (
 const maxWikiPage = 1 << 20
 
 func (s *server) registerWikiRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/wiki", s.owner(s.wikiPages))
-	mux.HandleFunc("GET /api/wiki/page", s.owner(s.wikiPage))
-	mux.HandleFunc("PUT /api/wiki/page", s.owner(s.wikiOwnerWrite))
-	mux.HandleFunc("DELETE /api/wiki/page", s.owner(s.wikiOwnerDelete))
-	mux.HandleFunc("GET /api/wiki/history", s.owner(s.wikiHistory))
-	mux.HandleFunc("GET /api/wiki/revisions/{id}", s.owner(s.wikiRevision))
-	mux.HandleFunc("POST /api/wiki/revisions/{id}/revert", s.owner(s.wikiRevert))
-	mux.HandleFunc("GET /api/wiki/search", s.owner(s.wikiSearch))
+	// The shared wiki and each agent's memory have the same page API.
+	for prefix, scope := range map[string]func(scoped) http.HandlerFunc{
+		"/api/wiki":                  s.wikiScope,
+		"/api/agents/{agent}/memory": s.agentScope,
+	} {
+		mux.HandleFunc("GET "+prefix, scope(s.wikiPages))
+		mux.HandleFunc("GET "+prefix+"/page", scope(s.wikiPage))
+		mux.HandleFunc("PUT "+prefix+"/page", scope(s.wikiOwnerWrite))
+		mux.HandleFunc("DELETE "+prefix+"/page", scope(s.wikiOwnerDelete))
+		mux.HandleFunc("GET "+prefix+"/history", scope(s.wikiHistory))
+		mux.HandleFunc("GET "+prefix+"/revisions/{id}", scope(s.wikiRevision))
+		mux.HandleFunc("POST "+prefix+"/revisions/{id}/revert", scope(s.wikiRevert))
+		mux.HandleFunc("GET "+prefix+"/search", scope(s.wikiSearch))
+	}
 	mux.HandleFunc("GET /api/wiki/status", s.owner(s.wikiStatus))
 	mux.HandleFunc("PUT /api/wiki/librarian", s.owner(s.wikiSetLibrarian))
 	mux.HandleFunc("POST /api/wiki/ingest", s.owner(s.wikiIngest))
+	mux.HandleFunc("POST /api/wiki/tidy", s.owner(s.wikiTidy))
 	mux.HandleFunc("PATCH /api/messages/{id}", s.owner(s.updateMessage))
 	mux.HandleFunc("GET /api/rooms/{id}/memory", s.owner(s.roomMemory))
 	mux.HandleFunc("POST /api/rooms/{id}/memory/ingest", s.owner(s.roomIngest))
@@ -41,6 +49,85 @@ func (s *server) registerWikiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/daemon/wiki/jobs/{job}/files/content", s.daemonWikiJob(s.wikiRaw))
 	mux.HandleFunc("PUT /api/daemon/wiki/jobs/{job}/files/content", s.daemonWikiJob(s.wikiJobWrite))
 	mux.HandleFunc("DELETE /api/daemon/wiki/jobs/{job}/files/content", s.daemonWikiJob(s.wikiJobDelete))
+
+	// botd: an agent's memory is read by its own computer, and written only
+	// while that computer runs one of the agent's turns.
+	mux.HandleFunc("GET /api/daemon/agents/{agent}/memory/files", s.daemonMemory(false, s.wikiPages))
+	mux.HandleFunc("GET /api/daemon/agents/{agent}/memory/files/content", s.daemonMemory(false, s.memoryRaw))
+	mux.HandleFunc("PUT /api/daemon/agents/{agent}/memory/files/content", s.daemonMemory(true, s.memoryWrite))
+	mux.HandleFunc("DELETE /api/daemon/agents/{agent}/memory/files/content", s.daemonMemory(true, s.memoryDelete))
+}
+
+// scoped is a page handler for one scope: the wiki or an agent's memory.
+type scoped func(w http.ResponseWriter, r *http.Request, scope string)
+
+func (s *server) wikiScope(h scoped) http.HandlerFunc {
+	return s.owner(func(w http.ResponseWriter, r *http.Request) { h(w, r, store.ScopeWiki) })
+}
+
+func (s *server) agentScope(h scoped) http.HandlerFunc {
+	return s.owner(func(w http.ResponseWriter, r *http.Request) {
+		agent, err := s.Store.GetAgent(r.Context(), r.PathValue("agent"))
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "AGENT_NOT_FOUND", "no such agent")
+			return
+		}
+		if err != nil {
+			writeInternal(w, s.Logger, err)
+			return
+		}
+		h(w, r, store.AgentScope(agent.ID))
+	})
+}
+
+// daemonMemory authenticates botd for an agent of its own computer; writes
+// also need one of that agent's turns running there.
+func (s *server) daemonMemory(write bool, h scoped) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		computer, ok := s.daemonComputer(w, r)
+		if !ok {
+			return
+		}
+		agent, err := s.Store.GetAgent(r.Context(), r.PathValue("agent"))
+		if err != nil || agent.ComputerID != computer.ID {
+			writeError(w, http.StatusForbidden, "NOT_YOUR_AGENT", "the agent does not run on this computer")
+			return
+		}
+		if write && !s.Dispatcher.AgentRunning(computer.ID, agent.ID) {
+			writeError(w, http.StatusForbidden, "TURN_NOT_RUNNING", "the agent has no turn running on this computer")
+			return
+		}
+		h(w, r, store.AgentScope(agent.ID))
+	}
+}
+
+func (s *server) memoryRaw(w http.ResponseWriter, r *http.Request, scope string) {
+	rev, ok := s.currentPage(w, r, scope)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	io.WriteString(w, rev.Body)
+}
+
+func (s *server) memoryWrite(w http.ResponseWriter, r *http.Request, scope string) {
+	p, ok := wikiPath(w, r)
+	if !ok {
+		return
+	}
+	body, ok := readPage(w, r)
+	if !ok {
+		return
+	}
+	s.savePage(w, r.Context(), store.WikiRevision{Scope: scope, Path: p, Body: body, Author: store.WikiAgent})
+}
+
+func (s *server) memoryDelete(w http.ResponseWriter, r *http.Request, scope string) {
+	p, ok := wikiPath(w, r)
+	if !ok {
+		return
+	}
+	s.savePage(w, r.Context(), store.WikiRevision{Scope: scope, Path: p, Deleted: true, Author: store.WikiAgent})
 }
 
 type wikiHandler func(w http.ResponseWriter, r *http.Request, src store.WikiSource)
@@ -80,11 +167,11 @@ func wikiPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 // wikiList answers in the room-files shape botd's sync expects.
 func (s *server) wikiList(w http.ResponseWriter, r *http.Request, _ store.WikiSource) {
-	s.wikiPages(w, r)
+	s.wikiPages(w, r, store.ScopeWiki)
 }
 
-func (s *server) wikiPages(w http.ResponseWriter, r *http.Request) {
-	pages, err := s.Store.WikiPages(r.Context())
+func (s *server) wikiPages(w http.ResponseWriter, r *http.Request, scope string) {
+	pages, err := s.Store.WikiPages(r.Context(), scope)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return
@@ -92,12 +179,12 @@ func (s *server) wikiPages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pages)
 }
 
-func (s *server) currentPage(w http.ResponseWriter, r *http.Request) (store.WikiRevision, bool) {
+func (s *server) currentPage(w http.ResponseWriter, r *http.Request, scope string) (store.WikiRevision, bool) {
 	p, ok := wikiPath(w, r)
 	if !ok {
 		return store.WikiRevision{}, false
 	}
-	rev, err := s.Store.WikiPageRevision(r.Context(), p)
+	rev, err := s.Store.WikiPageRevision(r.Context(), scope, p)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "PAGE_NOT_FOUND", "no such page")
 		return rev, false
@@ -110,7 +197,7 @@ func (s *server) currentPage(w http.ResponseWriter, r *http.Request) (store.Wiki
 }
 
 func (s *server) wikiRaw(w http.ResponseWriter, r *http.Request, _ store.WikiSource) {
-	rev, ok := s.currentPage(w, r)
+	rev, ok := s.currentPage(w, r, store.ScopeWiki)
 	if !ok {
 		return
 	}
@@ -118,8 +205,8 @@ func (s *server) wikiRaw(w http.ResponseWriter, r *http.Request, _ store.WikiSou
 	io.WriteString(w, rev.Body)
 }
 
-func (s *server) wikiPage(w http.ResponseWriter, r *http.Request) {
-	if rev, ok := s.currentPage(w, r); ok {
+func (s *server) wikiPage(w http.ResponseWriter, r *http.Request, scope string) {
+	if rev, ok := s.currentPage(w, r, scope); ok {
 		writeJSON(w, http.StatusOK, rev)
 	}
 }
@@ -147,7 +234,10 @@ func (s *server) savePage(w http.ResponseWriter, ctx context.Context, rev store.
 		writeInternal(w, s.Logger, err)
 		return
 	}
-	if changed && rev.Author == store.WikiOwner {
+	switch {
+	case changed && rev.Scope != store.ScopeWiki:
+		s.Hub.Publish(hub.Event{Type: dispatch.EventMemoryChanged, Data: map[string]string{"agent_id": strings.TrimPrefix(rev.Scope, "agent:"), "path": rev.Path}})
+	case changed && rev.Author == store.WikiOwner:
 		s.Hub.Publish(hub.Event{Type: dispatch.EventWikiChanged, Data: map[string]string{"path": rev.Path}})
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -162,7 +252,11 @@ func (s *server) wikiJobWrite(w http.ResponseWriter, r *http.Request, src store.
 	if !ok {
 		return
 	}
-	s.savePage(w, r.Context(), store.WikiRevision{Path: p, Body: body, Author: store.WikiLibrarian, Sources: []store.WikiSource{src}, JobID: r.PathValue("job")})
+	var sources []store.WikiSource
+	if src.RoomID != "" { // a tidy-up reads no conversation
+		sources = []store.WikiSource{src}
+	}
+	s.savePage(w, r.Context(), store.WikiRevision{Path: p, Body: body, Author: store.WikiLibrarian, Sources: sources, JobID: r.PathValue("job")})
 }
 
 func (s *server) wikiJobDelete(w http.ResponseWriter, r *http.Request, src store.WikiSource) {
@@ -170,10 +264,14 @@ func (s *server) wikiJobDelete(w http.ResponseWriter, r *http.Request, src store
 	if !ok {
 		return
 	}
-	s.savePage(w, r.Context(), store.WikiRevision{Path: p, Deleted: true, Author: store.WikiLibrarian, Sources: []store.WikiSource{src}, JobID: r.PathValue("job")})
+	var sources []store.WikiSource
+	if src.RoomID != "" {
+		sources = []store.WikiSource{src}
+	}
+	s.savePage(w, r.Context(), store.WikiRevision{Path: p, Deleted: true, Author: store.WikiLibrarian, Sources: sources, JobID: r.PathValue("job")})
 }
 
-func (s *server) wikiOwnerWrite(w http.ResponseWriter, r *http.Request) {
+func (s *server) wikiOwnerWrite(w http.ResponseWriter, r *http.Request, scope string) {
 	p, ok := wikiPath(w, r)
 	if !ok {
 		return
@@ -189,23 +287,23 @@ func (s *server) wikiOwnerWrite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, "PAGE_TOO_LARGE", "pages are limited to 1 MB")
 		return
 	}
-	s.savePage(w, r.Context(), store.WikiRevision{Path: p, Body: req.Body, Author: store.WikiOwner, Note: req.Note})
+	s.savePage(w, r.Context(), store.WikiRevision{Scope: scope, Path: p, Body: req.Body, Author: store.WikiOwner, Note: req.Note})
 }
 
-func (s *server) wikiOwnerDelete(w http.ResponseWriter, r *http.Request) {
+func (s *server) wikiOwnerDelete(w http.ResponseWriter, r *http.Request, scope string) {
 	p, ok := wikiPath(w, r)
 	if !ok {
 		return
 	}
-	s.savePage(w, r.Context(), store.WikiRevision{Path: p, Deleted: true, Author: store.WikiOwner})
+	s.savePage(w, r.Context(), store.WikiRevision{Scope: scope, Path: p, Deleted: true, Author: store.WikiOwner})
 }
 
-func (s *server) wikiHistory(w http.ResponseWriter, r *http.Request) {
+func (s *server) wikiHistory(w http.ResponseWriter, r *http.Request, scope string) {
 	p, ok := wikiPath(w, r)
 	if !ok {
 		return
 	}
-	revs, err := s.Store.WikiHistory(r.Context(), p)
+	revs, err := s.Store.WikiHistory(r.Context(), scope, p)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return
@@ -213,13 +311,13 @@ func (s *server) wikiHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, revs)
 }
 
-func (s *server) revisionByPath(w http.ResponseWriter, r *http.Request) (store.WikiRevision, bool) {
+func (s *server) revisionByPath(w http.ResponseWriter, r *http.Request, scope string) (store.WikiRevision, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "REVISION_NOT_FOUND", "no such revision")
 		return store.WikiRevision{}, false
 	}
-	rev, err := s.Store.GetWikiRevision(r.Context(), id)
+	rev, err := s.Store.GetWikiRevision(r.Context(), scope, id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "REVISION_NOT_FOUND", "no such revision")
 		return rev, false
@@ -231,26 +329,26 @@ func (s *server) revisionByPath(w http.ResponseWriter, r *http.Request) (store.W
 	return rev, true
 }
 
-func (s *server) wikiRevision(w http.ResponseWriter, r *http.Request) {
-	if rev, ok := s.revisionByPath(w, r); ok {
+func (s *server) wikiRevision(w http.ResponseWriter, r *http.Request, scope string) {
+	if rev, ok := s.revisionByPath(w, r, scope); ok {
 		writeJSON(w, http.StatusOK, rev)
 	}
 }
 
 // wikiRevert saves an old revision's text as a new owner revision.
-func (s *server) wikiRevert(w http.ResponseWriter, r *http.Request) {
-	rev, ok := s.revisionByPath(w, r)
+func (s *server) wikiRevert(w http.ResponseWriter, r *http.Request, scope string) {
+	rev, ok := s.revisionByPath(w, r, scope)
 	if !ok {
 		return
 	}
 	s.savePage(w, r.Context(), store.WikiRevision{
-		Path: rev.Path, Body: rev.Body, Deleted: rev.Deleted, Author: store.WikiOwner,
+		Scope: scope, Path: rev.Path, Body: rev.Body, Deleted: rev.Deleted, Author: store.WikiOwner,
 		Note: "Reverted to revision " + strconv.FormatInt(rev.ID, 10),
 	})
 }
 
-func (s *server) wikiSearch(w http.ResponseWriter, r *http.Request) {
-	hits, err := s.Store.SearchWiki(r.Context(), r.URL.Query().Get("q"))
+func (s *server) wikiSearch(w http.ResponseWriter, r *http.Request, scope string) {
+	hits, err := s.Store.SearchWiki(r.Context(), scope, r.URL.Query().Get("q"))
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return
@@ -269,7 +367,28 @@ func (s *server) wikiStatus(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"librarian_agent_id": librarian, "running": s.Dispatcher.WikiRunning(), "jobs": jobs})
+	changed, err := s.Dispatcher.WikiTidyStatus(r.Context())
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	var last *store.WikiJob
+	if j, err := s.Store.LastTidyJob(r.Context()); err == nil {
+		last = &j
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"librarian_agent_id": librarian, "running": s.Dispatcher.WikiRunning(), "jobs": jobs,
+		"tidy": map[string]any{"changed": changed, "threshold": dispatch.WikiTidyAfter, "last": last},
+	})
+}
+
+// wikiTidy is "Tidy up now".
+func (s *server) wikiTidy(w http.ResponseWriter, r *http.Request) {
+	if reason := s.Dispatcher.WikiTidy(context.WithoutCancel(r.Context())); reason != "" {
+		writeError(w, http.StatusConflict, "NOT_STARTED", reason)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (s *server) wikiSetLibrarian(w http.ResponseWriter, r *http.Request) {
