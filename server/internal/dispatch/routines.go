@@ -121,7 +121,7 @@ type RoutineInput struct {
 	Name     *string `json:"name"`
 	Prompt   *string `json:"prompt"`
 	Cron     *string `json:"cron"`
-	At       *string `json:"at"` // "2026-12-01 09:00" in TZ, or RFC 3339
+	At       *string `json:"at"` // "2026-12-01 09:00" in TZ, RFC 3339, or "in 5m"
 	TZ       *string `json:"tz"`
 	State    *string `json:"state"`
 	Browser  *bool   `json:"browser"`
@@ -136,9 +136,16 @@ func (in RoutineInput) onlyState() bool {
 		in.Browser == nil && in.Remember == nil && in.Missed == nil && in.Enabled == nil
 }
 
-// parseAt reads a one-off time in loc.
-func parseAt(s string, loc *time.Location) (time.Time, error) {
+// parseAt reads a one-off time in loc, or a delay from now such as "in 5m".
+func parseAt(s string, loc *time.Location, now time.Time) (time.Time, error) {
 	s = strings.TrimSpace(s)
+	if rest, ok := strings.CutPrefix(strings.ToLower(s), "in "); ok {
+		d, err := time.ParseDuration(strings.ReplaceAll(rest, " ", ""))
+		if err != nil || d <= 0 {
+			return time.Time{}, fmt.Errorf("could not read the delay %q; use a Go duration such as \"in 5m\" or \"in 2h30m\"", s)
+		}
+		return now.Add(d).Truncate(time.Second), nil
+	}
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil
 	}
@@ -147,7 +154,7 @@ func parseAt(s string, loc *time.Location) (time.Time, error) {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("could not read the time %q; use YYYY-MM-DD HH:MM", s)
+	return time.Time{}, fmt.Errorf("could not read the time %q; use YYYY-MM-DD HH:MM or a delay such as \"in 5m\"", s)
 }
 
 // apply changes r by in and checks the result, computing its next run.
@@ -194,7 +201,7 @@ func (d *Dispatcher) applyRoutine(ctx context.Context, r *store.Routine, in Rout
 		if strings.TrimSpace(*in.At) == "" {
 			r.At = nil
 		} else {
-			at, err := parseAt(*in.At, loc)
+			at, err := parseAt(*in.At, loc, now)
 			if err != nil {
 				return err
 			}

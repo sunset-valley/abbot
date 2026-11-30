@@ -2671,18 +2671,105 @@ button.nav-item {
   margin: 4px 0;
 }
 
-.room-routines ul {
-  list-style: none;
-  margin: 0 0 6px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .tidy-status {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
+}
+
+/* Work tab: routine cards */
+.routine-cards {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.routine-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.routine-card.paused {
+  background: transparent;
+}
+
+.routine-card.paused .routine-main,
+.routine-card.paused .routine-icon {
+  opacity: 0.6;
+}
+
+.routine-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--sel);
+  color: var(--fg-2);
+}
+
+.routine-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.routine-name {
+  color: var(--fg);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routine-name:hover {
+  text-decoration: underline;
+}
+
+.routine-next {
+  margin-top: 4px;
+  color: var(--fg-2);
+}
+
+.routine-next strong {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.routine-toggle {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.routine-card:hover .routine-toggle,
+.routine-toggle:focus-visible,
+.routine-card.paused .routine-toggle {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .routine-toggle {
+    opacity: 1;
+  }
+}
+
+.routine-empty {
+  margin: 6px 0 0;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
 }

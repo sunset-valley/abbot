@@ -416,6 +416,7 @@ func (d *Dispatcher) start(t *turn) {
 		return
 	}
 	prompt := BuildPrompt(agent, room, history, fresh)
+	prompt += nowNote(time.Now(), LoadRoutineSettings(ctx, d.store).TimeZone)
 	if !room.IsDM() {
 		prompt += d.taskPrompt(ctx, t, room, agent, fresh)
 	}
@@ -431,6 +432,18 @@ func (d *Dispatcher) start(t *turn) {
 	if err != nil {
 		d.fail(t, store.StatusFailed, "Could not reach this agent's computer.")
 	}
+}
+
+// nowNote tells a turn the owner's local time, which a resumed session
+// cannot know, and that schedules go through the routine tools: other
+// schedulers (such as a CLI's own automations) never reach the conversation.
+func nowNote(now time.Time, tz string) string {
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc, tz = time.UTC, "UTC"
+	}
+	return "\nNow: " + now.In(loc).Format("Monday 2006-01-02 15:04") + " " + tz + ". " +
+		"For reminders and anything scheduled, use routine_create; no other scheduler reaches the owner.\n"
 }
 
 // BuildPrompt formats the room messages an agent has not seen. A fresh
