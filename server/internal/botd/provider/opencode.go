@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -75,22 +76,35 @@ type openCodeRule struct {
 }
 
 // openCodeConfig is the per-run config. Edit resources are paths relative to
-// the room folder, so denying "../*" and "/*" keeps writes inside it.
-func openCodeConfig(b *MCPServer) string {
+// the room folder, so denying "../*" and "/*" keeps writes inside it. The
+// writable directories (the agent's memory) are allowed after the denials,
+// both relative to the room folder and absolute, since the last matching
+// rule wins.
+func openCodeConfig(req Request) string {
+	dir, writable := req.Dir, req.WritableDirs
+	rules := []openCodeRule{
+		{Action: "shell", Resource: "*", Effect: "deny"},
+		{Action: "edit", Resource: "../*", Effect: "deny"},
+		{Action: "edit", Resource: "/*", Effect: "deny"},
+	}
+	for _, w := range writable {
+		rules = append(rules, openCodeRule{Action: "edit", Resource: w + "/*", Effect: "allow"})
+		if rel, err := filepath.Rel(dir, w); err == nil && dir != "" {
+			rules = append(rules, openCodeRule{Action: "edit", Resource: filepath.ToSlash(rel) + "/*", Effect: "allow"})
+		}
+	}
 	cfg := map[string]any{
 		"agents": map[string]any{abbotAgent: map[string]any{
-			"mode": "primary",
-			"permissions": []openCodeRule{
-				{Action: "shell", Resource: "*", Effect: "deny"},
-				{Action: "edit", Resource: "../*", Effect: "deny"},
-				{Action: "edit", Resource: "/*", Effect: "deny"},
-			},
+			"mode":        "primary",
+			"permissions": rules,
 		}},
 	}
-	if b != nil {
-		cfg["mcp"] = map[string]any{"servers": map[string]any{
-			BrowserServer: map[string]any{"type": "local", "command": append([]string{b.Command}, b.Args...)},
-		}}
+	servers := map[string]any{}
+	for _, s := range mcpServers(req) {
+		servers[s.Name] = map[string]any{"type": "local", "command": append([]string{s.Server.Command}, s.Server.Args...)}
+	}
+	if len(servers) > 0 {
+		cfg["mcp"] = map[string]any{"servers": servers}
 	}
 	out, _ := json.Marshal(cfg)
 	return string(out)
@@ -121,7 +135,7 @@ func (OpenCode) Run(ctx context.Context, req Request, emit func(Event)) (Result,
 		return Result{}, errors.New("opencode is not installed on this computer")
 	}
 	req.Env = append(append([]string{}, req.Env...),
-		"OPENCODE_CONFIG_CONTENT="+openCodeConfig(req.Browser),
+		"OPENCODE_CONFIG_CONTENT="+openCodeConfig(req),
 		"OPENCODE_DISABLE_AUTOUPDATE=1",
 	)
 	return runStreaming(ctx, bin, openCodeArgs(req), req, "opencode", func(r io.Reader) (*Result, error) {
@@ -156,7 +170,7 @@ type openCodeLine struct {
 }
 
 // openCodeUsage is a reply's usage summed over its steps, under the names
-// the server reads (input excludes cache reads, as with Claude).
+// the server reads (input excludes cache reads).
 type openCodeUsage struct {
 	Input      int     `json:"input_tokens"`
 	Output     int     `json:"output_tokens"`

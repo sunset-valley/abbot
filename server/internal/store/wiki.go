@@ -14,7 +14,15 @@ import (
 const (
 	WikiLibrarian = "librarian"
 	WikiOwner     = "owner"
+	WikiAgent     = "agent" // an agent writing its own memory
 )
+
+// ScopeWiki is the shared wiki. Each agent's own memory is stored in the same
+// table under AgentScope(id).
+const ScopeWiki = ""
+
+// AgentScope is the revision scope of one agent's memory.
+func AgentScope(agentID string) string { return "agent:" + agentID }
 
 // WikiSource is the room messages a revision was written from.
 type WikiSource struct {
@@ -26,6 +34,7 @@ type WikiSource struct {
 // WikiRevision is one saved version of a page.
 type WikiRevision struct {
 	ID        int64        `json:"id"`
+	Scope     string       `json:"scope,omitempty"`
 	Path      string       `json:"path"`
 	Body      string       `json:"body,omitempty"`
 	Deleted   bool         `json:"deleted"`
@@ -50,12 +59,12 @@ func sum(body string) string {
 	return hex.EncodeToString(h[:])
 }
 
-const revisionColumns = `id, path, body, deleted, author, note, sources, COALESCE(job_id, ''), created_at`
+const revisionColumns = `id, scope, path, body, deleted, author, note, sources, COALESCE(job_id, ''), created_at`
 
 func scanRevision(scan func(...any) error) (WikiRevision, error) {
 	var r WikiRevision
 	var sources, created string
-	if err := scan(&r.ID, &r.Path, &r.Body, &r.Deleted, &r.Author, &r.Note, &sources, &r.JobID, &created); err != nil {
+	if err := scan(&r.ID, &r.Scope, &r.Path, &r.Body, &r.Deleted, &r.Author, &r.Note, &sources, &r.JobID, &created); err != nil {
 		return WikiRevision{}, notFound(err)
 	}
 	r.CreatedAt = parseTime(created)
@@ -65,12 +74,13 @@ func scanRevision(scan func(...any) error) (WikiRevision, error) {
 	return r, nil
 }
 
-// latest selects the newest revision of every path.
-const latest = `SELECT ` + revisionColumns + ` FROM wiki_revisions WHERE id IN (SELECT MAX(id) FROM wiki_revisions GROUP BY path)`
+// latest selects the newest revision of every path in one scope (the first
+// argument).
+const latest = `SELECT ` + revisionColumns + ` FROM wiki_revisions WHERE id IN (SELECT MAX(id) FROM wiki_revisions WHERE scope = ? GROUP BY path)`
 
-// WikiPages lists the current pages by path.
-func (s *Store) WikiPages(ctx context.Context) ([]WikiPage, error) {
-	revs, err := s.queryRevisions(ctx, latest+` AND deleted = 0 ORDER BY path`)
+// WikiPages lists the current pages of a scope by path.
+func (s *Store) WikiPages(ctx context.Context, scope string) ([]WikiPage, error) {
+	revs, err := s.queryRevisions(ctx, latest+` AND deleted = 0 ORDER BY path`, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -100,32 +110,33 @@ func (s *Store) queryRevisions(ctx context.Context, q string, args ...any) ([]Wi
 
 // WikiPageRevision returns a page's current revision; ErrNotFound if it does
 // not exist or was deleted.
-func (s *Store) WikiPageRevision(ctx context.Context, path string) (WikiRevision, error) {
-	r, err := scanRevision(s.DB.QueryRowContext(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE path = ? ORDER BY id DESC LIMIT 1`, path).Scan)
+func (s *Store) WikiPageRevision(ctx context.Context, scope, path string) (WikiRevision, error) {
+	r, err := scanRevision(s.DB.QueryRowContext(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE scope = ? AND path = ? ORDER BY id DESC LIMIT 1`, scope, path).Scan)
 	if err == nil && r.Deleted {
 		return WikiRevision{}, ErrNotFound
 	}
 	return r, err
 }
 
-// GetWikiRevision returns one revision by ID.
-func (s *Store) GetWikiRevision(ctx context.Context, id int64) (WikiRevision, error) {
-	return scanRevision(s.DB.QueryRowContext(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE id = ?`, id).Scan)
+// GetWikiRevision returns one revision of a scope by ID.
+func (s *Store) GetWikiRevision(ctx context.Context, scope string, id int64) (WikiRevision, error) {
+	return scanRevision(s.DB.QueryRowContext(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE scope = ? AND id = ?`, scope, id).Scan)
 }
 
 // WikiHistory lists a page's revisions, newest first, without bodies.
-func (s *Store) WikiHistory(ctx context.Context, path string) ([]WikiRevision, error) {
-	revs, err := s.queryRevisions(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE path = ? ORDER BY id DESC LIMIT 200`, path)
+func (s *Store) WikiHistory(ctx context.Context, scope, path string) ([]WikiRevision, error) {
+	revs, err := s.queryRevisions(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE scope = ? AND path = ? ORDER BY id DESC LIMIT 200`, scope, path)
 	for i := range revs {
 		revs[i].Body = ""
 	}
 	return revs, err
 }
 
-// SaveWikiPage records a new revision; deleted marks the page removed. A
-// revision identical to the current one is not saved, and changed is false.
+// SaveWikiPage records a new revision in r.Scope; deleted marks the page
+// removed. A revision identical to the current one is not saved, and changed
+// is false.
 func (s *Store) SaveWikiPage(ctx context.Context, r WikiRevision) (rev WikiRevision, changed bool, err error) {
-	cur, err := scanRevision(s.DB.QueryRowContext(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE path = ? ORDER BY id DESC LIMIT 1`, r.Path).Scan)
+	cur, err := scanRevision(s.DB.QueryRowContext(ctx, `SELECT `+revisionColumns+` FROM wiki_revisions WHERE scope = ? AND path = ? ORDER BY id DESC LIMIT 1`, r.Scope, r.Path).Scan)
 	switch {
 	case err == nil && cur.Deleted == r.Deleted && (r.Deleted || cur.Body == r.Body):
 		return cur, false, nil
@@ -146,8 +157,8 @@ func (s *Store) SaveWikiPage(ctx context.Context, r WikiRevision) (rev WikiRevis
 	if r.JobID != "" {
 		job = r.JobID
 	}
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO wiki_revisions (path, body, deleted, author, note, sources, job_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Path, r.Body, r.Deleted, r.Author, r.Note, string(sources), job, formatTime(r.CreatedAt))
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO wiki_revisions (scope, path, body, deleted, author, note, sources, job_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Scope, r.Path, r.Body, r.Deleted, r.Author, r.Note, string(sources), job, formatTime(r.CreatedAt))
 	if err != nil {
 		return WikiRevision{}, false, err
 	}
@@ -161,13 +172,14 @@ type WikiHit struct {
 	Snippet string `json:"snippet"`
 }
 
-// SearchWiki finds current pages whose path or text contains every word of q.
-func (s *Store) SearchWiki(ctx context.Context, q string) ([]WikiHit, error) {
+// SearchWiki finds current pages of a scope whose path or text contains every
+// word of q.
+func (s *Store) SearchWiki(ctx context.Context, scope, q string) ([]WikiHit, error) {
 	words := strings.Fields(strings.ToLower(q))
 	if len(words) == 0 {
 		return []WikiHit{}, nil
 	}
-	revs, err := s.queryRevisions(ctx, latest+` AND deleted = 0 ORDER BY path`)
+	revs, err := s.queryRevisions(ctx, latest+` AND deleted = 0 ORDER BY path`, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -207,9 +219,10 @@ func snippet(body, word string) string {
 
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
-// OwnerWikiPages lists pages whose current revision the owner wrote.
+// OwnerWikiPages lists shared wiki pages whose current revision the owner
+// wrote.
 func (s *Store) OwnerWikiPages(ctx context.Context) ([]string, error) {
-	revs, err := s.queryRevisions(ctx, latest+` AND deleted = 0 AND author = ? ORDER BY path`, WikiOwner)
+	revs, err := s.queryRevisions(ctx, latest+` AND deleted = 0 AND author = ? ORDER BY path`, ScopeWiki, WikiOwner)
 	out := make([]string, len(revs))
 	for i, r := range revs {
 		out[i] = r.Path
@@ -276,10 +289,17 @@ func (s *Store) WikiBacklogs(ctx context.Context) ([]WikiBacklog, error) {
 	return out, rows.Err()
 }
 
-// WikiJob is one ingest run.
+// Wiki job kinds.
+const (
+	WikiIngest = "ingest" // fold one room's new messages into the wiki
+	WikiTidy   = "tidy"   // reorganize the pages changed since the last tidy-up
+)
+
+// WikiJob is one librarian run.
 type WikiJob struct {
 	ID         string     `json:"id"`
-	RoomID     string     `json:"room_id"`
+	Kind       string     `json:"kind"`
+	RoomID     string     `json:"room_id"` // empty for a tidy-up
 	AgentID    string     `json:"agent_id"`
 	FromSeq    int64      `json:"from_seq"`
 	ToSeq      int64      `json:"to_seq"`
@@ -293,8 +313,11 @@ type WikiJob struct {
 
 // CreateWikiJob records a running job.
 func (s *Store) CreateWikiJob(ctx context.Context, j WikiJob) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO wiki_jobs (id, room_id, agent_id, from_seq, to_seq, status, created_at) VALUES (?, ?, ?, ?, ?, 'running', ?)`,
-		j.ID, j.RoomID, j.AgentID, j.FromSeq, j.ToSeq, formatTime(time.Now().UTC()))
+	if j.Kind == "" {
+		j.Kind = WikiIngest
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO wiki_jobs (id, kind, room_id, agent_id, from_seq, to_seq, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'running', ?)`,
+		j.ID, j.Kind, nullable(j.RoomID), j.AgentID, j.FromSeq, j.ToSeq, formatTime(time.Now().UTC()))
 	return err
 }
 
@@ -315,7 +338,7 @@ func (s *Store) WikiJobs(ctx context.Context, limit int) ([]WikiJob, error) {
 }
 
 func (s *Store) wikiJobsWhere(ctx context.Context, where string, limit int, args ...any) ([]WikiJob, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, room_id, COALESCE(agent_id, ''), from_seq, to_seq, status, error, summary, changed, created_at, finished_at
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, kind, COALESCE(room_id, ''), COALESCE(agent_id, ''), from_seq, to_seq, status, error, summary, changed, created_at, finished_at
 		FROM wiki_jobs `+where+` ORDER BY created_at DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
@@ -326,7 +349,7 @@ func (s *Store) wikiJobsWhere(ctx context.Context, where string, limit int, args
 		var j WikiJob
 		var changed, created string
 		var finished sql.NullString
-		if err := rows.Scan(&j.ID, &j.RoomID, &j.AgentID, &j.FromSeq, &j.ToSeq, &j.Status, &j.Error, &j.Summary, &changed, &created, &finished); err != nil {
+		if err := rows.Scan(&j.ID, &j.Kind, &j.RoomID, &j.AgentID, &j.FromSeq, &j.ToSeq, &j.Status, &j.Error, &j.Summary, &changed, &created, &finished); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(changed), &j.Changed)
@@ -341,6 +364,52 @@ func (s *Store) wikiJobsWhere(ctx context.Context, where string, limit int, args
 		out = append(out, j)
 	}
 	return out, rows.Err()
+}
+
+// LastTidyJob returns the latest tidy-up job, or ErrNotFound.
+func (s *Store) LastTidyJob(ctx context.Context) (WikiJob, error) {
+	jobs, err := s.wikiJobsWhere(ctx, `WHERE kind = 'tidy'`, 1)
+	if err != nil {
+		return WikiJob{}, err
+	}
+	if len(jobs) == 0 {
+		return WikiJob{}, ErrNotFound
+	}
+	return jobs[0], nil
+}
+
+// WikiTidyBacklog lists the shared wiki's pages changed after revision
+// afterID by anything but a tidy-up, oldest change first, with the ID of
+// each page's first such change; deleted pages are left out. newest is the
+// newest such revision (afterID if none).
+func (s *Store) WikiTidyBacklog(ctx context.Context, afterID int64) (pages []TidyPage, newest int64, err error) {
+	const changes = `FROM wiki_revisions WHERE scope = '' AND id > ?
+		AND (job_id IS NULL OR job_id NOT IN (SELECT id FROM wiki_jobs WHERE kind = 'tidy'))`
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), ?) `+changes, afterID, afterID).Scan(&newest); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT c.path, c.first FROM (SELECT path, MIN(id) AS first `+changes+` GROUP BY path) c
+		WHERE (SELECT deleted FROM wiki_revisions x WHERE x.scope = '' AND x.path = c.path ORDER BY x.id DESC LIMIT 1) = 0
+		ORDER BY c.first`, afterID)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	pages = []TidyPage{}
+	for rows.Next() {
+		var p TidyPage
+		if err := rows.Scan(&p.Path, &p.First); err != nil {
+			return nil, 0, err
+		}
+		pages = append(pages, p)
+	}
+	return pages, newest, rows.Err()
+}
+
+// TidyPage is a page waiting for a tidy-up.
+type TidyPage struct {
+	Path  string
+	First int64 // its first revision after the checkpoint
 }
 
 // SetMessageMemory includes or excludes a message from memory.

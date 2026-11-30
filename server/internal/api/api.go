@@ -82,6 +82,9 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("POST /api/turns/{id}/cancel", s.owner(s.cancelTurn))
 
 	s.registerFileRoutes(mux)
+	s.registerNoteRoutes(mux)
+	s.registerTaskRoutes(mux)
+	s.registerRoutineRoutes(mux)
 	s.registerBrowserRoutes(mux)
 	s.registerWikiRoutes(mux)
 	s.registerActivityRoutes(mux)
@@ -253,13 +256,24 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     *string `json:"name"`
 		Archived *bool   `json:"archived"`
+		Brief    *string `json:"brief"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
-	if room.IsDM() && (req.Name != nil || req.Archived != nil) {
-		writeError(w, http.StatusConflict, "DM_FIXED", "a direct message cannot be renamed or archived")
+	if room.IsDM() && (req.Name != nil || req.Archived != nil || req.Brief != nil) {
+		writeError(w, http.StatusConflict, "DM_FIXED", "a direct message cannot be renamed, archived or given a brief")
 		return
+	}
+	notice := ""
+	if req.Brief != nil {
+		brief := strings.TrimSpace(*req.Brief)
+		if len([]rune(brief)) > maxBrief {
+			writeError(w, http.StatusBadRequest, "INVALID_BRIEF", "the brief is limited to 4000 characters")
+			return
+		}
+		notice = briefNotice(room.Brief, brief)
+		room.Brief = brief
 	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
@@ -275,6 +289,17 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.UpdateRoom(r.Context(), room); err != nil {
 		writeInternal(w, s.Logger, err)
 		return
+	}
+	if room.Archived {
+		s.Dispatcher.PauseRoutines(r.Context(), room.ID, "")
+	}
+	if notice != "" {
+		m, err := s.Store.InsertMessage(r.Context(), store.Message{
+			RoomID: room.ID, AuthorKind: "system", AuthorName: "system", Body: notice, Status: store.StatusComplete,
+		})
+		if err == nil {
+			s.publishMessage(m)
+		}
 	}
 	writeJSON(w, http.StatusOK, room)
 }
@@ -393,6 +418,7 @@ func (s *server) removeRoomAgent(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
+	s.Dispatcher.PauseRoutines(r.Context(), room.ID, r.PathValue("agent"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -450,21 +476,41 @@ type agentRequest struct {
 	ComputerID   *string `json:"computer_id"`
 	Name         *string `json:"name"`
 	Avatar       *string `json:"avatar"`
+	Color        *string `json:"color"`
 	SystemPrompt *string `json:"system_prompt"`
 	Provider     *string `json:"provider"`
 	Model        *string `json:"model"`
 }
 
 // knownProviders are the provider names agents may use.
-var knownProviders = map[string]bool{"agy": true, "claude": true, "codex": true, "opencode": true}
+var knownProviders = map[string]bool{"opencode": true}
 
+// validAgentName accepts 1 to 32 letters, digits, spaces, - or _, starting
+// and ending with a letter or digit. Callers collapse runs of spaces first.
 func validAgentName(name string) bool {
 	if name == "" || len(name) > 32 {
 		return false
 	}
 	for i, c := range name {
 		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-		if !alnum && (i == 0 || (c != '-' && c != '_')) {
+		edge := i == 0 || i == len(name)-1
+		if !alnum && (edge || (c != '-' && c != '_' && c != ' ')) {
+			return false
+		}
+	}
+	return true
+}
+
+// validColor accepts an empty color or one in #rrggbb form.
+func validColor(c string) bool {
+	if c == "" {
+		return true
+	}
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range c[1:] {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
 			return false
 		}
 	}
@@ -473,10 +519,13 @@ func validAgentName(name string) bool {
 
 func (req agentRequest) apply(a *store.Agent) (string, string) {
 	if req.Name != nil {
-		a.Name = strings.TrimSpace(*req.Name)
+		a.Name = strings.Join(strings.Fields(*req.Name), " ")
 	}
 	if req.Avatar != nil {
 		a.Avatar = strings.TrimSpace(*req.Avatar)
+	}
+	if req.Color != nil {
+		a.Color = strings.ToLower(strings.TrimSpace(*req.Color))
 	}
 	if req.SystemPrompt != nil {
 		a.SystemPrompt = *req.SystemPrompt
@@ -488,10 +537,13 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 		a.Model = strings.TrimSpace(*req.Model)
 	}
 	if !validAgentName(a.Name) {
-		return "INVALID_NAME", "agent names are 1 to 32 letters, digits, - or _, starting with a letter or digit"
+		return "INVALID_NAME", "agent names are 1 to 32 letters, digits, spaces, - or _, starting and ending with a letter or digit"
+	}
+	if !validColor(a.Color) {
+		return "INVALID_COLOR", "color must be empty or #rrggbb"
 	}
 	if !knownProviders[a.Provider] {
-		return "INVALID_PROVIDER", "provider must be agy, claude, codex or opencode"
+		return "INVALID_PROVIDER", "provider must be opencode"
 	}
 	return "", ""
 }

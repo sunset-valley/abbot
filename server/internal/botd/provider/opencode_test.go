@@ -77,13 +77,19 @@ func TestOpenCodeArgsAndConfig(t *testing.T) {
 	if !slices.Contains(args, "-s") || slices.Contains(args, "--archived") || slices.Contains(args, "-m") {
 		t.Fatalf("resume args %v", args)
 	}
-	cfg := openCodeConfig(&MCPServer{Command: "/bin/botd", Args: []string{"browser-mcp", "--agent", "a1"}})
-	for _, s := range []string{`"shell","resource":"*","effect":"deny"`, `"../*"`, `"bot-browser":{"command":["/bin/botd","browser-mcp","--agent","a1"],"type":"local"}`} {
+	cfg := openCodeConfig(Request{
+		Browser: &MCPServer{Command: "/bin/botd", Args: []string{"browser-mcp", "--agent", "a1"}},
+		Bot:     &MCPServer{Command: "/bin/botd", Args: []string{"mcp", "--turn", "t1"}},
+		Dir:     "/h/rooms/r1", WritableDirs: []string{"/h/agents/a1/memory"},
+	})
+	for _, s := range []string{`"shell","resource":"*","effect":"deny"`, `"../*"`, `"bot-browser":{"command":["/bin/botd","browser-mcp","--agent","a1"],"type":"local"}`,
+		`"resource":"/h/agents/a1/memory/*","effect":"allow"`, `"resource":"../../agents/a1/memory/*","effect":"allow"`,
+		`"bot":{"command":["/bin/botd","mcp","--turn","t1"],"type":"local"}`} {
 		if !strings.Contains(cfg, s) {
 			t.Fatalf("config %s lacks %s", cfg, s)
 		}
 	}
-	if strings.Contains(openCodeConfig(nil), "mcp") {
+	if strings.Contains(openCodeConfig(Request{}), "mcp") {
 		t.Fatal("no browser, no mcp")
 	}
 	m := parseOpenCodeModels("opencode/b\n\nopencode-go/a\nWARN something\n")

@@ -113,3 +113,47 @@ func TestPullPush(t *testing.T) {
 		t.Fatalf("server still has %+v", list)
 	}
 }
+
+// TestKeepLocal: a second turn's pull must not overwrite (or delete) a file
+// another turn changed and has not uploaded yet.
+func TestKeepLocal(t *testing.T) {
+	srv, store := fakeServer(t)
+	ctx := context.Background()
+	room := "room_1"
+	store.Write(room, "index.md", strings.NewReader("v1"))
+	store.Write(room, "old.md", strings.NewReader("old"))
+	home := t.TempDir()
+	ws := &Workspace{Client: &Client{ServerURL: srv.URL}, RoomID: room, Dir: filepath.Join(home, "m"), State: filepath.Join(home, "m.sync.json"), KeepLocal: true}
+	if err := ws.Pull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Turn A edits both files; meanwhile the server changes one and deletes
+	// the other.
+	os.WriteFile(filepath.Join(ws.Dir, "index.md"), []byte("from turn A"), 0o644)
+	os.WriteFile(filepath.Join(ws.Dir, "old.md"), []byte("kept by A"), 0o644)
+	store.Write(room, "index.md", strings.NewReader("v2"))
+	store.Delete(room, "old.md")
+	// Turn B starts and pulls.
+	if err := ws.Pull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(ws.Dir, "index.md")); got != "from turn A" {
+		t.Fatalf("pull overwrote a local edit: %q", got)
+	}
+	if got := read(t, filepath.Join(ws.Dir, "old.md")); got != "kept by A" {
+		t.Fatalf("pull removed a local edit: %q", got)
+	}
+	// Turn A's push uploads both: the later upload wins.
+	changed, err := ws.Push(ctx)
+	if err != nil || strings.Join(changed, ",") != "index.md,old.md" {
+		t.Fatalf("push %v %v", changed, err)
+	}
+	// An unchanged local file is still updated from the server.
+	store.Write(room, "index.md", strings.NewReader("v3"))
+	if err := ws.Pull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(ws.Dir, "index.md")); got != "v3" {
+		t.Fatalf("unchanged file not updated: %q", got)
+	}
+}

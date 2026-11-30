@@ -44,6 +44,32 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     void refresh();
     return subscribe((e) => {
       if (e.type === "ready") void refresh();
+      // Keep each room's preview of its newest message current.
+      if (e.type === "message.created" || e.type === "message.updated") {
+        const m = e.data;
+        setRooms((rs) =>
+          rs.map((r) => {
+            const last = r.last_message;
+            if (r.id !== m.room_id) return r;
+            if (
+              e.type === "message.updated" &&
+              last &&
+              last.created_at > m.created_at
+            )
+              return r;
+            return {
+              ...r,
+              last_message: {
+                author_kind: m.author_kind,
+                author_name: m.author_name,
+                body: m.body.slice(0, 200),
+                status: m.status,
+                created_at: m.created_at,
+              },
+            };
+          }),
+        );
+      }
       if (e.type === "computer.updated") {
         // Online state flips locally; provider details need a refetch.
         setComputers((cs) =>

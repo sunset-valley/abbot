@@ -3,6 +3,7 @@ package slack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -189,7 +190,7 @@ func TestBridge(t *testing.T) {
 	daemon := &fakeDaemon{starts: make(chan protocol.TurnStart, 4)}
 	d.Connect(computer.ID, daemon)
 	room, _ := st.CreateRoom(ctx, "Kitchen")
-	ada, _ := st.CreateAgent(ctx, store.Agent{ComputerID: computer.ID, Name: "Ada", Avatar: "🦊", Provider: "agy"})
+	ada, _ := st.CreateAgent(ctx, store.Agent{ComputerID: computer.ID, Name: "Ada", Avatar: "🦊", Provider: "opencode"})
 	st.AddRoomAgent(ctx, room.ID, ada.ID)
 
 	slack := newFakeSlack(t)
@@ -311,10 +312,61 @@ func TestBridge(t *testing.T) {
 		t.Fatalf("turn in %s, want the DM %s", start.RoomID, dmRoom.ID)
 	}
 
+	// A quiet routine run never reaches Slack; a report does, after it is
+	// done, under the routine's name. The commands list and pause routines.
+	rt, err := d.CreateRoutine(ctx, room.ID, ada.ID, "owner", dispatch.RoutineInput{
+		Name: ptr("Brief"), Prompt: ptr("Check."), Cron: ptr("0 8 * * *"), TZ: ptr("UTC"),
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runRoutine := func(text string) {
+		t.Helper()
+		var err error
+		for i := 0; i < 100; i++ { // the last turn may still hold Ada's slot
+			if err = d.RunRoutineNow(ctx, rt.ID); !errors.Is(err, dispatch.ErrAgentBusy) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := <-daemon.starts
+		d.HandleFrame(computer.ID, envelope(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: text}))
+	}
+	runRoutine("NOTHING_NEW")
+	runRoutine("Found a change")
+	slack.waitCall("chat.postMessage", func(p map[string]string) bool {
+		return p["channel"] == "C1" && strings.Contains(p["text"], "⏰ _Brief_") && strings.Contains(p["text"], "Found a change")
+	})
+	slack.waitCall("chat.update", func(p map[string]string) bool {
+		return strings.HasPrefix(p["text"], "⏰ _Brief_") && strings.Contains(p["text"], "Found a change")
+	})
+	if n := slack.count("chat.update", func(p map[string]string) bool { return p["text"] == "Found a change" }); n != 0 {
+		t.Fatalf("final update lost the routine header %d times", n)
+	}
+	if n := slack.count("chat.postMessage", func(p map[string]string) bool {
+		return strings.Contains(p["text"], "NOTHING_NEW") || p["text"] == "Check."
+	}); n != 0 {
+		t.Fatalf("quiet run or trigger posted %d times", n)
+	}
+	if r := reply(slack.send("slash_commands", map[string]string{"user_id": owner, "channel_id": "C1", "text": "routines"})); !strings.Contains(r, "*Brief*") || !strings.Contains(r, "(on, next") {
+		t.Fatalf("routines reply %q", r)
+	}
+	if r := reply(slack.send("slash_commands", map[string]string{"user_id": owner, "channel_id": "C1", "text": "routine pause brief"})); r != "Paused *Brief*." {
+		t.Fatalf("pause reply %q", r)
+	}
+	if got, _ := st.GetRoutine(ctx, rt.ID); got.Enabled {
+		t.Fatal("routine still on")
+	}
+
 	if !b.Connected() {
 		t.Fatal("bridge should report connected")
 	}
 }
+
+func ptr[T any](v T) *T { return &v }
 
 func envelope(typ string, data any) protocol.Envelope {
 	raw, _ := json.Marshal(data)

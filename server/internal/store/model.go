@@ -93,13 +93,26 @@ const (
 
 // Room is a conversation: a room, or a DM (kind "dm") with AgentID set.
 type Room struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"`
-	AgentID   string    `json:"agent_id,omitempty"` // the DM's agent
-	Archived  bool      `json:"archived"`
-	Memory    bool      `json:"memory"` // the librarian reads this room
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	AgentID  string `json:"agent_id,omitempty"` // the DM's agent
+	Archived bool   `json:"archived"`
+	Memory   bool   `json:"memory"` // the librarian reads this room
+	// Brief is the owner's statement of the room's goal and ground rules.
+	Brief     string    `json:"brief"`
 	CreatedAt time.Time `json:"created_at"`
+	// LastMessage is the newest message, set only by ListRooms.
+	LastMessage *RoomPreview `json:"last_message,omitempty"`
+}
+
+// RoomPreview is what a room list shows of a room's newest message.
+type RoomPreview struct {
+	AuthorKind string    `json:"author_kind"`
+	AuthorName string    `json:"author_name"`
+	Body       string    `json:"body"` // the first 200 characters
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // IsDM reports whether the room is a direct message.
@@ -113,12 +126,12 @@ func (r Room) Label() string {
 	return r.Name
 }
 
-const roomColumns = `id, name, kind, COALESCE(agent_id, ''), archived, memory, created_at`
+const roomColumns = `id, name, kind, COALESCE(agent_id, ''), archived, memory, brief, created_at`
 
 func scanRoom(scan func(...any) error) (Room, error) {
 	var r Room
 	var created string
-	if err := scan(&r.ID, &r.Name, &r.Kind, &r.AgentID, &r.Archived, &r.Memory, &created); err != nil {
+	if err := scan(&r.ID, &r.Name, &r.Kind, &r.AgentID, &r.Archived, &r.Memory, &r.Brief, &created); err != nil {
 		return Room{}, notFound(err)
 	}
 	r.CreatedAt = parseTime(created)
@@ -169,7 +182,8 @@ func (s *Store) DM(ctx context.Context, agentID string) (Room, error) {
 	return s.FindDM(ctx, agentID)
 }
 
-// ListRooms returns all rooms and DMs, newest first.
+// ListRooms returns all rooms and DMs, newest first, each with a preview
+// of its newest message.
 func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+roomColumns+` FROM rooms ORDER BY created_at DESC`)
 	if err != nil {
@@ -184,6 +198,39 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	previews, err := s.lastMessages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if p, ok := previews[out[i].ID]; ok {
+			out[i].LastMessage = &p
+		}
+	}
+	return out, nil
+}
+
+// lastMessages returns each room's newest message, keyed by room id.
+func (s *Store) lastMessages(ctx context.Context) (map[string]RoomPreview, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.room_id, m.author_kind, m.author_name, substr(m.body, 1, 200), m.status, m.created_at
+		FROM messages m JOIN (SELECT room_id, MAX(seq) AS seq FROM messages GROUP BY room_id) last ON last.seq = m.seq`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]RoomPreview{}
+	for rows.Next() {
+		var roomID, created string
+		var p RoomPreview
+		if err := rows.Scan(&roomID, &p.AuthorKind, &p.AuthorName, &p.Body, &p.Status, &created); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = parseTime(created)
+		out[roomID] = p
+	}
 	return out, rows.Err()
 }
 
@@ -192,9 +239,9 @@ func (s *Store) GetRoom(ctx context.Context, id string) (Room, error) {
 	return scanRoom(s.DB.QueryRowContext(ctx, `SELECT `+roomColumns+` FROM rooms WHERE id = ?`, id).Scan)
 }
 
-// UpdateRoom changes a room's name and archived flag.
+// UpdateRoom changes a room's name, archived flag and brief.
 func (s *Store) UpdateRoom(ctx context.Context, r Room) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE rooms SET name = ?, archived = ?, memory = ? WHERE id = ?`, r.Name, r.Archived, r.Memory, r.ID))
+	return affected(s.DB.ExecContext(ctx, `UPDATE rooms SET name = ?, archived = ?, memory = ?, brief = ? WHERE id = ?`, r.Name, r.Archived, r.Memory, r.Brief, r.ID))
 }
 
 // ---- Computers ----
@@ -343,8 +390,12 @@ func (s *Store) RenameComputer(ctx context.Context, id, name string) error {
 	return affected(s.DB.ExecContext(ctx, `UPDATE computers SET name = ? WHERE id = ?`, name, id))
 }
 
-// DeleteComputer removes a computer, its token and its agents.
+// DeleteComputer removes a computer, its token and its agents (with their
+// memory).
 func (s *Store) DeleteComputer(ctx context.Context, id string) error {
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM wiki_revisions WHERE scope IN (SELECT 'agent:' || id FROM agents WHERE computer_id = ?)`, id); err != nil {
+		return err
+	}
 	return affected(s.DB.ExecContext(ctx, `DELETE FROM computers WHERE id = ?`, id))
 }
 
@@ -356,18 +407,19 @@ type Agent struct {
 	ComputerID   string    `json:"computer_id"`
 	Name         string    `json:"name"`
 	Avatar       string    `json:"avatar"`
+	Color        string    `json:"color"` // #rrggbb, or empty for a derived one
 	SystemPrompt string    `json:"system_prompt"`
 	Provider     string    `json:"provider"`
 	Model        string    `json:"model"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-const agentColumns = `id, computer_id, name, avatar, system_prompt, provider, model, created_at`
+const agentColumns = `id, computer_id, name, avatar, color, system_prompt, provider, model, created_at`
 
 func scanAgent(scan func(...any) error) (Agent, error) {
 	var a Agent
 	var created string
-	if err := scan(&a.ID, &a.ComputerID, &a.Name, &a.Avatar, &a.SystemPrompt, &a.Provider, &a.Model, &created); err != nil {
+	if err := scan(&a.ID, &a.ComputerID, &a.Name, &a.Avatar, &a.Color, &a.SystemPrompt, &a.Provider, &a.Model, &created); err != nil {
 		return Agent{}, notFound(err)
 	}
 	a.CreatedAt = parseTime(created)
@@ -378,15 +430,15 @@ func scanAgent(scan func(...any) error) (Agent, error) {
 func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 	a.ID = ids.New("agt")
 	a.CreatedAt = time.Now().UTC()
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.ComputerID, a.Name, a.Avatar, a.SystemPrompt, a.Provider, a.Model, formatTime(a.CreatedAt))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.ComputerID, a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, formatTime(a.CreatedAt))
 	return a, conflict(err)
 }
 
 // UpdateAgent saves an agent's editable fields.
 func (s *Store) UpdateAgent(ctx context.Context, a Agent) error {
-	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, system_prompt = ?, provider = ?, model = ? WHERE id = ?`,
-		a.Name, a.Avatar, a.SystemPrompt, a.Provider, a.Model, a.ID))
+	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, color = ?, system_prompt = ?, provider = ?, model = ? WHERE id = ?`,
+		a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, a.ID))
 	if err != nil {
 		return conflict(err)
 	}
@@ -394,9 +446,14 @@ func (s *Store) UpdateAgent(ctx context.Context, a Agent) error {
 	return err
 }
 
-// DeleteAgent removes an agent and its DM; its messages in rooms stay.
+// DeleteAgent removes an agent, its DM and its memory; its messages in
+// rooms stay.
 func (s *Store) DeleteAgent(ctx context.Context, id string) error {
-	return affected(s.DB.ExecContext(ctx, `DELETE FROM agents WHERE id = ?`, id))
+	if err := affected(s.DB.ExecContext(ctx, `DELETE FROM agents WHERE id = ?`, id)); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM wiki_revisions WHERE scope = ?`, AgentScope(id))
+	return err
 }
 
 // GetAgent returns one agent.
@@ -470,29 +527,37 @@ const (
 
 // Message is one chat message.
 type Message struct {
-	Seq        int64     `json:"seq"`
-	ID         string    `json:"id"`
-	RoomID     string    `json:"room_id"`
-	AuthorKind string    `json:"author_kind"`
-	AgentID    string    `json:"agent_id,omitempty"`
-	AuthorName string    `json:"author_name"`
-	Body       string    `json:"body"`
-	Status     string    `json:"status"`
-	Error      string    `json:"error,omitempty"`
-	TurnID     string    `json:"turn_id,omitempty"`
-	Files      []string  `json:"files"`
-	Source     string    `json:"source"` // web or slack, for owner messages
-	Memory     bool      `json:"memory"` // false: the librarian skips it
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	Seq        int64    `json:"seq"`
+	ID         string   `json:"id"`
+	RoomID     string   `json:"room_id"`
+	AuthorKind string   `json:"author_kind"`
+	AgentID    string   `json:"agent_id,omitempty"`
+	AuthorName string   `json:"author_name"`
+	Body       string   `json:"body"`
+	Status     string   `json:"status"`
+	Error      string   `json:"error,omitempty"`
+	TurnID     string   `json:"turn_id,omitempty"`
+	Files      []string `json:"files"`
+	Source     string   `json:"source"` // web or slack, for owner messages
+	Memory     bool     `json:"memory"` // false: the librarian skips it
+	// RoutineID marks a routine run's trigger (a system message named after
+	// the routine, holding its prompt) and reply. Quiet runs found nothing new: the web app folds them into one
+	// line, and they are left out of notifications, Slack and agents' history.
+	RoutineID string    `json:"routine_id,omitempty"`
+	Quiet     bool      `json:"quiet,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
-const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, source, memory, created_at, updated_at`
+// IsRoutineTrigger reports the message that starts a routine run.
+func (m Message) IsRoutineTrigger() bool { return m.AuthorKind == "system" && m.RoutineID != "" }
+
+const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, source, memory, COALESCE(routine_id, ''), quiet, created_at, updated_at`
 
 func scanMessage(scan func(...any) error) (Message, error) {
 	var m Message
 	var files, created, updated string
-	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &m.Source, &m.Memory, &created, &updated); err != nil {
+	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &m.Source, &m.Memory, &m.RoutineID, &m.Quiet, &created, &updated); err != nil {
 		return Message{}, notFound(err)
 	}
 	m.CreatedAt, m.UpdatedAt = parseTime(created), parseTime(updated)
@@ -530,8 +595,20 @@ func nullable(s string) any {
 	return s
 }
 
-// InsertMessage stores a message and fills in ID, Seq and times.
+// InsertMessage stores a message and fills in ID, Seq and times. The
+// librarian reads it unless it belongs to a routine (see
+// InsertRoutineMessage).
 func (s *Store) InsertMessage(ctx context.Context, m Message) (Message, error) {
+	return s.insertMessage(ctx, m, true)
+}
+
+// InsertRoutineMessage stores a routine run's trigger or reply; the
+// librarian reads it only when the routine's "Remember" is on.
+func (s *Store) InsertRoutineMessage(ctx context.Context, m Message, remember bool) (Message, error) {
+	return s.insertMessage(ctx, m, remember)
+}
+
+func (s *Store) insertMessage(ctx context.Context, m Message, memory bool) (Message, error) {
 	m.ID = ids.New("msg")
 	if m.Files == nil {
 		m.Files = []string{}
@@ -539,13 +616,13 @@ func (s *Store) InsertMessage(ctx context.Context, m Message) (Message, error) {
 	if m.Source == "" {
 		m.Source = "web"
 	}
-	m.Memory = true
+	m.Memory = memory
 	files, _ := json.Marshal(m.Files)
 	m.CreatedAt = time.Now().UTC()
 	m.UpdatedAt = m.CreatedAt
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO messages (id, room_id, author_kind, agent_id, author_name, body, status, error, turn_id, files, source, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.RoomID, m.AuthorKind, nullable(m.AgentID), m.AuthorName, m.Body, m.Status, m.Error, nullable(m.TurnID), string(files), m.Source, formatTime(m.CreatedAt), formatTime(m.UpdatedAt))
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO messages (id, room_id, author_kind, agent_id, author_name, body, status, error, turn_id, files, source, memory, routine_id, quiet, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.RoomID, m.AuthorKind, nullable(m.AgentID), m.AuthorName, m.Body, m.Status, m.Error, nullable(m.TurnID), string(files), m.Source, m.Memory, nullable(m.RoutineID), m.Quiet, formatTime(m.CreatedAt), formatTime(m.UpdatedAt))
 	if err != nil {
 		return Message{}, err
 	}
@@ -557,6 +634,11 @@ func (s *Store) InsertMessage(ctx context.Context, m Message) (Message, error) {
 func (s *Store) AppendMessageBody(ctx context.Context, id, delta string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE messages SET body = body || ?, updated_at = ? WHERE id = ?`, delta, now(), id)
 	return err
+}
+
+// SetMessageQuiet marks a routine message as a quiet run.
+func (s *Store) SetMessageQuiet(ctx context.Context, id string) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE messages SET quiet = 1 WHERE id = ?`, id))
 }
 
 // FinishMessage sets a message's final status and error, and, when body is
@@ -606,7 +688,7 @@ func (s *Store) ListMessages(ctx context.Context, roomID string, beforeSeq int64
 // MessagesAfter returns completed messages in a room with seq > afterSeq, in
 // ascending order, capped at the newest limit.
 func (s *Store) MessagesAfter(ctx context.Context, roomID string, afterSeq int64, limit int) ([]Message, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE room_id = ? AND seq > ? AND status = 'complete' ORDER BY seq DESC LIMIT ?`, roomID, afterSeq, limit)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE room_id = ? AND seq > ? AND status = 'complete' AND quiet = 0 ORDER BY seq DESC LIMIT ?`, roomID, afterSeq, limit)
 	if err != nil {
 		return nil, err
 	}

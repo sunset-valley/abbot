@@ -57,35 +57,56 @@ func chromePath() (string, error) {
 }
 
 // Endpoint returns the browser WebSocket URL of the running agent Chrome, or
-// an error if it is not running. Chrome writes the port it picked to
-// DevToolsActivePort in the profile.
+// an error if it is not running.
 func (c Chrome) Endpoint(ctx context.Context) (string, error) {
+	_, url, err := c.running(ctx)
+	return url, err
+}
+
+// running returns the debugging port and browser WebSocket URL of the
+// running agent Chrome. Chrome writes the port it picked to
+// DevToolsActivePort in the profile.
+func (c Chrome) running(ctx context.Context) (string, string, error) {
 	data, err := os.ReadFile(filepath.Join(c.Profile(), "DevToolsActivePort"))
 	if err != nil {
-		return "", errors.New("the agent browser is not running")
+		return "", "", errors.New("the agent browser is not running")
 	}
 	port, _, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	port = strings.TrimSpace(port)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strings.TrimSpace(port)+"/json/version", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+"/json/version", nil)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", errors.New("the agent browser is not running")
+		return "", "", errors.New("the agent browser is not running")
 	}
 	defer res.Body.Close()
 	var v struct {
 		URL string `json:"webSocketDebuggerUrl"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&v); err != nil || v.URL == "" {
-		return "", errors.New("the agent browser did not answer")
+		return "", "", errors.New("the agent browser did not answer")
 	}
-	return v.URL, nil
+	return port, v.URL, nil
+}
+
+// BrowserURL starts the agent Chrome if needed and returns its HTTP
+// debugging address, which Chrome DevTools MCP attaches to.
+func (c Chrome) BrowserURL(ctx context.Context) (string, error) {
+	if _, err := c.Ensure(ctx); err != nil {
+		return "", err
+	}
+	port, _, err := c.running(ctx)
+	if err != nil {
+		return "", err
+	}
+	return "http://127.0.0.1:" + port, nil
 }
 
 // Ensure starts the agent Chrome if it is not running and returns its
 // endpoint. Chrome starts in its own session, so stopping the turn (which
 // kills the provider's process group) leaves it and the other agents'
-// windows alone.
+// pages alone.
 func (c Chrome) Ensure(ctx context.Context) (string, error) {
 	if url, err := c.Endpoint(ctx); err == nil {
 		return url, nil
@@ -114,7 +135,7 @@ func (c Chrome) Ensure(ctx context.Context) (string, error) {
 		"--remote-debugging-port=0",
 		"--no-first-run",
 		"--no-default-browser-check",
-		// Agents work in windows nobody looks at; keep them rendering.
+		// Agents work in background pages nobody looks at; keep them rendering.
 		"--disable-backgrounding-occluded-windows",
 		"--disable-renderer-backgrounding",
 		"--disable-background-timer-throttling",
@@ -160,7 +181,7 @@ func lockFile(ctx context.Context, path string) (func(), error) {
 		select {
 		case <-ctx.Done():
 			f.Close()
-			return nil, errors.New("the browser is busy with another turn of this agent")
+			return nil, errors.New("another process is starting the agent browser")
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -170,25 +191,4 @@ func lockFile(ctx context.Context, path string) (func(), error) {
 func Installed() bool {
 	_, err := chromePath()
 	return err == nil
-}
-
-// AgyRegistered reports whether botd's browser server is in agy's global MCP
-// config (see `botd agy-browser on`).
-func AgyRegistered() bool {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return false
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".gemini", "config", "mcp_config.json"))
-	if err != nil {
-		return false
-	}
-	var cfg struct {
-		MCPServers map[string]json.RawMessage `json:"mcpServers"`
-	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return false
-	}
-	_, ok := cfg.MCPServers[ServerName]
-	return ok
 }

@@ -31,8 +31,8 @@ const (
 // Browser actions.
 const (
 	BrowserOpen       = "open"       // show a window so the owner can sign in
-	BrowserScreenshot = "screenshot" // capture an agent's window
-	BrowserStatus     = "status"     // whether an agent has a window open (NoWindow if not)
+	BrowserScreenshot = "screenshot" // capture the agent Chrome's most recently used web page
+	BrowserStatus     = "status"     // whether the agent Chrome has a web page open (NoWindow if not)
 )
 
 // Failure codes in TurnFailed.Code.
@@ -72,9 +72,11 @@ type ProviderStatus struct {
 	Version   string `json:"version,omitempty"`
 	LoggedIn  bool   `json:"logged_in"`
 	// Browser reports whether this provider's agents get the browser tools.
-	Browser bool    `json:"browser"`
-	Models  []Model `json:"models"`
-	Error   string  `json:"error,omitempty"`
+	Browser bool `json:"browser"`
+	// BrowserMissing says what this computer lacks for the browser tools.
+	BrowserMissing string  `json:"browser_missing,omitempty"`
+	Models         []Model `json:"models"`
+	Error          string  `json:"error,omitempty"`
 }
 
 // Model is one model a provider offers.
@@ -84,6 +86,12 @@ type Model struct {
 }
 
 // TurnStart asks botd to run one agent turn.
+// TurnRoutine describes a routine run.
+type TurnRoutine struct {
+	ID      string `json:"id"`
+	Browser bool   `json:"browser,omitempty"`
+}
+
 type TurnStart struct {
 	TurnID string `json:"turn_id"`
 	// Kind is empty for a room turn, or KindWiki for a librarian job, which
@@ -94,6 +102,15 @@ type TurnStart struct {
 	Agent   TurnAgent `json:"agent"`
 	Session string    `json:"session,omitempty"` // provider session to resume
 	Prompt  string    `json:"prompt"`
+	// DM marks a direct message, which has no room memory.
+	DM bool `json:"dm,omitempty"`
+	// Tools says the turn gets the bot MCP server (room notes, tasks,
+	// routines); its tools are listed and called through the server.
+	Tools bool `json:"tools,omitempty"`
+	// Routine marks a routine run: a fresh session with only the routine's
+	// prompt, so botd leaves out the wiki, memory and room memory, and the
+	// browser unless the routine asks for it.
+	Routine *TurnRoutine `json:"routine,omitempty"`
 }
 
 // KindWiki marks a librarian turn.

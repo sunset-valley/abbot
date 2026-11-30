@@ -26,8 +26,8 @@ export function SearchPage({ q }: { q: string }) {
   }, [q]);
 
   return (
-    <div className="search-page">
-      <h2>Search: {q}</h2>
+    <div className="search-page scroll">
+      <h1>Results for “{q}”</h1>
       {error && <p className="error">{error}</p>}
       {!results && !error && <p className="muted">Searching…</p>}
       {results && (
@@ -74,8 +74,8 @@ export function SearchPage({ q }: { q: string }) {
                   <span className="muted small">
                     in {m.room_name} · {new Date(m.created_at).toLocaleString()}
                   </span>
+                  <p className="small">{excerpt(m.body, q)}</p>
                 </a>
-                <p className="small">{excerpt(m.body, q)}</p>
               </li>
             ))}
           </ul>

@@ -175,13 +175,23 @@ func (d *Daemon) detect(ctx context.Context) []protocol.ProviderStatus {
 		}()
 	}
 	wg.Wait()
-	chrome := d.Executable != "" && browser.Installed()
+	// The browser needs Chrome and Chrome DevTools MCP on this computer.
+	missing := ""
+	switch {
+	case d.Executable == "":
+		missing = "botd runs without an executable path"
+	case !browser.Installed():
+		missing = "Google Chrome is not installed"
+	default:
+		if _, err := browser.FindDevTools(ctx); err != nil {
+			missing = err.Error()
+		}
+	}
 	for i := range out {
-		if out[i].Name == "agy" {
-			// agy only reads MCP servers from its global config.
-			out[i].Browser = chrome && browser.AgyRegistered()
+		if missing != "" {
+			out[i].BrowserMissing = missing
 		} else {
-			out[i].Browser = chrome
+			out[i].Browser = true
 		}
 	}
 	return out
@@ -243,6 +253,47 @@ func (d *Daemon) syncWiki(ctx context.Context, client *workspace.Client) (string
 	return dir, true
 }
 
+// syncMemory pulls the agent's own memory into ~/.bot/agents/<id>/memory/
+// and returns its sync, or nil if it could not be pulled (a turn never fails
+// for lack of memory). The folder is given even when empty, so the agent can
+// start it.
+func (d *Daemon) syncMemory(ctx context.Context, client *workspace.Client, agentID string) *workspace.Workspace {
+	if !safeID.MatchString(agentID) {
+		return nil
+	}
+	dir, err := filepath.Abs(filepath.Join(d.Home, "agents", agentID, "memory"))
+	if err != nil {
+		return nil
+	}
+	ws := &workspace.Workspace{
+		Client: client, Dir: dir, State: dir + ".sync.json", KeepLocal: true,
+		Endpoint: "/api/daemon/agents/" + agentID + "/memory/files",
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := ws.Pull(ctx); err != nil {
+		d.Logger.Warn("botd.memory_sync_failed", "agent_id", agentID, "error", err)
+		return nil
+	}
+	return ws
+}
+
+// Prompt lines naming the agent's memory folders.
+func wikiLine(dir string) string {
+	return "\n\n(Shared memory: a wiki of what earlier conversations established, at " + dir +
+		". Start at index.md and each page's description (its first lines) and read only the pages that could help. " +
+		"A line marked CONFLICT is an open disagreement between sources; do not treat either side as settled. " +
+		"The wiki can lag behind reality, so check a fact the task depends on before relying on it. " +
+		"It is read-only; the librarian writes it from conversations.)"
+}
+
+func memoryLine(dir string) string {
+	return "\n\n(Your own memory: notes only you keep, at " + dir + ". Read index.md there first. " +
+		"When you learn something worth keeping for later conversations (the owner's preferences for your kind of work, " +
+		"lessons, your own notes), write it there in Markdown and keep index.md listing every page with one line each. " +
+		"Never write secrets.)"
+}
+
 // maxShot keeps a live-view JPEG well inside the daemon frame limit.
 const maxShot = 2 << 20
 
@@ -257,9 +308,9 @@ func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 			res.Error = err.Error()
 		}
 	case protocol.BrowserScreenshot:
-		img, err := browser.CaptureAgent(ctx, d.chrome(), m.AgentID)
+		img, err := browser.CaptureFront(ctx, d.chrome())
 		switch {
-		case errors.Is(err, browser.ErrNoWindow):
+		case errors.Is(err, browser.ErrNoPage):
 			res.NoWindow = true
 		case err != nil:
 			res.Error = err.Error()
@@ -270,32 +321,34 @@ func (d *Daemon) browser(ctx context.Context, m protocol.Browser) {
 			res.Image = img
 		}
 	case protocol.BrowserStatus:
-		open, err := browser.HasWindow(ctx, d.chrome(), m.AgentID)
-		if err != nil {
-			res.Error = err.Error()
-		}
-		res.NoWindow = !open
+		res.NoWindow = !browser.HasPage(ctx, d.chrome())
 	default:
 		res.Error = "unknown browser action " + m.Action
 	}
 	d.send(protocol.TypeBrowserDone, res)
 }
 
-// browserFor describes the browser MCP server for one turn. Codex and Claude
-// get the agent and room as arguments; agy, whose MCP config is global, gets
-// them through the environment.
-func (d *Daemon) browserFor(agentID, dir string) (*provider.MCPServer, []string) {
+// browserFor describes the browser MCP server for one turn; the agent and
+// room are passed as arguments.
+func (d *Daemon) browserFor(agentID, dir string) *provider.MCPServer {
 	if d.Executable == "" {
-		return nil, nil
+		return nil
 	}
-	home := d.chrome().Home
 	return &provider.MCPServer{
 		Command: d.Executable,
-		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", home},
-	}, []string{
-		browser.EnvAgent + "=" + agentID,
-		browser.EnvDir + "=" + dir,
-		browser.EnvHome + "=" + home,
+		Args:    []string{"browser-mcp", "--agent", agentID, "--dir", dir, "--home", d.chrome().Home},
+	}
+}
+
+// botFor describes the bot MCP server for one turn; the turn ID is passed
+// as an argument.
+func (d *Daemon) botFor(turnID string) *provider.MCPServer {
+	if d.Executable == "" {
+		return nil
+	}
+	return &provider.MCPServer{
+		Command: d.Executable,
+		Args:    []string{"mcp", "--turn", turnID, "--home", d.chrome().Home},
 	}
 }
 
@@ -328,12 +381,53 @@ func (d *Daemon) provider(name string) provider.Provider {
 
 var safeID = regexp.MustCompile(`^[a-z]+_[0-9a-f]{32}$`)
 
-// RoomDir is the local working directory for a room's turns.
-func RoomDir(home, roomID string) (string, error) {
+// RoomDir is one agent's own copy of a room's files. Each agent of the
+// computer works in its own folder, so the files a turn changed are that
+// agent's even when two of them run in the room at once.
+func RoomDir(home, roomID, agentID string) (string, error) {
 	if !safeID.MatchString(roomID) {
 		return "", fmt.Errorf("invalid room id %q", roomID)
 	}
-	return filepath.Join(home, "rooms", roomID), nil
+	if !safeID.MatchString(agentID) {
+		return "", fmt.Errorf("invalid agent id %q", agentID)
+	}
+	return filepath.Join(home, "rooms", roomID, agentID), nil
+}
+
+// syncRoomMemory writes the room's brief and notes into the read-only
+// ~/.bot/rooms/<room>/memory/ and returns the folder, or false for a DM or
+// when it could not be fetched.
+func (d *Daemon) syncRoomMemory(ctx context.Context, client *workspace.Client, roomID string) (string, bool) {
+	dir, err := filepath.Abs(filepath.Join(d.Home, "rooms", roomID, "memory"))
+	if err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var out struct {
+		Files map[string]string `json:"files"`
+	}
+	if err := client.GetJSON(ctx, "/api/daemon/rooms/"+roomID+"/memory", &out); err != nil {
+		d.Logger.Warn("botd.room_memory_failed", "room_id", roomID, "error", err)
+		return "", false
+	}
+	if len(out.Files) == 0 {
+		return "", false
+	}
+	if err := workspace.WriteFiles(dir, out.Files); err != nil {
+		d.Logger.Warn("botd.room_memory_failed", "room_id", roomID, "error", err)
+		return "", false
+	}
+	return dir, true
+}
+
+func roomMemoryLine(dir string, tools bool) string {
+	line := "\n\n(Room memory, read-only, at " + dir + ": brief.md is the owner's brief for this room, notes.md the room's notes, tasks.md its task board."
+	if tools {
+		line += " Use the room_note tool to add a decision, finding or status worth keeping for everyone in the room, " +
+			"and task_create / task_update to hand work to other agents and report on your tasks."
+	}
+	return line + ")"
 }
 
 func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
@@ -350,9 +444,12 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		fail(protocol.CodeProviderError, "invalid wiki job")
 		return
 	}
-	dir, err := RoomDir(d.Home, m.RoomID)
+	var dir string
+	var err error
 	if wiki {
 		dir = filepath.Join(d.Home, "wiki-work")
+	} else {
+		dir, err = RoomDir(d.Home, m.RoomID, m.Agent.ID)
 	}
 	if err == nil {
 		dir, err = filepath.Abs(dir)
@@ -392,12 +489,32 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			return
 		}
 		req := provider.Request{Prompt: m.Prompt, Session: m.Session, Model: m.Agent.Model, Effort: m.Agent.Effort, Dir: dir}
-		if !wiki {
-			req.Browser, req.Env = d.browserFor(m.Agent.ID, dir)
+		var memory *workspace.Workspace
+		if m.Routine != nil {
+			// A routine run sends as little as it can: only the browser if
+			// the routine asks for it, and the bot server for routine_update.
+			if m.Routine.Browser {
+				req.Browser = d.browserFor(m.Agent.ID, dir)
+			}
+			req.Bot = d.botFor(m.TurnID)
+		} else if !wiki {
+			req.Browser = d.browserFor(m.Agent.ID, dir)
 			if wikiDir, ok := d.syncWiki(turnCtx, client); ok {
 				req.ExtraDirs = []string{wikiDir}
-				req.Prompt += "\n\n(Your long-term memory is a wiki of what earlier conversations established, at " + wikiDir +
-					". Start at index.md and read the pages that could help. It is read-only: if you learn something worth remembering, say it in the room.)"
+				req.Prompt += wikiLine(wikiDir)
+			}
+			if memory = d.syncMemory(turnCtx, client, m.Agent.ID); memory != nil {
+				req.WritableDirs = []string{memory.Dir}
+				req.Prompt += memoryLine(memory.Dir)
+			}
+			if !m.DM {
+				if roomDir, ok := d.syncRoomMemory(turnCtx, client, m.RoomID); ok {
+					req.ExtraDirs = append(req.ExtraDirs, roomDir)
+					req.Prompt += roomMemoryLine(roomDir, m.Tools)
+				}
+			}
+			if m.Tools {
+				req.Bot = d.botFor(m.TurnID)
 			}
 		}
 		res, err := p.Run(turnCtx, req, func(e provider.Event) {
@@ -417,6 +534,14 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		pushCancel()
 		if pushErr != nil {
 			log.Warn("botd.push_failed", "error", pushErr)
+		}
+		if memory != nil {
+			// Memory is uploaded separately and never shows as file chips.
+			memCtx, memCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			if _, err := memory.Push(memCtx); err != nil {
+				log.Warn("botd.memory_push_failed", "error", err)
+			}
+			memCancel()
 		}
 		switch {
 		case errors.Is(err, provider.ErrCancelled):
