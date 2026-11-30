@@ -667,9 +667,13 @@ agents can use it. The first is **Gmail**.
 - Main: message list with streaming, composer with `@` autocomplete; each
   message can be kept out of memory ("Forget"), and owner messages from Slack
   are marked.
-- Right panel: files and agents, with a live view of each agent's browser
-  window; in a room also the brief, the notes and the task board (create,
-  assign, set dependencies, change status, read results).
+- Right panel, three tabs. **Agents**: each agent with a live view of its
+  browser window; a row opens to its context (last reply's tokens, "New
+  session"), its connections (each linked account and the agent's access,
+  same grants as Settings) and a link to its memory; a DM's one agent is
+  always open. **Work**: in a room the brief, the task board (create,
+  assign, set dependencies, change status, read results) and the notes; the
+  conversation's routines; the librarian's status. **Files**.
 - Agent page: the agent's settings and its memory (browse, edit, history,
   restore).
 - Wiki view: browse, search, edit, page history with source messages,

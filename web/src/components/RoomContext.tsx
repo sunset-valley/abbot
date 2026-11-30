@@ -2,13 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import {
   api,
   errorMessage,
-  type Agent,
   type AgentContext,
   type ContextSettings,
   type Tokens,
 } from "../api";
 import { subscribe } from "../events";
-import { AgentAvatar } from "./Avatar";
 import { Icon } from "./Icon";
 
 const fmt = (n: number) =>
@@ -66,14 +64,8 @@ const sum = (t: Tokens, kinds: Kind[]) =>
 
 export const totalTokens = (t: Tokens) => sum(t, SENT) + sum(t, GENERATED);
 
-/** What each agent in the conversation carries, and a way to start over. */
-export function RoomContext({
-  roomId,
-  members,
-}: {
-  roomId: string;
-  members: Agent[];
-}) {
+/** What each agent in the conversation carries, kept fresh after replies. */
+export function useRoomContext(roomId: string, memberCount: number) {
   const [agents, setAgents] = useState<AgentContext[]>([]);
   const [settings, setSettings] = useState<ContextSettings | null>(null);
   const [error, setError] = useState("");
@@ -115,83 +107,55 @@ export function RoomContext({
       window.clearTimeout(timer);
       off();
     };
-  }, [roomId, load, members.length]);
+  }, [roomId, load, memberCount]);
 
-  async function reset(agentId: string) {
-    try {
-      await api.newSession(roomId, agentId);
-      await load();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
-
-  const agentOf = (id: string) => members.find((m) => m.id === id);
-  const limit = settings?.token_limit ?? 0;
-  return (
-    <section className="panel-section room-context">
-      <div className="section-head">
-        <h3>Context per agent</h3>
-        {limit > 0 && <span className="meta">limit {fmt(limit)}</span>}
-      </div>
-      {agents.length === 0 && (
-        <p className="row-sub" style={{ margin: 0 }}>
-          No agents yet.
-        </p>
-      )}
-      {agents.map((c) => (
-        <AgentRow
-          key={c.agent_id}
-          c={c}
-          agent={agentOf(c.agent_id)}
-          name={agentOf(c.agent_id)?.name ?? c.agent_id}
-          limit={limit}
-          messages={settings?.messages}
-          onReset={() => void reset(c.agent_id)}
-        />
-      ))}
-      {agents.length > 0 && (
-        <p className="meta" style={{ margin: 0 }}>
-          Summed over every model call in the last reply, one per tool step.
-        </p>
-      )}
-      {error && <p className="error small">{error}</p>}
-    </section>
+  const reset = useCallback(
+    async (agentId: string) => {
+      try {
+        await api.newSession(roomId, agentId);
+        await load();
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
+    [roomId, load],
   );
+
+  return { agents, settings, error, reset };
 }
 
-function AgentRow({
+/** One agent's context in this conversation, and a way to start over. */
+export function AgentContextBlock({
   c,
-  agent,
   name,
   limit,
   messages,
   onReset,
 }: {
-  c: AgentContext;
-  agent?: Agent;
+  c?: AgentContext;
   name: string;
   limit: number;
   messages?: number;
   onReset: () => void;
 }) {
-  const total = totalTokens(c.last);
-  const used = limit > 0 ? Math.min(100, (c.last_input / limit) * 100) : 0;
+  const total = c ? totalTokens(c.last) : 0;
+  const used = c && limit > 0 ? Math.min(100, (c.last_input / limit) * 100) : 0;
   return (
     <div className="ctx-agent">
-      <div className="ctx-head">
-        {agent && <AgentAvatar agent={agent} size={28} />}
+      <div className="section-head small">
         <span className="row-text">
-          <span className="row-title">{name}</span>
+          <span className="detail-title">Context</span>
           <span className="row-sub">
-            {c.running
-              ? "Replying…"
-              : c.session
-                ? "Resumes its session"
-                : `New session, last ${messages ?? "?"} messages`}
+            {!c
+              ? "Loading…"
+              : c.running
+                ? "Replying…"
+                : c.session
+                  ? "Resumes its session"
+                  : `New session, last ${messages ?? "?"} messages`}
           </span>
         </span>
-        {c.session && (
+        {c?.session && (
           <button
             className="small"
             onClick={onReset}
@@ -202,7 +166,7 @@ function AgentRow({
           </button>
         )}
       </div>
-      {total > 0 ? (
+      {c && total > 0 ? (
         <>
           <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
             <span className="ctx-big">{fmt(c.last_input)}</span>
@@ -243,15 +207,20 @@ function AgentRow({
             t={c.last}
             kinds={GENERATED}
           />
+          <span className="meta">
+            Summed over every model call in the last reply, one per tool step.
+          </span>
         </>
       ) : (
-        <span className="row-sub">No replies here yet.</span>
+        c && <span className="row-sub">No replies here yet.</span>
       )}
-      <span className="meta">
-        {c.unseen > 0
-          ? `${c.unseen} new message${c.unseen === 1 ? "" : "s"} for it`
-          : "Up to date"}
-      </span>
+      {c && (
+        <span className="meta">
+          {c.unseen > 0
+            ? `${c.unseen} new message${c.unseen === 1 ? "" : "s"} for it`
+            : "Up to date"}
+        </span>
+      )}
     </div>
   );
 }
