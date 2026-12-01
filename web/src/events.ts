@@ -27,6 +27,7 @@ export type ServerEvent =
   | { type: "context.changed"; data: { room_id: string } }
   | { type: "tasks.changed"; data: { room_id: string } }
   | { type: "routines.changed"; data: { room_id: string } }
+  | { type: "apps.changed"; data: unknown }
   | { type: "gmail.changed"; data: { connection_id: string; ids: string[] } }
   | { type: "room.deleted"; data: { room_id: string } };
 
@@ -49,6 +50,7 @@ const types = [
   "context.changed",
   "tasks.changed",
   "gmail.changed",
+  "apps.changed",
   "room.deleted",
 ] as const;
 

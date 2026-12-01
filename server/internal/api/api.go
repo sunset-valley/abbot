@@ -103,6 +103,7 @@ func New(opts Options) http.Handler {
 	s.registerSettingsRoutes(mux)
 	s.registerConnectionRoutes(mux)
 	s.registerMailRoutes(mux)
+	s.registerAppRoutes(mux)
 	mux.HandleFunc("GET /api/slack", s.owner(s.slackStatus))
 	mux.HandleFunc("DELETE /api/slack/links/{channel}", s.owner(s.slackUnlink))
 

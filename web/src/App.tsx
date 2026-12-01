@@ -84,7 +84,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   }, []);
   return (
     <div
-      className={`shell${navOpen ? " nav-open" : ""}${["settings", "wiki", "memory", "routines"].includes(route.name) ? " settings-mode" : ""}`}
+      className={`shell${navOpen ? " nav-open" : ""}${["settings", "wiki", "memory", "routines", "apps"].includes(route.name) ? " settings-mode" : ""}`}
     >
       <header className="topbar">
         <button
@@ -137,6 +137,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
             roomId={route.roomId}
             onSignedOut={onSignedOut}
           />
+        )}
+        {route.name === "apps" && (
+          <SettingsPage section="apps" onSignedOut={onSignedOut} />
         )}
         {route.name === "search" && <SearchPage q={route.q} />}
         {route.name === "home" && (loaded || !resumeId) && (

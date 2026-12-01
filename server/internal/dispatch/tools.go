@@ -92,7 +92,8 @@ func (d *Dispatcher) toolTurn(ctx context.Context, computerID, turnID string) (*
 // toolsFor lists the tools a turn in that conversation gets, with the
 // connections it may use. A routine run gets only routine_update, for its
 // own routine, ask_owner, and the connection tools if the routine asks for
-// them: tool definitions are sent with every model call.
+// them: tool definitions are sent with every model call. Every turn gets
+// remote: ezBookkeeping's tools (when connected) and its agent's app tools.
 func toolsFor(t *turn, room store.Room, conns []store.AgentConnection, remote []Tool) []Tool {
 	if t.routine != "" {
 		return append(append([]Tool{routineUpdateTool, askTool}, connectionTools(conns)...), remote...)
@@ -105,6 +106,12 @@ func toolsFor(t *turn, room store.Room, conns []store.AgentConnection, remote []
 	return append(append(out, connectionTools(conns)...), remote...)
 }
 
+// extraTools are the tools beyond the built-in ones: a connected MCP
+// server's (ezBookkeeping) and those of the apps the agent may use.
+func (d *Dispatcher) extraTools(ctx context.Context, t *turn, conns []store.AgentConnection) []Tool {
+	return append(d.ezbkTools(ctx, conns), d.appTools(ctx, t.agentID)...)
+}
+
 // TurnTools lists the bot tools of a running turn.
 func (d *Dispatcher) TurnTools(ctx context.Context, computerID, turnID string) ([]Tool, error) {
 	t, room, err := d.toolTurn(ctx, computerID, turnID)
@@ -115,7 +122,7 @@ func (d *Dispatcher) TurnTools(ctx context.Context, computerID, turnID string) (
 	if err != nil {
 		return nil, err
 	}
-	return toolsFor(t, room, conns, d.ezbkTools(ctx, conns)), nil
+	return toolsFor(t, room, conns, d.extraTools(ctx, t, conns)), nil
 }
 
 // CallTool runs one bot tool for a running turn and returns its text result.
@@ -133,7 +140,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return "", err
 	}
 	offered := false
-	for _, tool := range toolsFor(t, room, conns, d.ezbkTools(ctx, conns)) {
+	for _, tool := range toolsFor(t, room, conns, d.extraTools(ctx, t, conns)) {
 		offered = offered || tool.Name == name
 	}
 	if !offered {
@@ -221,6 +228,9 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 	}
 	if strings.HasPrefix(name, ezbkPrefix) {
 		return d.ezbkTool(ctx, t, conns, name, args)
+	}
+	if strings.HasPrefix(name, rssPrefix) {
+		return d.rssTool(ctx, agent, name, args)
 	}
 	if strings.HasPrefix(name, "calendar_") {
 		return d.calendarTool(ctx, ofKind(conns, store.ConnCalendar), name, args)

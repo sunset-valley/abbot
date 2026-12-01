@@ -21,4 +21,8 @@ describe("parseRoute", () => {
     });
     expect(parseRoute("/rooms/r1")).toEqual({ name: "room", id: "r1" });
   });
+  it("parses the apps page", () => {
+    expect(parseRoute("/apps")).toEqual({ name: "apps" });
+    expect(parseRoute("/apps/rss")).toEqual({ name: "home" });
+  });
 });

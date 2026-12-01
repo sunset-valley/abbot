@@ -577,6 +577,50 @@ export interface SearchResults {
   files: { room_id: string; room_name: string; path: string }[];
 }
 
+/** A built-in app the owner turns on by giving agents its tools. */
+export interface App {
+  id: string;
+  name: string;
+  description: string;
+  /** The agents allowed to use the app's tools. */
+  agents: string[];
+}
+
+/** A feed agents publish to, served as RSS 2.0 at a private URL. */
+export interface RssFeed {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  entries: number;
+  last_published_at: string | null;
+  /** The full private URL, token included, to subscribe to in a reader. */
+  url: string;
+  created_at: string;
+}
+
+export interface RssEntry {
+  id: string;
+  feed_id: string;
+  source_id: string;
+  guid: string;
+  title: string;
+  url: string;
+  /** Markdown. */
+  summary: string;
+  published_at: string;
+  revision: number;
+  /** Empty when the owner or the server published it. */
+  agent_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RssApp {
+  token: string;
+  feeds: RssFeed[];
+}
+
 export interface AgentInput {
   computer_id?: string;
   name?: string;
@@ -738,6 +782,26 @@ export const api = {
   turns: () => request<TurnRecord[]>("GET", "/api/turns"),
   rotateToken: (computerId: string) =>
     request<void>("POST", `/api/computers/${computerId}/token`),
+  apps: () => request<{ apps: App[] }>("GET", "/api/apps"),
+  setAppAgents: (app: string, agentIds: string[]) =>
+    request<App>("PUT", `/api/apps/${app}/agents`, { agent_ids: agentIds }),
+  rss: () => request<RssApp>("GET", "/api/apps/rss"),
+  regenerateRssToken: () =>
+    request<{ token: string }>("POST", "/api/apps/rss/token"),
+  createRssFeed: (f: { slug: string; title: string; description: string }) =>
+    request<RssFeed>("POST", "/api/apps/rss/feeds", f),
+  updateRssFeed: (id: string, f: { title?: string; description?: string }) =>
+    request<RssFeed>("PATCH", `/api/apps/rss/feeds/${id}`, f),
+  deleteRssFeed: (id: string) =>
+    request<void>("DELETE", `/api/apps/rss/feeds/${id}`),
+  rssEntries: (feedId: string) =>
+    request<{ entries: RssEntry[] }>(
+      "GET",
+      `/api/apps/rss/feeds/${feedId}/entries`,
+    ),
+  deleteRssEntry: (id: string) =>
+    request<void>("DELETE", `/api/apps/rss/entries/${id}`),
+
   connections: () => request<Connections>("GET", "/api/connections"),
   /** Where the browser goes to connect a Google account for a kind. */
   connectUrl: (kind: ConnectionKind, account = "") =>

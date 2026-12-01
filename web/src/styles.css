@@ -4857,3 +4857,138 @@ button.choice-arrow:disabled {
   padding: 8px 12px 12px;
   border-top: 1px solid var(--border);
 }
+
+/* Apps: one card per built-in app, with RSS feeds that fold open to entries. */
+.app-card > h3 {
+  margin-top: 8px;
+}
+
+.app-card .section-head {
+  margin-top: 8px;
+}
+
+.badge.on {
+  color: var(--ok);
+}
+
+.app-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.app-actions button.small {
+  height: 30px;
+  padding: 0 10px;
+}
+
+.icon-btn.danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.feed + .feed {
+  border-top: 1px solid var(--border);
+}
+
+.feed .group-row {
+  padding-left: 6px;
+}
+
+.feed-head {
+  flex: 1;
+  min-width: 200px;
+  height: auto;
+  padding: 4px 8px;
+  margin: -4px 0;
+  justify-content: flex-start;
+  gap: 8px;
+  background: transparent;
+  font-weight: 400;
+  text-align: left;
+}
+
+.feed-head:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.feed-chevron {
+  color: var(--fg-3);
+  transition: transform 0.15s;
+}
+
+.feed.open .feed-chevron {
+  transform: rotate(90deg);
+}
+
+.feed.open > .group-row {
+  background: var(--hover);
+}
+
+.feed .group-extra {
+  border-top: 1px solid var(--border);
+  padding-left: 36px;
+}
+
+.feed-desc {
+  margin: 0 0 8px;
+}
+
+.feed-edit {
+  margin: 8px;
+}
+
+.rss-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rss-entry {
+  padding: 8px 0;
+}
+
+.rss-entry + .rss-entry {
+  border-top: 1px solid var(--border);
+}
+
+.rss-entry-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.rss-entry-head a.row-title {
+  overflow-wrap: anywhere;
+}
+
+.rss-summary {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+
+.rss-summary summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.rss-summary p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .feed .group-extra {
+    padding-left: 14px;
+  }
+}

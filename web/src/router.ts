@@ -10,7 +10,8 @@ export type Route =
   | { name: "wiki"; path: string }
   | { name: "memory"; agentId: string; path: string }
   | { name: "search"; q: string }
-  | { name: "routines"; roomId: string };
+  | { name: "routines"; roomId: string }
+  | { name: "apps" };
 
 export function parseRoute(path: string, search = ""): Route {
   if (path === "/search")
@@ -18,6 +19,7 @@ export function parseRoute(path: string, search = ""): Route {
   const room = /^\/rooms\/([^/]+)$/.exec(path);
   if (room) return { name: "room", id: decodeURIComponent(room[1]) };
   if (path === "/settings") return { name: "settings" };
+  if (path === "/apps") return { name: "apps" };
   if (path === "/routines")
     return {
       name: "routines",
