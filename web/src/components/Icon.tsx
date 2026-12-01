@@ -27,6 +27,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  MessageCircleQuestionMark,
   MessageSquare,
   Monitor,
   PanelLeft,
@@ -87,6 +88,7 @@ const icons = {
   external: ExternalLink,
   image: Image,
   calendar: CalendarDays,
+  question: MessageCircleQuestionMark,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.

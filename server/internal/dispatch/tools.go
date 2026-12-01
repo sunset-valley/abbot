@@ -101,7 +101,7 @@ func toolsFor(t *turn, room store.Room, conns []store.AgentConnection) []Tool {
 	if !room.IsDM() {
 		out = append(out, noteTool, taskListTool, taskCreateTool, taskUpdateTool)
 	}
-	out = append(out, routineListTool, routineCreateTool, routineUpdateTool, routineDeleteTool)
+	out = append(out, askTool, routineListTool, routineCreateTool, routineUpdateTool, routineDeleteTool)
 	return append(out, connectionTools(conns)...)
 }
 
@@ -211,6 +211,8 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 			return "", err
 		}
 		return fmt.Sprintf("Updated #%d: %s.", task.Num, task.Status), nil
+	case "ask_owner":
+		return d.askOwner(ctx, t, args)
 	case "routine_list", "routine_create", "routine_update", "routine_delete":
 		return d.routineTool(ctx, t, room, agent, name, args)
 	}

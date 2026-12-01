@@ -19,18 +19,29 @@ const MailKeep = 700 * 24 * time.Hour
 const mailTime = "2006-01-02T15:04:05.000Z"
 
 // Card kinds.
-const CardGmail = "gmail"
+const (
+	CardGmail  = "gmail"
+	CardChoice = "choice"
+)
 
-// Card is a mail card an agent attached to its message. Items are a snapshot
-// taken when it was shown, so the card stays readable after the mail leaves
-// the cache; live state (unread, starred) comes from the cache.
+// Card is a card an agent attached to its message: a mail card (gmail) or a
+// card of questions for the owner (choice).
+//
+// A mail card's items are a snapshot taken when it was shown, so the card
+// stays readable after the mail leaves the cache; live state (unread,
+// starred) comes from the cache.
 type Card struct {
 	ID           string     `json:"id"`
 	Kind         string     `json:"kind"`
-	ConnectionID string     `json:"connection_id"`
-	Account      string     `json:"account"`
+	ConnectionID string     `json:"connection_id,omitempty"`
+	Account      string     `json:"account,omitempty"`
 	Title        string     `json:"title,omitempty"`
-	Items        []CardItem `json:"items"`
+	Items        []CardItem `json:"items,omitempty"`
+	// A choice card's questions, and the owner's answers once given, one
+	// per question.
+	Questions  []CardQuestion `json:"questions,omitempty"`
+	Answers    []CardAnswer   `json:"answers,omitempty"`
+	AnsweredAt *time.Time     `json:"answered_at,omitempty"`
 }
 
 // CardItem is one message on a mail card.
@@ -46,6 +57,9 @@ type CardItem struct {
 
 // Text is the card as plain text, for Slack and agents' history.
 func (c Card) Text() string {
+	if c.Kind == CardChoice {
+		return c.choiceText()
+	}
 	var b strings.Builder
 	title := c.Title
 	if title == "" {
@@ -63,6 +77,16 @@ func (c Card) Text() string {
 		}
 	}
 	return b.String()
+}
+
+// HasCard reports whether the message holds a card of that kind.
+func (m Message) HasCard(kind string) bool {
+	for _, c := range m.Cards {
+		if c.Kind == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // CardsText is the message's cards as plain text, or "".

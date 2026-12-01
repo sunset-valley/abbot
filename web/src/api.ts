@@ -126,8 +126,8 @@ export interface Message {
   error?: string;
   turn_id?: string;
   files: string[];
-  /** Mail cards an agent showed in this message. */
-  cards?: Card[];
+  /** Cards an agent showed in this message: mail or questions. */
+  cards?: AnyCard[];
   source?: "web" | "slack";
   /** False when the owner excluded it from memory. */
   memory: boolean;
@@ -151,6 +151,34 @@ export interface Card {
   title?: string;
   items: CardItem[];
 }
+
+/** A card of questions an agent asked the owner, one option each. */
+export interface ChoiceCard {
+  id: string;
+  kind: "choice";
+  title?: string;
+  questions: ChoiceQuestion[];
+  /** The owner's answers, one per question, once given. */
+  answers?: ChoiceAnswer[];
+  answered_at?: string;
+}
+
+export interface ChoiceQuestion {
+  question: string;
+  options: { label: string; description?: string }[];
+}
+
+/**
+ * An answer: an option's index, or the owner's own words (other). The
+ * server fills text with the option's label.
+ */
+export interface ChoiceAnswer {
+  option: number;
+  other?: boolean;
+  text: string;
+}
+
+export type AnyCard = Card | ChoiceCard;
 
 export interface CardItem {
   id: string;
@@ -617,6 +645,16 @@ export const api = {
     request<void>("DELETE", `/api/computers/${id}`),
   setMessageMemory: (id: string, memory: boolean) =>
     request<Message>("PATCH", `/api/messages/${id}`, { memory }),
+  answerCard: (
+    messageId: string,
+    cardId: string,
+    answers: { option: number; other?: boolean; text?: string }[],
+  ) =>
+    request<Message>(
+      "POST",
+      `/api/messages/${messageId}/cards/${cardId}/answer`,
+      { answers },
+    ),
   wikiStatus: () => request<WikiStatus>("GET", "/api/wiki/status"),
   tidyWiki: () => request<void>("POST", "/api/wiki/tidy"),
   setLibrarian: (agentId: string) =>
