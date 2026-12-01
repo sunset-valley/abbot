@@ -19,6 +19,8 @@ import (
 // reads the site's cookies from their Chrome and writes them into the agent
 // profile.
 
+const errDebuggingOff = "remote debugging is off in your Chrome: open chrome://inspect/#remote-debugging there and turn it on"
+
 // ownerChromeDir is the owner's own Chrome user data directory.
 func ownerChromeDir() (string, error) {
 	home, err := os.UserHomeDir()
@@ -41,7 +43,7 @@ func ownerChromeEndpoint() (string, error) {
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort"))
 	if err != nil {
-		return "", errors.New("your Chrome is not running with remote debugging on: open Chrome, go to chrome://inspect/#remote-debugging and turn it on")
+		return "", errors.New(errDebuggingOff)
 	}
 	return parseActivePort(string(data))
 }
@@ -141,6 +143,9 @@ func ImportCookies(ctx context.Context, chrome Chrome, domains []string) (int, e
 	}
 	owner, err := dialCDP(ctx, endpoint)
 	if err != nil {
+		if strings.Contains(err.Error(), "connection refused") {
+			return 0, errors.New(errDebuggingOff)
+		}
 		if strings.Contains(err.Error(), "403") {
 			return 0, errors.New("your Chrome refused the connection: run this in Terminal on this computer's own screen (not over SSH), and click Allow when Chrome asks")
 		}
