@@ -870,10 +870,17 @@ func TestContextSettingsRotateSessions(t *testing.T) {
 	if s := turn("two", "", 25000); s.Session != "s1" {
 		t.Fatalf("under the limit the session resumes: %q", s.Session)
 	}
-	// The last reply passed 20000 tokens: a new session with 2 recent messages.
+	// The last reply passed 20000 tokens: the session is compacted into a
+	// summary, written in that session and never shown in the conversation.
+	compact := daemon.expectStart()
+	if compact.Session != "s1" || !strings.Contains(compact.Prompt, "<summary>") {
+		t.Fatalf("compaction: %+v", compact)
+	}
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: compact.TurnID, Session: "s1", Text: "<summary>Said one and two.</summary>"})
+	// Then a new session from the summary and the recent messages.
 	s := turn("three", "s2", 5000)
-	if s.Session != "" || strings.Contains(s.Prompt, "owner: one") || !strings.Contains(s.Prompt, "ok two") || !strings.Contains(s.Prompt, "three") {
-		t.Fatalf("rotated start: session %q prompt %q", s.Session, s.Prompt)
+	if s.Session != "" || !strings.Contains(s.Prompt, "Said one and two.") || !strings.Contains(s.Prompt, "ok two") || !strings.Contains(s.Prompt, "three") {
+		t.Fatalf("compacted start: session %q prompt %q", s.Session, s.Prompt)
 	}
 	if s := turn("four", "", 5000); s.Session != "s2" {
 		t.Fatalf("the new session resumes: %q", s.Session)

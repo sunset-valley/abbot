@@ -100,8 +100,15 @@ settings (Settings → Context, stored in the `meta` table) bound it:
   gets.
 - **Token limit** (default 400,000; 0 turns it off): when a reply's input
   (input tokens plus cached input tokens, as the provider reports them)
-  reaches it, the session is not resumed and the agent's next reply starts a
-  new session with the recent messages. Providers report a reply's input
+  reaches it, the session is compacted. One more turn in that session
+  (not shown in the conversation) asks the agent to organize its own memory
+  and write a summary of the session. At the same time the librarian is
+  asked to organize the conversation into the wiki, as "Organize now" does.
+  The agent's next reply starts a new session with that summary and only
+  the last 10 messages word for word (more when more arrived unseen). If
+  compaction fails, the session is dropped anyway and the next one starts
+  from the previous summary, if any. "New session" starts over without a
+  summary, with the recent messages. Providers report a reply's input
   summed over every model call it made (one per tool step, each resending
   the system prompt, tool definitions and context), so it runs well above
   the context size; a fresh reply alone is about 10,000. The CLIs also

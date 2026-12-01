@@ -24,6 +24,7 @@ export type ServerEvent =
   | { type: "wiki.changed"; data: { job_id?: string; path?: string } }
   | { type: "memory.changed"; data: { agent_id: string; path: string } }
   | { type: "notes.changed"; data: { room_id: string } }
+  | { type: "context.changed"; data: { room_id: string } }
   | { type: "tasks.changed"; data: { room_id: string } }
   | { type: "routines.changed"; data: { room_id: string } }
   | { type: "room.deleted"; data: { room_id: string } };
@@ -44,6 +45,7 @@ const types = [
   "wiki.changed",
   "memory.changed",
   "notes.changed",
+  "context.changed",
   "tasks.changed",
   "room.deleted",
 ] as const;

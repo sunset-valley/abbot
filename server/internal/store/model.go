@@ -722,13 +722,17 @@ func (s *Store) MessagesAfter(ctx context.Context, roomID string, afterSeq int64
 type AgentRoomState struct {
 	ProviderSession string
 	LastSeenSeq     int64
+	// Summary is what the agent wrote of its last session before it was
+	// compacted; a new session starts from it. SaveAgentRoomState leaves it
+	// alone: set it with SetAgentRoomSummary.
+	Summary string
 }
 
 // GetAgentRoomState returns the state, or the zero value if none.
 func (s *Store) GetAgentRoomState(ctx context.Context, agentID, roomID string) (AgentRoomState, error) {
 	var st AgentRoomState
-	err := s.DB.QueryRowContext(ctx, `SELECT provider_session, last_seen_seq FROM agent_room_state WHERE agent_id = ? AND room_id = ?`, agentID, roomID).
-		Scan(&st.ProviderSession, &st.LastSeenSeq)
+	err := s.DB.QueryRowContext(ctx, `SELECT provider_session, last_seen_seq, summary FROM agent_room_state WHERE agent_id = ? AND room_id = ?`, agentID, roomID).
+		Scan(&st.ProviderSession, &st.LastSeenSeq, &st.Summary)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AgentRoomState{}, nil
 	}
@@ -761,6 +765,14 @@ func (s *Store) SaveAgentRoomState(ctx context.Context, agentID, roomID string, 
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO agent_room_state (agent_id, room_id, provider_session, last_seen_seq) VALUES (?, ?, ?, ?)
 		ON CONFLICT (agent_id, room_id) DO UPDATE SET provider_session = excluded.provider_session, last_seen_seq = excluded.last_seen_seq`,
 		agentID, roomID, st.ProviderSession, st.LastSeenSeq)
+	return err
+}
+
+// SetAgentRoomSummary stores the summary a new session starts from.
+func (s *Store) SetAgentRoomSummary(ctx context.Context, agentID, roomID, summary string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO agent_room_state (agent_id, room_id, summary) VALUES (?, ?, ?)
+		ON CONFLICT (agent_id, room_id) DO UPDATE SET summary = excluded.summary`,
+		agentID, roomID, summary)
 	return err
 }
 
