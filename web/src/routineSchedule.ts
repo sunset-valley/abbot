@@ -110,3 +110,60 @@ export function describeSchedule(cron: string, at?: string): string {
       return `cron ${cron}`;
   }
 }
+
+/** Formats a time in a zone, such as "Mon 1 Dec 08:00". */
+export function inZone(iso: string, tz: string) {
+  try {
+    return new Date(iso).toLocaleString([], {
+      timeZone: tz,
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return new Date(iso).toLocaleString();
+  }
+}
+
+/** "in 5 min", "in 3 h", "tomorrow 08:00", or a date: when a run is due. */
+export function untilRun(iso: string, tz: string, now = new Date()): string {
+  const t = new Date(iso);
+  const mins = Math.round((t.getTime() - now.getTime()) / 60000);
+  if (mins < 1) return "now";
+  if (mins < 60) return `in ${mins} min`;
+  if (mins < 12 * 60) return `in ${Math.round(mins / 60)} h`;
+  const day = (d: Date) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
+  const time = t.toLocaleTimeString([], {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  if (day(t) === day(now)) return `today ${time}`;
+  if (day(t) === day(new Date(now.getTime() + 864e5)))
+    return `tomorrow ${time}`;
+  return inZone(iso, tz);
+}
+
+export type RoutineState = "scheduled" | "done" | "failed" | "paused";
+
+/** Where a routine stands: due again, a one-off that has run, turned off
+ * after failing, or paused by hand. */
+export function routineState(
+  r: {
+    enabled: boolean;
+    at?: string;
+    failures: number;
+    next_runs: string[];
+  },
+  now = new Date(),
+): RoutineState {
+  if (r.enabled) return r.next_runs.length > 0 ? "scheduled" : "done";
+  if (r.failures >= 3) return "failed";
+  // A one-off turns itself off once its time has passed.
+  if (r.at && new Date(r.at) <= now) return "done";
+  return "paused";
+}

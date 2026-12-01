@@ -3,6 +3,7 @@ import {
   defaultSchedule,
   describeSchedule,
   fromSchedule,
+  routineState,
   toSchedule,
 } from "./routineSchedule";
 
@@ -38,5 +39,32 @@ describe("routine schedules", () => {
     expect(describeSchedule("0 8 * * 1-5")).toBe("weekdays at 08:00");
     expect(describeSchedule("0 9 * * 7")).toBe("Sundays at 09:00");
     expect(describeSchedule("15 9 1 * *")).toBe("cron 15 9 1 * *");
+  });
+});
+
+describe("routine state", () => {
+  const now = new Date("2026-11-30T12:00:00Z");
+  const base = { enabled: true, failures: 0, next_runs: [] as string[] };
+  it("tells scheduled, done, failed and paused apart", () => {
+    expect(
+      routineState({ ...base, next_runs: ["2026-12-01T08:00:00Z"] }, now),
+    ).toBe("scheduled");
+    expect(routineState(base, now)).toBe("done");
+    expect(routineState({ ...base, enabled: false, failures: 3 }, now)).toBe(
+      "failed",
+    );
+    expect(
+      routineState(
+        { ...base, enabled: false, at: "2026-11-29T08:00:00Z" },
+        now,
+      ),
+    ).toBe("done");
+    expect(
+      routineState(
+        { ...base, enabled: false, at: "2026-12-29T08:00:00Z" },
+        now,
+      ),
+    ).toBe("paused");
+    expect(routineState({ ...base, enabled: false }, now)).toBe("paused");
   });
 });
