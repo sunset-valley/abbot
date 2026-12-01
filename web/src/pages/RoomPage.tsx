@@ -66,7 +66,7 @@ function readPanel(saved?: boolean): boolean {
 }
 
 export function RoomPage({ roomId }: { roomId: string }) {
-  const { rooms, setRooms, agents, computers, loaded } = useData();
+  const { rooms, setRooms, agents, computers, loaded, refresh } = useData();
   const room = rooms.find((r) => r.id === roomId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -392,6 +392,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
     navigate("/", { replace: true });
   }
 
+  async function removeAgent(agent: Agent) {
+    setMenu(false);
+    const yes = await confirmDialog(
+      `Delete ${agent.name}? Its messages in rooms stay, but its direct messages, their files and its memory are deleted.`,
+      { danger: true },
+    );
+    if (!yes) return;
+    await api.deleteAgent(agent.id);
+    navigate("/", { replace: true });
+    await refresh();
+  }
+
   async function attach(list: FileList) {
     const names = Array.from(list).map((f) => f.name);
     for (const f of Array.from(list)) await api.uploadFile(roomId, f.name, f);
@@ -488,6 +500,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       ? "Agent, routines, context and files"
                       : "Agents, work, context and files"}
                   </button>
+                  {dmAgent && (
+                    <button
+                      role="menuitem"
+                      className="danger"
+                      onClick={() => void removeAgent(dmAgent)}
+                    >
+                      <Icon name="trash" />
+                      Delete agent
+                    </button>
+                  )}
                   {!dm && (
                     <>
                       <button role="menuitem" onClick={() => void rename()}>
