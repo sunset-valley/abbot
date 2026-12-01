@@ -220,7 +220,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return d.gmailTool(ctx, t, agent.Name, ofKind(conns, store.ConnGmail), name, args)
 	}
 	if strings.HasPrefix(name, ezbkPrefix) {
-		return d.ezbkTool(ctx, conns, name, args)
+		return d.ezbkTool(ctx, t, conns, name, args)
 	}
 	if strings.HasPrefix(name, "calendar_") {
 		return d.calendarTool(ctx, ofKind(conns, store.ConnCalendar), name, args)

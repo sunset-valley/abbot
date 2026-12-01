@@ -66,6 +66,34 @@ func (c Card) choiceText() string {
 // returns the message. The answers must already be checked against the
 // card's questions. It fails with ErrCardAnswered if the card has answers.
 func (s *Store) AnswerCard(ctx context.Context, messageID, cardID string, answers []CardAnswer, at time.Time) (Message, error) {
+	return s.EditCard(ctx, messageID, cardID, func(c *Card) error {
+		if c.Kind != CardChoice {
+			return ErrNotFound
+		}
+		if c.AnsweredAt != nil {
+			return ErrCardAnswered
+		}
+		at := at.UTC()
+		c.Answers, c.AnsweredAt = answers, &at
+		return nil
+	})
+}
+
+// EditCard changes one card of a message in a transaction, so concurrent
+// edits of the message's cards don't overwrite each other, and returns the
+// message. An error from edit leaves the card as it was.
+func (s *Store) EditCard(ctx context.Context, messageID, cardID string, edit func(*Card) error) (Message, error) {
+	return s.editCards(ctx, messageID, func(cards []Card) ([]Card, error) {
+		for i := range cards {
+			if cards[i].ID == cardID {
+				return cards, edit(&cards[i])
+			}
+		}
+		return nil, ErrNotFound
+	})
+}
+
+func (s *Store) editCards(ctx context.Context, messageID string, edit func([]Card) ([]Card, error)) (Message, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Message{}, err
@@ -82,20 +110,9 @@ func (s *Store) AnswerCard(ctx context.Context, messageID, cardID string, answer
 	if err := json.Unmarshal([]byte(raw), &cards); err != nil {
 		return Message{}, err
 	}
-	found := false
-	for i := range cards {
-		if cards[i].ID != cardID || cards[i].Kind != CardChoice {
-			continue
-		}
-		if cards[i].AnsweredAt != nil {
-			return Message{}, ErrCardAnswered
-		}
-		at := at.UTC()
-		cards[i].Answers, cards[i].AnsweredAt = answers, &at
-		found = true
-	}
-	if !found {
-		return Message{}, ErrNotFound
+	cards, err = edit(cards)
+	if err != nil {
+		return Message{}, err
 	}
 	b, err := json.Marshal(cards)
 	if err != nil {

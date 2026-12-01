@@ -145,31 +145,99 @@ func TestEzbkConnection(t *testing.T) {
 	}
 	finish(t2)
 
-	// Write access adds the rest, and arguments pass through.
+	// Write access adds the rest, which wait for the owner's approval.
 	e.do("PUT", "/api/connections/"+conn.ID+"/agents", map[string]any{"agents": []map[string]string{{"agent_id": mia.ID, "access": "write"}}}, nil)
 	t3 := turn("add it")
-	if out := call(t3, "ezbk_add_transaction", `{"amount":"5"}`); !strings.Contains(out, "done: add_transaction") {
-		t.Fatalf("write call: %s", out)
+	tools = turnTools(t3)
+	if !strings.Contains(tools, "ezbk_add_transaction") || !strings.Contains(tools, `"owner_summary"`) || !strings.Contains(tools, "only an approval writes") {
+		t.Fatalf("write tools: %s", tools)
+	}
+	adds := func() int {
+		ez.mu.Lock()
+		defer ez.mu.Unlock()
+		return len(ez.calls)
+	}
+	before := adds()
+	if out := call(t3, "ezbk_add_transaction", `{"amount":"5"}`); !strings.Contains(out, "owner_summary") {
+		t.Fatalf("no summary: %s", out)
+	}
+	if out := call(t3, "ezbk_add_transaction", `{"amount":"5","dry_run":true}`); !strings.Contains(out, "done: add_transaction") {
+		t.Fatalf("dry run: %s", out)
+	}
+	if adds() != before+1 {
+		t.Fatalf("dry run not forwarded")
+	}
+	if out := call(t3, "ezbk_add_transaction", `{"amount":"5","owner_summary":"Expense 5 USD · Coffee"}`); !strings.Contains(out, "Waiting for the owner's approval") {
+		t.Fatalf("held write: %s", out)
+	}
+	call(t3, "ezbk_add_transaction", `{"amount":"9","owner_summary":"Expense 9 USD · Lunch"}`)
+	if adds() != before+1 {
+		t.Fatalf("a held write reached ezBookkeeping")
+	}
+	finish(t3)
+	msgs := e.waitMessage(dm.ID, func(ms []store.Message) bool {
+		last := ms[len(ms)-1]
+		return last.Status == store.StatusComplete && len(last.Cards) == 2
+	})
+	reply := msgs[len(msgs)-1]
+	coffee, lunch := reply.Cards[0], reply.Cards[1]
+	if coffee.Kind != store.CardApproval || coffee.Status != store.ApprovalPending || coffee.Summary != "Expense 5 USD · Coffee" ||
+		string(coffee.Args) != `{"amount":"5"}` || coffee.Tool != "add_transaction" {
+		t.Fatalf("approval card %+v", coffee)
+	}
+	decide := func(card string, body map[string]any, out any) int {
+		return e.do("POST", "/api/messages/"+reply.ID+"/cards/"+card+"/decide", body, out)
+	}
+	if code := decide(coffee.ID, map[string]any{}, nil); code != http.StatusBadRequest {
+		t.Fatalf("no decision: %d", code)
+	}
+
+	// Rejecting tells the agent why and writes nothing.
+	var posted store.Message
+	if code := decide(lunch.ID, map[string]any{"approve": false, "note": "That was a refund"}, &posted); code != http.StatusCreated {
+		t.Fatalf("reject: %d", code)
+	}
+	if posted.AuthorKind != "owner" || !strings.Contains(posted.Body, "Rejected: Expense 9 USD · Lunch") || !strings.Contains(posted.Body, "That was a refund") {
+		t.Fatalf("reject message %q", posted.Body)
+	}
+	t4 := daemon.expectStart().TurnID
+	finish(t4)
+
+	// Approving runs the held call, without owner_summary.
+	if code := decide(coffee.ID, map[string]any{"approve": true}, &posted); code != http.StatusCreated {
+		t.Fatalf("approve: %d", code)
+	}
+	if !strings.Contains(posted.Body, "Approved and recorded: Expense 5 USD · Coffee") || !strings.Contains(posted.Body, "done: add_transaction") {
+		t.Fatalf("approve message %q", posted.Body)
 	}
 	ez.mu.Lock()
 	last := ez.calls[len(ez.calls)-1]
 	ez.mu.Unlock()
-	if last != `add_transaction {"amount":"5"}` {
+	if adds() != before+2 || last != `add_transaction {"amount":"5"}` {
 		t.Fatalf("forwarded %q", last)
 	}
+	if code := decide(coffee.ID, map[string]any{"approve": true}, nil); code != http.StatusConflict {
+		t.Fatalf("second decision: %d", code)
+	}
+	got, _ := e.store.GetMessage(t.Context(), reply.ID)
+	if got.Cards[0].Status != store.ApprovalDone || got.Cards[0].Result != "done: add_transaction" ||
+		got.Cards[1].Status != store.ApprovalRejected || got.Cards[1].Note != "That was a refund" {
+		t.Fatalf("decided cards %+v", got.Cards)
+	}
+	t5 := daemon.expectStart().TurnID
 
 	// A token the server stops taking marks the connection for reconnecting.
 	ez.mu.Lock()
 	ez.token = "rotated"
 	ez.mu.Unlock()
-	if out := call(t3, "ezbk_add_transaction", `{}`); !strings.Contains(out, "refused the token") {
+	if out := call(t5, "ezbk_query_all_accounts", `{}`); !strings.Contains(out, "refused the token") {
 		t.Fatalf("refused call: %s", out)
 	}
-	got, _ := e.store.GetConnection(t.Context(), conn.ID)
-	if got.Status != store.ConnReconnect {
-		t.Fatalf("status %q", got.Status)
+	gotConn, _ := e.store.GetConnection(t.Context(), conn.ID)
+	if gotConn.Status != store.ConnReconnect {
+		t.Fatalf("status %q", gotConn.Status)
 	}
-	finish(t3)
+	finish(t5)
 
 	// Saving a new token for the same URL keeps the connection and its grants.
 	var again store.Connection

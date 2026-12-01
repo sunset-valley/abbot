@@ -37,7 +37,11 @@ export const CONNECTION_KINDS: Record<
     label: "ezBookkeeping",
     icon: "wallet",
     path: "/settings/ezbookkeeping",
-    access: { "": "No access", read: "Read", write: "Read & record" },
+    access: {
+      "": "No access",
+      read: "Read",
+      write: "Read & record (after approval)",
+    },
   },
 };
 

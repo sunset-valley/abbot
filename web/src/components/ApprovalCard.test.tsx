@@ -1,0 +1,70 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { api, type ApprovalCard as Card } from "../api";
+import { ApprovalCard } from "./ApprovalCard";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const card: Card = {
+  id: "card_1",
+  kind: "approval",
+  title: "ezBookkeeping",
+  connection_id: "conn_1",
+  account: "https://bk.example.com/mcp",
+  tool: "add_transaction",
+  args: {
+    type: "expense",
+    amount: "129.59",
+    account_name: "Infini (USD)",
+    tags: ["fuel", "car"],
+  },
+  summary: "Expense 129.59 USD · Shell",
+  status: "pending",
+};
+
+test("previews the write and approves it", async () => {
+  const decide = vi.spyOn(api, "decideCard").mockResolvedValue({} as never);
+  render(<ApprovalCard card={card} messageId="msg_1" />);
+  expect(screen.getByText("Expense 129.59 USD · Shell")).toBeTruthy();
+  expect(screen.getByText("ezBookkeeping · Add transaction")).toBeTruthy();
+  expect(screen.getByText("Account name")).toBeTruthy();
+  expect(screen.getByText("Infini (USD)")).toBeTruthy();
+  expect(screen.getByText("fuel, car")).toBeTruthy();
+  fireEvent.click(screen.getByText("Approve"));
+  await vi.waitFor(() =>
+    expect(decide).toHaveBeenCalledWith("msg_1", "card_1", true, ""),
+  );
+});
+
+test("rejects with a reason", async () => {
+  const decide = vi.spyOn(api, "decideCard").mockResolvedValue({} as never);
+  render(<ApprovalCard card={card} messageId="msg_1" />);
+  fireEvent.click(screen.getByText("Reject…"));
+  fireEvent.change(screen.getByPlaceholderText(/Why/), {
+    target: { value: "It was a refund" },
+  });
+  fireEvent.click(screen.getByText("Reject"));
+  await vi.waitFor(() =>
+    expect(decide).toHaveBeenCalledWith(
+      "msg_1",
+      "card_1",
+      false,
+      "It was a refund",
+    ),
+  );
+});
+
+test("a decided card shows the outcome without buttons", () => {
+  render(
+    <ApprovalCard
+      card={{ ...card, status: "done", result: '{"success":true}' }}
+      messageId="msg_1"
+    />,
+  );
+  expect(screen.getByText("Recorded")).toBeTruthy();
+  expect(screen.getByText('{"success":true}')).toBeTruthy();
+  expect(screen.queryByText("Approve")).toBeNull();
+});

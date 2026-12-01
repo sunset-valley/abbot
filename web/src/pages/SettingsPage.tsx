@@ -893,7 +893,7 @@ const GOOGLE_COPY: Record<
     api: "",
     usage:
       "Agents with access get the ezBookkeeping tools in every conversation; a routine gets them only when its Connections box is ticked.",
-    risk: 'Agents are told to record only what you asked for or confirmed: give "record" only to agents you trust with your books.',
+    risk: "Every write (adding, changing or deleting a record) waits on a preview card in the conversation: nothing is written until you approve it there.",
   },
 };
 

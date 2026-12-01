@@ -20,8 +20,9 @@ const mailTime = "2006-01-02T15:04:05.000Z"
 
 // Card kinds.
 const (
-	CardGmail  = "gmail"
-	CardChoice = "choice"
+	CardGmail    = "gmail"
+	CardChoice   = "choice"
+	CardApproval = "approval"
 )
 
 // Card is a card an agent attached to its message: a mail card (gmail) or a
@@ -42,6 +43,15 @@ type Card struct {
 	Questions  []CardQuestion `json:"questions,omitempty"`
 	Answers    []CardAnswer   `json:"answers,omitempty"`
 	AnsweredAt *time.Time     `json:"answered_at,omitempty"`
+	// An approval card's write: a connection's tool call the server holds
+	// until the owner approves it (it then runs) or rejects it.
+	Tool      string          `json:"tool,omitempty"`
+	Args      json.RawMessage `json:"args,omitempty"`
+	Summary   string          `json:"summary,omitempty"`
+	Status    string          `json:"status,omitempty"`
+	Result    string          `json:"result,omitempty"`
+	Note      string          `json:"note,omitempty"` // the owner's reason for rejecting
+	DecidedAt *time.Time      `json:"decided_at,omitempty"`
 }
 
 // CardItem is one message on a mail card.
@@ -57,8 +67,11 @@ type CardItem struct {
 
 // Text is the card as plain text, for Slack and agents' history.
 func (c Card) Text() string {
-	if c.Kind == CardChoice {
+	switch c.Kind {
+	case CardChoice:
 		return c.choiceText()
+	case CardApproval:
+		return c.approvalText()
 	}
 	var b strings.Builder
 	title := c.Title
@@ -100,19 +113,9 @@ func (m Message) CardsText() string {
 
 // AddMessageCard attaches a card to a message and returns the message.
 func (s *Store) AddMessageCard(ctx context.Context, id string, c Card) (Message, error) {
-	m, err := s.GetMessage(ctx, id)
-	if err != nil {
-		return Message{}, err
-	}
-	m.Cards = append(m.Cards, c)
-	b, err := json.Marshal(m.Cards)
-	if err != nil {
-		return Message{}, err
-	}
-	if _, err := s.DB.ExecContext(ctx, `UPDATE messages SET cards = ? WHERE id = ?`, string(b), id); err != nil {
-		return Message{}, err
-	}
-	return m, nil
+	return s.editCards(ctx, id, func(cards []Card) ([]Card, error) {
+		return append(cards, c), nil
+	})
 }
 
 // MailAttachment names a file attached to a cached message.
