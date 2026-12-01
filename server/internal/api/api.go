@@ -679,7 +679,8 @@ func (s *server) updateAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a)
 }
 
-// deleteAgent removes the agent, its DM (by cascade) and the DM's files.
+// deleteAgent removes the agent, its DM (by cascade) and the DM's files,
+// here and in each botd's local copy.
 func (s *server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	dm, dmErr := s.Store.FindDM(r.Context(), id)
@@ -688,6 +689,8 @@ func (s *server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if dmErr == nil {
+		// Stop the DM's replies and drop each botd's local copy of it.
+		s.Dispatcher.RoomDeleted(dm.ID)
 		if err := s.Files.RemoveRoom(dm.ID); err != nil {
 			s.Logger.Warn("dm.files_remove_failed", "room_id", dm.ID, "error", err)
 		}

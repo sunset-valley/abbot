@@ -1153,3 +1153,37 @@ func TestDeleteRoom(t *testing.T) {
 		t.Fatalf("delete dm: %d", code)
 	}
 }
+
+// TestDeleteAgentDropsDM: deleting an agent tells botd to drop its DM's
+// local copy, like a deleted room.
+func TestDeleteAgentDropsDM(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var agent store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &agent)
+	var dm store.Room
+	e.do("GET", "/api/agents/"+agent.ID+"/dm", nil, &dm)
+	if code := e.do("DELETE", "/api/agents/"+agent.ID, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("delete agent: %d", code)
+	}
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, data, err := daemon.conn.Read(ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("no room.deleted: %v", err)
+		}
+		var env protocol.Envelope
+		json.Unmarshal(data, &env)
+		if env.Type != protocol.TypeRoomDeleted {
+			continue
+		}
+		var m protocol.RoomDeleted
+		json.Unmarshal(env.Data, &m)
+		if m.RoomID != dm.ID {
+			t.Fatalf("room.deleted for %s, want %s", m.RoomID, dm.ID)
+		}
+		return
+	}
+}
