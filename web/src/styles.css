@@ -1670,6 +1670,152 @@ a.mail-gmail:hover {
   background: var(--sel);
 }
 
+/* Comments on a selected passage: the menu over the selection, the
+   comment box, and the tray of comments above the composer. */
+::highlight(comment-draft) {
+  background: color-mix(in srgb, var(--link) 28%, transparent);
+}
+
+.sel-pop {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--pop);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--pop-shadow);
+}
+
+.sel-pop > button {
+  height: 30px;
+  gap: 6px;
+  padding: 0 10px;
+  background: transparent;
+  font-weight: 500;
+  font-size: 13px;
+  border-radius: 8px;
+}
+
+.sel-pop > button:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+.sel-pop.editing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: min(360px, calc(100vw - 16px));
+  padding: 10px 10px 8px;
+  border-radius: 14px;
+}
+
+.sel-pop textarea {
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  resize: none;
+  font-size: 14px;
+  line-height: 20px;
+  min-height: 44px;
+  max-height: 160px;
+  outline: none;
+}
+
+.sel-pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sel-pop-foot .meta {
+  font-size: 11.5px;
+}
+
+.sel-add {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+
+.sel-add:disabled {
+  background: var(--sel);
+  color: var(--fg-3);
+  opacity: 1;
+}
+
+.comment-tray {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.comment-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.comment-chip-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.comment-chip-quote {
+  padding-left: 8px;
+  border-left: 2px solid var(--input);
+  color: var(--fg-3);
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.comment-chip-body {
+  font-size: 13.5px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.comment-chip-x {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-3);
+}
+
+.comment-chip-x:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--fg);
+}
+
 /* Room panel */
 .side-panel {
   width: 360px;

@@ -11,6 +11,10 @@ import { Composer } from "../components/Composer";
 import { MailPreview } from "../components/MailPreview";
 import { FilePreview, type PreviewTarget } from "../components/PreviewPane";
 import { MessageView } from "../components/MessageView";
+import {
+  SelectionComment,
+  type QuoteComment,
+} from "../components/SelectionComment";
 import { RoomFiles } from "../components/RoomFiles";
 import { RoomMembers } from "../components/RoomMembers";
 import { RoomMemory } from "../components/RoomMemory";
@@ -93,6 +97,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [away, setAway] = useState(false);
   const [readUpTo, setReadUpTo] = useState(saved.read ?? 0);
   const [menu, setMenu] = useState(false);
+  const [comments, setComments] = useState<QuoteComment[]>([]);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -653,6 +658,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
               })}
             </div>
           </div>
+          {!room.archived && (
+            <SelectionComment
+              root={listRef}
+              onAdd={(c) =>
+                setComments((cs) => [...cs, { ...c, id: crypto.randomUUID() }])
+              }
+            />
+          )}
           {error && (
             <p className="error center" style={{ margin: 8 }}>
               {error}
@@ -683,6 +696,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   (m) => m.status === "streaming" && !!m.agent_id,
                 )}
                 onAttach={attach}
+                comments={comments}
+                onRemoveComment={(id) =>
+                  setComments((cs) => cs.filter((c) => c.id !== id))
+                }
+                onSent={() => setComments([])}
                 dm={dm}
                 roomName={room.name}
               />

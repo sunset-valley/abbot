@@ -279,6 +279,7 @@ export function MessageView({
     return (
       <article
         data-seq={m.seq}
+        data-author={m.author_name}
         className={`message from-owner status-${m.status}${cont ? " cont" : ""}`}
       >
         <div className="msg-col">
@@ -292,6 +293,8 @@ export function MessageView({
   return (
     <article
       data-seq={m.seq}
+      data-author={m.author_name}
+      data-agent={m.agent_id ?? undefined}
       className={`message from-agent status-${m.status}${cont ? " cont" : ""}`}
     >
       <div className="msg-col">
