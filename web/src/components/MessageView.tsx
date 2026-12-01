@@ -256,6 +256,34 @@ export function MessageView({
     </div>
   );
 
+  // The owner's attachments come first, like a photo sent with a caption.
+  const files = m.files.length > 0 && (
+    <div className="file-chips">
+      {m.files.map((f) =>
+        isOwner && imageFile.test(f) ? (
+          <button
+            key={f}
+            className="chip image-chip"
+            onClick={() => onOpenFile(f)}
+            title={`Open ${f}`}
+          >
+            <img src={fileUrl(m.room_id, f)} alt={f} loading="lazy" />
+          </button>
+        ) : (
+          <button
+            key={f}
+            className="chip"
+            onClick={() => onOpenFile(f)}
+            title={`Open ${f}`}
+          >
+            <Icon name="file" />
+            <span>{f}</span>
+          </button>
+        ),
+      )}
+    </div>
+  );
+
   const extras = (
     <>
       {m.status === "streaming" && (
@@ -284,32 +312,7 @@ export function MessageView({
           )}
         </div>
       )}
-      {m.files.length > 0 && (
-        <div className="file-chips">
-          {m.files.map((f) =>
-            isOwner && imageFile.test(f) ? (
-              <button
-                key={f}
-                className="chip image-chip"
-                onClick={() => onOpenFile(f)}
-                title={`Open ${f}`}
-              >
-                <img src={fileUrl(m.room_id, f)} alt={f} loading="lazy" />
-              </button>
-            ) : (
-              <button
-                key={f}
-                className="chip"
-                onClick={() => onOpenFile(f)}
-                title={`Open ${f}`}
-              >
-                <Icon name="file" />
-                <span>{f}</span>
-              </button>
-            ),
-          )}
-        </div>
-      )}
+      {!isOwner && files}
       {m.cards?.map((c) =>
         c.kind === "choice" ? (
           <ChoiceCard key={c.id} card={c} messageId={m.id} />
@@ -345,6 +348,7 @@ export function MessageView({
         className={`message from-owner status-${m.status}${cont ? " cont" : ""}`}
       >
         <div className="msg-col">
+          {files}
           {body}
           {extras}
           {foot}

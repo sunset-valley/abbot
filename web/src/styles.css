@@ -995,6 +995,7 @@ button.pill:hover:not(:disabled) {
 
 /* Cards (approvals, choices, mail) and file chips need more air than
    the 6px between a message's own lines. */
+.msg-col > .file-chips + .owner-bubble,
 .msg-col > .bubble + :is(.approval-card, .choice-card, .mail-card, .file-chips),
 .msg-col
   > .owner-bubble

@@ -205,7 +205,9 @@ export function Composer({
 
   function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     const pasted = Array.from(e.clipboardData.files);
-    if (!pasted.length || !canAttach) return;
+    // Office apps put a picture of copied text next to it: paste the text.
+    if (!pasted.length || !canAttach || e.clipboardData.getData("text/plain"))
+      return;
     e.preventDefault();
     stage(pasted);
   }

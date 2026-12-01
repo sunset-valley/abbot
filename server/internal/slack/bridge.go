@@ -548,7 +548,9 @@ func (b *Bridge) finish(ctx context.Context, m store.Message) {
 			b.markDirty(m.ID) // retry on the next tick
 		}
 	}
-	if m.Status != store.StatusComplete {
+	// Only an agent's files are shared; the owner's attachments are named
+	// in the post (see Render).
+	if m.Status != store.StatusComplete || m.AuthorKind != "agent" {
 		return
 	}
 	// message.updated also fires for later changes (such as "Forget");
