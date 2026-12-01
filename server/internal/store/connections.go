@@ -11,6 +11,9 @@ import (
 const (
 	ConnGmail    = "gmail"
 	ConnCalendar = "gcal" // Google Calendar
+	// ConnEzbk is an ezBookkeeping server, reached through its MCP endpoint:
+	// Account holds the endpoint's URL and AccessToken the owner's token.
+	ConnEzbk = "ezbk"
 )
 
 // Connection statuses.
@@ -30,7 +33,7 @@ const (
 type Connection struct {
 	ID           string    `json:"id"`
 	Kind         string    `json:"kind"`
-	Account      string    `json:"account"` // the Google account's email address
+	Account      string    `json:"account"` // the Google account's email address, or an ezBookkeeping MCP URL
 	RefreshToken string    `json:"-"`
 	AccessToken  string    `json:"-"`
 	ExpiresAt    time.Time `json:"-"`
