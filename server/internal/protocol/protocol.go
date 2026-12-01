@@ -22,10 +22,11 @@ const (
 
 // Message types sent by the server.
 const (
-	TypeTurnStart  = "turn.start"  // TurnStart
-	TypeTurnCancel = "turn.cancel" // TurnCancel
-	TypeBrowser    = "browser"     // Browser
-	TypeToken      = "token"       // Token
+	TypeTurnStart   = "turn.start"   // TurnStart
+	TypeTurnCancel  = "turn.cancel"  // TurnCancel
+	TypeBrowser     = "browser"      // Browser
+	TypeToken       = "token"        // Token
+	TypeRoomDeleted = "room.deleted" // RoomDeleted
 )
 
 // Browser actions.
@@ -130,6 +131,12 @@ type TurnAgent struct {
 // TurnCancel stops a running turn.
 type TurnCancel struct {
 	TurnID string `json:"turn_id"`
+}
+
+// RoomDeleted tells botd a room was deleted, so it removes its local copy
+// of the room's files and memory.
+type RoomDeleted struct {
+	RoomID string `json:"room_id"`
 }
 
 // TurnSession reports the provider session ID as soon as it is known.

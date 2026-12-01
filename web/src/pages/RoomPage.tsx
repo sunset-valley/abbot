@@ -18,7 +18,8 @@ import { RoomTasks } from "../components/RoomTasks";
 import { RoomRoutines } from "../components/RoomRoutines";
 import { useData } from "../data";
 import { subscribe } from "../events";
-import { promptDialog } from "../components/Dialog";
+import { confirmDialog, promptDialog } from "../components/Dialog";
+import { navigate } from "../router";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
@@ -158,6 +159,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
       switch (e.type) {
         case "ready":
           void load();
+          break;
+        case "room.deleted":
+          if (e.data.room_id === roomId) navigate("/", { replace: true });
           break;
         case "message.created":
           if (e.data.room_id !== roomId) return;
@@ -375,6 +379,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
     );
   }
 
+  async function remove() {
+    setMenu(false);
+    if (!room) return;
+    const yes = await confirmDialog(
+      `Delete ${room.name}? Its conversation, files, notes, tasks and routines are deleted for good. What the wiki already remembered from it stays.`,
+      { danger: true },
+    );
+    if (!yes) return;
+    await api.deleteRoom(room.id);
+    setRooms((rs) => rs.filter((r) => r.id !== room.id));
+    navigate("/", { replace: true });
+  }
+
   async function attach(list: FileList) {
     const names = Array.from(list).map((f) => f.name);
     for (const f of Array.from(list)) await api.uploadFile(roomId, f.name, f);
@@ -483,6 +500,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       >
                         <Icon name="archive" />
                         {room.archived ? "Unarchive" : "Archive"}
+                      </button>
+                      <button
+                        role="menuitem"
+                        className="danger"
+                        onClick={() => void remove()}
+                      >
+                        <Icon name="trash" />
+                        Delete
                       </button>
                     </>
                   )}

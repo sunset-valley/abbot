@@ -754,6 +754,10 @@ button.pill:hover:not(:disabled) {
   gap: 10px;
 }
 
+.menu button.danger {
+  color: var(--danger);
+}
+
 .menu button:hover:not(:disabled),
 .menu a:hover {
   background: var(--hover);

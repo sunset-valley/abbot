@@ -47,7 +47,14 @@ type Daemon struct {
 
 	mu      sync.Mutex
 	conn    *websocket.Conn
-	running map[string]context.CancelFunc
+	running map[string]*runningTurn // turn ID -> running turn
+}
+
+// runningTurn is a turn botd is working on.
+type runningTurn struct {
+	stop   context.CancelFunc
+	roomID string
+	done   chan struct{} // closed once the turn has exited
 }
 
 // Run connects and reconnects with backoff until ctx ends or the token is
@@ -99,7 +106,7 @@ func (d *Daemon) session(ctx context.Context) error {
 	conn.SetReadLimit(4 << 20)
 	d.mu.Lock()
 	d.conn = conn
-	d.running = map[string]context.CancelFunc{}
+	d.running = map[string]*runningTurn{}
 	d.mu.Unlock()
 	d.Logger.Info("botd.connected", "server", pairing.ServerURL)
 
@@ -108,8 +115,8 @@ func (d *Daemon) session(ctx context.Context) error {
 		sessCancel()
 		d.mu.Lock()
 		// The server fails these turns when the connection drops, so stop them.
-		for _, stop := range d.running {
-			stop()
+		for _, t := range d.running {
+			t.stop()
 		}
 		d.conn = nil
 		d.mu.Unlock()
@@ -146,10 +153,15 @@ func (d *Daemon) session(ctx context.Context) error {
 			var m protocol.TurnCancel
 			if json.Unmarshal(env.Data, &m) == nil {
 				d.mu.Lock()
-				if stop := d.running[m.TurnID]; stop != nil {
-					stop()
+				if t := d.running[m.TurnID]; t != nil {
+					t.stop()
 				}
 				d.mu.Unlock()
+			}
+		case protocol.TypeRoomDeleted:
+			var m protocol.RoomDeleted
+			if json.Unmarshal(env.Data, &m) == nil {
+				go d.removeRoom(m.RoomID)
 			}
 		}
 	}
@@ -487,6 +499,40 @@ func RoomDir(home, roomID, agentID string) (string, error) {
 	return filepath.Join(home, "rooms", roomID, agentID), nil
 }
 
+// removeRoom deletes the local copy of a deleted room: every agent's folder
+// of its files and the room's memory. Turns still running there are stopped
+// first, and the folder goes once they have exited.
+func (d *Daemon) removeRoom(roomID string) {
+	if !safeID.MatchString(roomID) {
+		return
+	}
+	d.mu.Lock()
+	var waits []chan struct{}
+	for _, t := range d.running {
+		if t.roomID == roomID {
+			t.stop()
+			waits = append(waits, t.done)
+		}
+	}
+	d.mu.Unlock()
+	timeout := time.After(time.Minute)
+wait:
+	for _, w := range waits {
+		select {
+		case <-w:
+		case <-timeout:
+			d.Logger.Warn("botd.room_remove_waited", "room_id", roomID)
+			break wait
+		}
+	}
+	dir := filepath.Join(d.Home, "rooms", roomID)
+	if err := os.RemoveAll(dir); err != nil {
+		d.Logger.Warn("botd.room_remove_failed", "room_id", roomID, "error", err)
+		return
+	}
+	d.Logger.Info("botd.room_removed", "room_id", roomID)
+}
+
 // syncRoomMemory writes the room's brief and notes into the read-only
 // ~/.bot/rooms/<room>/memory/ and returns the folder, or false for a DM or
 // when it could not be fetched.
@@ -563,16 +609,25 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 		ws.Endpoint = "/api/daemon/wiki/jobs/" + m.JobID + "/files"
 	}
 	turnCtx, cancel := context.WithCancel(ctx)
+	run := &runningTurn{stop: cancel, done: make(chan struct{})}
+	if !wiki {
+		// A librarian job reading a deleted room is left to finish: what
+		// it files outlives the room.
+		run.roomID = m.RoomID
+	}
 	d.mu.Lock()
-	d.running[m.TurnID] = cancel
+	d.running[m.TurnID] = run
 	d.mu.Unlock()
 
 	go func() {
 		defer func() {
 			cancel()
 			d.mu.Lock()
-			delete(d.running, m.TurnID)
+			if d.running[m.TurnID] == run {
+				delete(d.running, m.TurnID)
+			}
 			d.mu.Unlock()
+			close(run.done)
 		}()
 		log := d.Logger.With("turn_id", m.TurnID, "agent", m.Agent.Name, "provider", p.Name())
 		log.Info("botd.turn_started")

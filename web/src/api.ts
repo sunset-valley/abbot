@@ -482,6 +482,8 @@ export const api = {
     id: string,
     patch: { name?: string; archived?: boolean; brief?: string },
   ) => request<Room>("PATCH", `/api/rooms/${id}`, patch),
+  /** Deletes a room with its conversation, files and memory. */
+  deleteRoom: (id: string) => request<void>("DELETE", `/api/rooms/${id}`),
   notes: (roomId: string) =>
     request<Note[]>("GET", `/api/rooms/${roomId}/notes`),
   addNote: (roomId: string, body: string) =>

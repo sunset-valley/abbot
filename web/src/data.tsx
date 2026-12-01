@@ -84,6 +84,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           }),
         );
       }
+      if (e.type === "room.deleted") {
+        setRooms((rs) => rs.filter((r) => r.id !== e.data.room_id));
+      }
       if (e.type === "computer.updated") {
         // Online state flips locally; provider details need a refetch.
         setComputers((cs) =>
