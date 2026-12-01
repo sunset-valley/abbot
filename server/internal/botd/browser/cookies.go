@@ -90,6 +90,23 @@ func cookieParam(c cookie) cookie {
 	return p
 }
 
+// missingCookies names the wanted cookies (by domain, path and name) that
+// have is missing or holds with another value.
+func missingCookies(want, have []cookie) []string {
+	key := func(c cookie) string { return fmt.Sprint(c["domain"], c["path"], "|", c["name"]) }
+	got := map[string]any{}
+	for _, c := range have {
+		got[key(c)] = c["value"]
+	}
+	var missing []string
+	for _, c := range want {
+		if v, ok := got[key(c)]; !ok || v != c["value"] {
+			missing = append(missing, fmt.Sprint(c["name"], " (", c["domain"], ")"))
+		}
+	}
+	return missing
+}
+
 // NormalizeDomains lowercases the domains and drops schemes, paths and
 // leading dots, so "https://x.com/home" becomes "x.com".
 func NormalizeDomains(args []string) ([]string, error) {
@@ -158,6 +175,16 @@ func ImportCookies(ctx context.Context, chrome Chrome, domains []string) (int, e
 	defer agent.close()
 	if err := agent.call(ctx, "", "Storage.setCookies", map[string]any{"cookies": params}, nil); err != nil {
 		return 0, fmt.Errorf("write the agent browser's cookies: %w", err)
+	}
+	// Chrome drops cookies it rejects without an error, so read them back.
+	var back struct {
+		Cookies []cookie `json:"cookies"`
+	}
+	if err := agent.call(ctx, "", "Storage.getCookies", nil, &back); err != nil {
+		return 0, fmt.Errorf("check the agent browser's cookies: %w", err)
+	}
+	if missing := missingCookies(params, back.Cookies); len(missing) > 0 {
+		return 0, fmt.Errorf("the agent browser did not keep %d of %d cookies: %s", len(missing), len(params), strings.Join(missing, ", "))
 	}
 	return len(params), nil
 }

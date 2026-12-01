@@ -45,3 +45,14 @@ func TestParseActivePort(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestMissingCookies(t *testing.T) {
+	want := []cookie{{"name": "auth_token", "domain": ".x.com", "path": "/", "value": "a"}, {"name": "ct0", "domain": ".x.com", "path": "/", "value": "b"}}
+	have := []cookie{{"name": "ct0", "domain": ".x.com", "path": "/", "value": "b"}, {"name": "auth_token", "domain": ".x.com", "path": "/", "value": "old"}}
+	if got := missingCookies(want, have); !reflect.DeepEqual(got, []string{"auth_token (.x.com)"}) {
+		t.Fatalf("%v", got)
+	}
+	if got := missingCookies(want, want); got != nil {
+		t.Fatalf("%v", got)
+	}
+}
