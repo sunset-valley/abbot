@@ -463,7 +463,7 @@ func (d *Dispatcher) start(t *turn) {
 	}
 	t.messageID = msg.ID
 	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: msg})
-	if err := d.store.CreateTurn(ctx, t.id, room.ID, agent.ID, msg.ID); err != nil {
+	if err := d.store.CreateTurn(ctx, t.id, room.ID, agent.ID, msg.ID, agent.Model); err != nil {
 		d.unqueue(t.tasks)
 		d.fail(t, store.StatusFailed, "Could not record the turn.")
 		return

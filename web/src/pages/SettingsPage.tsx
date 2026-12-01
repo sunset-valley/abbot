@@ -10,8 +10,6 @@ import {
   type ConnectionKind,
   type Connections,
   type WikiStatus,
-  type AgentUsage,
-  type TurnRecord,
   type ContextSettings,
   type RoutineSettings,
 } from "../api";
@@ -29,6 +27,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { WikiPage } from "./WikiPage";
 import { MemoryPage, memoryUrl } from "./MemoryPage";
 import { ROUTINE_SETTINGS_ID, RoutinesPage } from "./RoutinesPage";
+import { UsagePage } from "./UsagePage";
 import { browserZone, clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
 import {
@@ -208,7 +207,7 @@ export function SettingsPage({
                 <RoutinesSection />
               </>
             )}
-            {section === "usage" && <ActivitySection />}
+            {section === "usage" && <UsagePage />}
             {section === "gmail" && <GoogleSection key="gmail" kind="gmail" />}
             {section === "calendar" && <GoogleSection key="gcal" kind="gcal" />}
             {section === "ezbookkeeping" && <EzbkSection />}
@@ -380,99 +379,6 @@ function NotificationsSection() {
             </div>
           )}
         </div>
-      )}
-    </>
-  );
-}
-
-function tokens(n: number) {
-  return n >= 1_000_000
-    ? `${(n / 1_000_000).toFixed(1)}M`
-    : n >= 1000
-      ? `${(n / 1000).toFixed(1)}k`
-      : String(n);
-}
-
-function ActivitySection() {
-  const { agents, rooms } = useData();
-  const [usage, setUsage] = useState<AgentUsage[]>([]);
-  const [turns, setTurns] = useState<TurnRecord[]>([]);
-
-  const load = useCallback(() => {
-    api.usage().then(setUsage, () => undefined);
-    api.turns().then(setTurns, () => undefined);
-  }, []);
-  useEffect(() => {
-    load();
-    return subscribe((e) => {
-      if (e.type === "message.updated" && e.data.author_kind === "agent")
-        load();
-    });
-  }, [load]);
-
-  const agent = (id: string) => agents.find((a) => a.id === id);
-  const name = (id: string) => agent(id)?.name ?? "removed agent";
-  const room = (id: string) => rooms.find((r) => r.id === id)?.name ?? "";
-  return (
-    <>
-      <PageHead title="Usage">Turns and tokens per agent.</PageHead>
-      {usage.length === 0 ? (
-        <p className="muted">No turns yet.</p>
-      ) : (
-        <div className="group">
-          {usage.map((u) => {
-            const a = agent(u.agent_id);
-            return (
-              <div className="group-row" key={u.agent_id}>
-                {a && <AgentAvatar agent={a} size={32} />}
-                <span className="row-text">
-                  <span className="row-title">{name(u.agent_id)}</span>
-                  <span className="row-sub">
-                    {u.turns} turns{u.failed > 0 && ` · ${u.failed} failed`}
-                    {u.last_at && ` · last ${shortTime(u.last_at)}`}
-                  </span>
-                </span>
-                <span className="meta num">
-                  {tokens(u.input_tokens)} in
-                  <br />
-                  {tokens(u.output_tokens)} out
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {turns.length > 0 && (
-        <section className="settings-section">
-          <h3>Recent activity</h3>
-          <div className="group activity-log scroll">
-            {turns.map((t) => (
-              <div className="group-row" key={t.id} style={{ minHeight: 0 }}>
-                <span className="row-text">
-                  <span className="small">
-                    <strong style={{ fontWeight: 500 }}>
-                      {name(t.agent_id)}
-                    </strong>{" "}
-                    in {room(t.room_id)} · {t.status}
-                    {t.usage?.input_tokens != null &&
-                      ` · ${tokens(t.usage.input_tokens)} in · ${tokens(t.usage.output_tokens ?? 0)} out`}
-                  </span>
-                  {t.tools.length > 0 && (
-                    <span className="row-sub trunc">
-                      used {t.tools.join(", ")}
-                    </span>
-                  )}
-                </span>
-                <span
-                  className="meta"
-                  title={new Date(t.created_at).toLocaleString()}
-                >
-                  {shortTime(t.created_at)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
     </>
   );

@@ -781,10 +781,11 @@ func (s *Store) SetAgentRoomSummary(ctx context.Context, agentID, roomID, summar
 	return err
 }
 
-// CreateTurn records a running turn.
-func (s *Store) CreateTurn(ctx context.Context, id, roomID, agentID, messageID string) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO turns (id, room_id, agent_id, message_id, status, created_at) VALUES (?, ?, ?, ?, 'running', ?)`,
-		id, roomID, agentID, messageID, now())
+// CreateTurn records a running turn on a model (empty for the provider's
+// default).
+func (s *Store) CreateTurn(ctx context.Context, id, roomID, agentID, messageID, model string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO turns (id, room_id, agent_id, message_id, model, status, created_at) VALUES (?, ?, ?, ?, ?, 'running', ?)`,
+		id, roomID, agentID, messageID, model, now())
 	return err
 }
 
