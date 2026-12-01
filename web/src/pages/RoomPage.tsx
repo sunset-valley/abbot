@@ -28,7 +28,7 @@ import { navigate } from "../router";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
-import { foldQuietRuns } from "../routineRuns";
+import { visibleDivider, visibleMessages } from "../routineRuns";
 import {
   readRoomView,
   saveRoomView,
@@ -158,7 +158,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       if (!keep.length) setHasMore(more);
       setMembers(agents);
       if (first) {
-        setDividerAt(unreadAfter(msgs, saved.read));
+        setDividerAt(unreadAfter(visibleMessages(msgs), saved.read));
         setMessagesLoaded(true);
       }
     } catch (err) {
@@ -189,7 +189,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
             markOnReply.current = false;
             revealOnShow.current = true;
             setDividerAt(
-              unreadAfter([...messagesRef.current, e.data], readRef.current),
+              unreadAfter(
+                visibleMessages([...messagesRef.current, e.data]),
+                readRef.current,
+              ),
             );
           }
           setMessages((ms) =>
@@ -465,10 +468,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     id
       ? (agents.find((a) => a.id === id) ?? members.find((a) => a.id === id))
       : undefined;
-  const unreadBelow = messages.filter(
+  // Quiet routine runs (nothing new) never show in the room.
+  const shown = visibleMessages(messages);
+  const unreadBelow = shown.filter(
     (m) => m.seq > readUpTo && m.author_kind !== "owner",
   ).length;
-  const folds = foldQuietRuns(messages, dividerAt);
+  const divider = visibleDivider(shown, dividerAt);
   // In a DM the send button takes the agent's color.
   const tint = dmAgent ? bubbleColor(agentColor(dmAgent)) : undefined;
   const tintStyle = tint
@@ -602,7 +607,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   Load earlier messages
                 </button>
               )}
-              {messages.length === 0 && (
+              {shown.length === 0 && (
                 <div className="empty" style={{ margin: "18vh auto 0" }}>
                   {dmAgent ? (
                     <AgentAvatar agent={dmAgent} size={44} />
@@ -623,9 +628,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
                   </p>
                 </div>
               )}
-              {messages.map((m, i) => {
-                const prev = messages[i - 1];
-                const folded = folds.hidden.has(m.id);
+              {shown.map((m, i) => {
+                const prev = shown[i - 1];
                 const newDay =
                   !prev ||
                   new Date(prev.created_at).toDateString() !==
@@ -645,25 +649,22 @@ export function RoomPage({ roomId }: { roomId: string }) {
                         {dayLabel(m.created_at)} {clock(m.created_at)}
                       </div>
                     )}
-                    {!folded && (
-                      <MessageView
-                        message={m}
-                        runs={folds.runs.get(m.id)}
-                        tool={tools[m.id]}
-                        agent={agentOf(m.agent_id)}
-                        cont={cont}
-                        onOpenFile={openFile}
-                        onOpenMail={(card, id) =>
-                          setPreview({ kind: "mail", card, id })
-                        }
-                        openMail={
-                          preview?.kind === "mail"
-                            ? { cardId: preview.card.id, id: preview.id }
-                            : undefined
-                        }
-                      />
-                    )}
-                    {m.seq === dividerAt && i < messages.length - 1 && (
+                    <MessageView
+                      message={m}
+                      tool={tools[m.id]}
+                      agent={agentOf(m.agent_id)}
+                      cont={cont}
+                      onOpenFile={openFile}
+                      onOpenMail={(card, id) =>
+                        setPreview({ kind: "mail", card, id })
+                      }
+                      openMail={
+                        preview?.kind === "mail"
+                          ? { cardId: preview.card.id, id: preview.id }
+                          : undefined
+                      }
+                    />
+                    {m.seq === divider && (
                       <div className="unread-divider" role="separator">
                         <span>New since you left</span>
                       </div>

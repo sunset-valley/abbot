@@ -136,7 +136,7 @@ export interface Message {
    * routine) and its reply.
    */
   routine_id?: string;
-  /** A routine run that found nothing new. */
+  /** A routine run that found nothing new; the room hides it. */
   quiet?: boolean;
   created_at: string;
   updated_at: string;

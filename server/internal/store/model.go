@@ -551,8 +551,8 @@ type Message struct {
 	Source     string   `json:"source"` // web or slack, for owner messages
 	Memory     bool     `json:"memory"` // false: the librarian skips it
 	// RoutineID marks a routine run's trigger (a system message named after
-	// the routine, holding its prompt) and reply. Quiet runs found nothing new: the web app folds them into one
-	// line, and they are left out of notifications, Slack and agents' history.
+	// the routine, holding its prompt) and reply. Quiet runs found nothing new: the web app hides them,
+	// and they are left out of notifications, Slack and agents' history.
 	RoutineID string    `json:"routine_id,omitempty"`
 	Quiet     bool      `json:"quiet,omitempty"`
 	CreatedAt time.Time `json:"created_at"`

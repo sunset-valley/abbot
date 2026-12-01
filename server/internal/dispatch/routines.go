@@ -759,6 +759,16 @@ func isNothingNew(text string) bool {
 	return strings.Trim(lines[len(lines)-1], " \t\r`*_.\"'") == NothingNew
 }
 
+// quietRun reports a run with nothing to show: it said NOTHING_NEW, or it
+// posted no text, files or cards at all. Quiet runs stay in the routine's
+// run history but are hidden in the room.
+func quietRun(text string, files, cards int) bool {
+	if isNothingNew(text) {
+		return true
+	}
+	return text == "" && files == 0 && cards == 0
+}
+
 // routineReply is what a run posts: the text after its last tool call when
 // botd sent it, since the text before is commentary on the work in progress
 // ("opening the bookmarks page now"), not a report.
@@ -772,7 +782,11 @@ func routineReply(m protocol.TurnDone) string {
 func (d *Dispatcher) routineComplete(t *turn, m protocol.TurnDone) {
 	ctx := context.Background()
 	text := routineReply(m)
-	quiet := isNothingNew(text)
+	cards := 0
+	if cur, err := d.store.GetMessage(ctx, t.messageID); err == nil {
+		cards = len(cur.Cards)
+	}
+	quiet := quietRun(text, len(m.Files), cards)
 	if quiet {
 		for _, id := range []string{t.triggerID, t.messageID} {
 			d.store.SetMessageQuiet(ctx, id)

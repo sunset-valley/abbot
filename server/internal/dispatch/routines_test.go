@@ -56,6 +56,25 @@ func TestIsNothingNew(t *testing.T) {
 	}
 }
 
+func TestQuietRun(t *testing.T) {
+	for _, c := range []struct {
+		text         string
+		files, cards int
+		want         bool
+	}{
+		{"NOTHING_NEW", 0, 0, true},
+		{"Checked.\nNOTHING_NEW", 0, 0, true},
+		{"", 0, 0, true},
+		{"", 1, 0, false},
+		{"", 0, 1, false},
+		{"Two new mails.", 0, 0, false},
+	} {
+		if got := quietRun(c.text, c.files, c.cards); got != c.want {
+			t.Errorf("quietRun(%q, %d, %d) = %v", c.text, c.files, c.cards, got)
+		}
+	}
+}
+
 func TestRoutineReply(t *testing.T) {
 	if got := routineReply(protocol.TurnDone{Text: "Opening.\n\nTwo new.", Final: "Two new."}); got != "Two new." {
 		t.Errorf("final: %q", got)

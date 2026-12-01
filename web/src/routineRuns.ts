@@ -1,57 +1,28 @@
 import type { Message } from "./api";
 
-// Repeated quiet routine runs ("nothing new") fold into one line. Only
-// runs of the same routine that follow each other on the same day fold
-// together: any other message, a run that found something, or a new day
-// starts a fresh line. The unread divider also ends a fold, so it still
-// sits right after the last run the owner had seen.
+// A routine run that found nothing new (it replied NOTHING_NEW or posted
+// nothing) is quiet: its trigger and reply stay on the server, in the
+// routine's run history, but the room does not show them at all.
 
-export interface QuietFolds {
-  /** The first trigger of each fold, keyed by id, with every trigger in it. */
-  runs: Map<string, Message[]>;
-  /** Triggers drawn inside an earlier fold's line, not on their own. */
-  hidden: Set<string>;
-}
+export const isQuietRun = (m: Message) => !!m.routine_id && !!m.quiet;
 
-const isQuietTrigger = (m: Message) =>
-  !!m.routine_id && m.author_kind === "system" && !!m.quiet;
+/** The messages the room shows: everything but quiet routine runs. */
+export const visibleMessages = (messages: Message[]) =>
+  messages.filter((m) => !isQuietRun(m));
 
-// A quiet run's reply never shows; it does not break a fold.
-const isQuietReply = (m: Message) =>
-  !!m.routine_id && m.author_kind !== "system" && !!m.quiet;
-
-const day = (m: Message) => new Date(m.created_at).toDateString();
-
-export function foldQuietRuns(
-  messages: Message[],
-  breakAfter?: number | null,
-): QuietFolds {
-  const runs = new Map<string, Message[]>();
-  const hidden = new Set<string>();
-  let open: Message[] | null = null;
-  for (const m of messages) {
-    if (isQuietTrigger(m)) {
-      const first = open?.[0];
-      if (
-        open &&
-        first &&
-        first.routine_id === m.routine_id &&
-        day(first) === day(m)
-      ) {
-        open.push(m);
-        hidden.add(m.id);
-      } else {
-        open = [m];
-        runs.set(m.id, open);
-      }
-    } else if (!(
-      open &&
-      isQuietReply(m) &&
-      m.routine_id === open[0]?.routine_id
-    )) {
-      open = null;
-    }
-    if (breakAfter != null && m.seq === breakAfter) open = null;
+/**
+ * Where the unread divider goes among the visible messages: after the last
+ * one at or before dividerAt, and only when a visible message follows it.
+ */
+export function visibleDivider(
+  visible: Message[],
+  dividerAt: number | null,
+): number | null {
+  if (dividerAt == null) return null;
+  let at: number | null = null;
+  for (const m of visible) {
+    if (m.seq <= dividerAt) at = m.seq;
+    else return at;
   }
-  return { runs, hidden };
+  return null;
 }
