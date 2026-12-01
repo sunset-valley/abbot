@@ -2,29 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, type Routine } from "../api";
 import { subscribe } from "../events";
 import { navigate } from "../router";
-import { inZone, routineSchedule, routinesUrl } from "../pages/RoutinesPage";
+import { routineSchedule, routinesUrl } from "../pages/RoutinesPage";
+import { routineState, untilRun } from "../routineSchedule";
 import { Icon } from "./Icon";
-
-/** "in 5 min", "in 3 h", "tomorrow 08:00", or a date: when a run is due. */
-export function untilRun(iso: string, tz: string, now = new Date()): string {
-  const t = new Date(iso);
-  const mins = Math.round((t.getTime() - now.getTime()) / 60000);
-  if (mins < 1) return "now";
-  if (mins < 60) return `in ${mins} min`;
-  if (mins < 12 * 60) return `in ${Math.round(mins / 60)} h`;
-  const day = (d: Date) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
-  const time = t.toLocaleTimeString([], {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  if (day(t) === day(now)) return `today ${time}`;
-  if (day(t) === day(new Date(now.getTime() + 864e5)))
-    return `tomorrow ${time}`;
-  return inZone(iso, tz);
-}
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -96,11 +76,9 @@ export function RoomRoutines({ roomId }: { roomId: string }) {
         <ul className="routine-cards">
           {routines.map((r) => {
             const next = r.enabled ? r.next_runs[0] : undefined;
-            const failed = !r.enabled && r.failures >= 3;
-            // A one-off turns itself off once its time has passed.
-            const done =
-              (r.enabled && !next) ||
-              (!!r.at && !r.enabled && !failed && new Date(r.at) <= new Date());
+            const state = routineState(r);
+            const failed = state === "failed";
+            const done = state === "done";
             return (
               <li
                 key={r.id}

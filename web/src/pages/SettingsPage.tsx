@@ -28,7 +28,7 @@ import { AGENT_COLORS, AgentAvatar, agentColor } from "../components/Avatar";
 import { Icon, type IconName } from "../components/Icon";
 import { WikiPage } from "./WikiPage";
 import { MemoryPage, memoryUrl } from "./MemoryPage";
-import { RoutinesPage } from "./RoutinesPage";
+import { ROUTINE_SETTINGS_ID, RoutinesPage } from "./RoutinesPage";
 import { browserZone, clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
 import {
@@ -623,7 +623,7 @@ function RoutinesSection() {
       (!follow && saved.timezone !== tz) ||
       String(saved.budget) !== budget);
   return (
-    <section className="settings-section">
+    <section className="settings-section" id={ROUTINE_SETTINGS_ID}>
       <h3>Schedule and budget</h3>
       <form
         className="group"
