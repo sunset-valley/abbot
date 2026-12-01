@@ -1616,24 +1616,73 @@ button.group-row {
 .agent-connections {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .conn-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 10px;
+  min-height: 36px;
 }
 
-.conn-row .icon {
-  color: var(--fg-2);
+.conn-icon {
   flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--muted);
+  color: var(--fg-2);
 }
 
-.conn-row select {
-  width: auto;
-  max-width: 55%;
+.conn-kind {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.conn-row .row-sub {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* A quiet pill select: the native control with our own chevron. */
+.conn-access {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.conn-access select {
+  width: 112px;
+  height: 28px;
+  padding: 0 26px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sel);
+  color: var(--fg-3);
+  font-size: 12px;
+  font-weight: 500;
+  appearance: none;
+  cursor: pointer;
+}
+
+.conn-access.on select {
+  color: var(--fg);
+}
+
+.conn-access select:hover {
+  background: var(--input);
+}
+
+.conn-access .icon {
+  position: absolute;
+  right: 8px;
+  color: var(--fg-3);
+  pointer-events: none;
 }
 
 .warn-text {

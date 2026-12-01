@@ -25,13 +25,13 @@ export const CONNECTION_KINDS: Record<
     label: "Gmail",
     icon: "mail",
     path: "/settings/gmail",
-    access: { "": "No access", read: "Read", write: "Read, send & organize" },
+    access: { "": "No access", read: "Read", write: "Read & send" },
   },
   gcal: {
     label: "Google Calendar",
     icon: "calendar",
     path: "/settings/calendar",
-    access: { "": "No access", read: "Read", write: "Read & edit events" },
+    access: { "": "No access", read: "Read", write: "Read & edit" },
   },
 };
 
@@ -130,27 +130,38 @@ export function AgentConnections({
         const kind = CONNECTION_KINDS[c.kind];
         return (
           <div className="conn-row" key={c.id}>
-            <Icon name={kind.icon} size={16} />
-            <span className="row-text">
-              <span className="trunc">{c.account}</span>
-              <span className="row-sub">{kind.label}</span>
-              {!ok && (
-                <span className="row-sub warn-text">Needs reconnecting</span>
-              )}
+            <span className="conn-icon">
+              <Icon name={kind.icon} size={15} />
             </span>
-            <select
-              value={access}
-              onChange={(e) =>
-                onSetAccess(c, agentId, e.target.value as ConnectionAccess | "")
-              }
-              aria-label={`${agentName}'s access to ${kind.label} of ${c.account}`}
-            >
-              {ACCESS_LEVELS.map((v) => (
-                <option key={v} value={v}>
-                  {kind.access[v]}
-                </option>
-              ))}
-            </select>
+            <span className="row-text">
+              <span className="conn-kind">{kind.label}</span>
+              <span
+                className={`row-sub trunc${ok ? "" : " warn-text"}`}
+                title={c.account}
+              >
+                {ok ? c.account : `Needs reconnecting · ${c.account}`}
+              </span>
+            </span>
+            <span className={`conn-access${access ? " on" : ""}`}>
+              <select
+                value={access}
+                onChange={(e) =>
+                  onSetAccess(
+                    c,
+                    agentId,
+                    e.target.value as ConnectionAccess | "",
+                  )
+                }
+                aria-label={`${agentName}'s access to ${kind.label} of ${c.account}`}
+              >
+                {ACCESS_LEVELS.map((v) => (
+                  <option key={v} value={v}>
+                    {kind.access[v]}
+                  </option>
+                ))}
+              </select>
+              <Icon name="chevronDown" size={13} />
+            </span>
           </div>
         );
       })}

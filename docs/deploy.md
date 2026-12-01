@@ -62,11 +62,11 @@ your own in Google Cloud:
 4. Set on the server: `BOT_GOOGLE_CLIENT_ID`, `BOT_GOOGLE_CLIENT_SECRET` and
    `BOT_PUBLIC_URL=https://bot.ihugo.cc`. Redeploy.
 5. In the web app, Settings → Gmail → Connect Gmail, sign in and allow
-   access. Then choose each agent's access: none, Read, or Read, send &
-   organize. Routines that should use Gmail need their Connections box
+   access. Then choose each agent's access: none, Read, or Read & send
+   (which also covers labeling and archiving). Routines that should use Gmail need their Connections box
    ticked.
 6. For the calendar, Settings → Calendar → Connect Google Calendar, then
-   each agent's access: none, Read, or Read & edit events. Calendar times
+   each agent's access: none, Read, or Read & edit. Calendar times
    use the time zone in Settings → Routines (UTC until set), so set yours. A daily recap or
    a preview of tomorrow is a routine with its Connections box ticked, for
    example at 21:00: "Summarize what I did today from my calendar and list
