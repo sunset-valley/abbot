@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentAvatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { errorMessage, type Agent } from "../api";
+import { formatComments, type QuoteComment } from "./SelectionComment";
 
 // mentionQuery returns the partial name after an "@" right before the caret,
 // or null when the caret is not in a mention. Names may contain spaces, so
@@ -41,6 +42,31 @@ export function mentionsAny(body: string, agents: Agent[]): boolean {
   return false;
 }
 
+/**
+ * compose builds the message to send: the comments as quotes, then the
+ * text. In a room, a message that @mentions no one is addressed to the
+ * agents whose messages it comments on.
+ */
+export function compose(
+  text: string,
+  comments: QuoteComment[],
+  agents: Agent[],
+  dm?: boolean,
+): string {
+  const parts = [formatComments(comments), text.trim()].filter(Boolean);
+  let body = parts.join("\n\n");
+  if (!body || dm || mentionsAny(body, agents)) return body;
+  const names = [
+    ...new Set(
+      comments
+        .map((c) => agents.find((a) => a.id === c.agentId)?.name)
+        .filter((n): n is string => !!n),
+    ),
+  ];
+  if (names.length) body = `${names.map((n) => `@${n}`).join(" ")}\n\n${body}`;
+  return body;
+}
+
 const mac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad/.test(navigator.platform);
@@ -53,6 +79,9 @@ export function Composer({
   onAttach,
   dm,
   roomName,
+  comments = [],
+  onRemoveComment,
+  onSent,
 }: {
   agents: Agent[];
   /**
@@ -67,6 +96,11 @@ export function Composer({
   /** In a DM the agent answers every message, so no mentions are needed. */
   dm?: boolean;
   roomName: string;
+  /** Comments on selected passages, sent before the text. */
+  comments?: QuoteComment[];
+  onRemoveComment?: (id: string) => void;
+  /** Called after a send succeeds. */
+  onSent?: () => void;
 }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -98,11 +132,9 @@ export function Composer({
   }
 
   const query = dm ? null : mentionQuery(text, caret);
+  const body = compose(text, comments, agents, dm);
   const unaddressed =
-    !dm &&
-    agents.length > 0 &&
-    text.trim() !== "" &&
-    !mentionsAny(text, agents);
+    !dm && agents.length > 0 && body !== "" && !mentionsAny(body, agents);
   const suggestions = useMemo(
     () =>
       query === null
@@ -127,7 +159,6 @@ export function Composer({
   }
 
   async function submit(interrupt: boolean) {
-    const body = text.trim();
     if (!body || sending) return;
     setSending(true);
     setError("");
@@ -135,6 +166,7 @@ export function Composer({
       await onSend(body, interrupt && !!busy);
       setText("");
       setCaret(0);
+      onSent?.();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -186,6 +218,29 @@ export function Composer({
           ))}
         </ul>
       )}
+      {comments.length > 0 && (
+        <ul className="comment-tray" aria-label="Comments to send">
+          {comments.map((c) => (
+            <li key={c.id} className="comment-chip">
+              <div className="comment-chip-text">
+                <span className="comment-chip-quote" title={c.quote}>
+                  {c.quote}
+                </span>
+                <span className="comment-chip-body">{c.comment}</span>
+              </div>
+              <button
+                type="button"
+                className="comment-chip-x"
+                aria-label="Remove comment"
+                title="Remove"
+                onClick={() => onRemoveComment?.(c.id)}
+              >
+                <Icon name="x" size={13} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="composer-box">
         <button
           type="button"
@@ -208,7 +263,11 @@ export function Composer({
           ref={ref}
           rows={1}
           aria-label={`Message ${roomName}`}
-          placeholder={`Message ${roomName}`}
+          placeholder={
+            comments.length
+              ? "Add a message, or send the comments"
+              : `Message ${roomName}`
+          }
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -224,7 +283,7 @@ export function Composer({
           type="button"
           className="send"
           onClick={() => void submit(true)}
-          disabled={sending || !text.trim()}
+          disabled={sending || !body}
           aria-label="Send"
           title={
             busy
@@ -244,7 +303,7 @@ export function Composer({
           : unaddressed
             ? "No @mention: no agent will reply to this."
             : note ||
-              (text
+              (body
                 ? busy
                   ? `Enter to interrupt the reply and send, ${queueKey} to queue`
                   : "Enter to send, Shift+Enter for a new line"
