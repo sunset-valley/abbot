@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentAvatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { errorMessage, type Agent } from "../api";
@@ -67,6 +67,45 @@ export function compose(
   return body;
 }
 
+/**
+ * attachmentPath is where a file sent with a message goes in the room
+ * files: uploads/<name>, numbered (photo-2.png) past the paths taken.
+ */
+export function attachmentPath(name: string, taken: Set<string>): string {
+  const clean =
+    name
+      .replace(/[\\/\u0000-\u001f]+/g, "_")
+      .trim()
+      .replace(/^\.+/, "")
+      .slice(-80)
+      .replace(/^\.+/, "") || "file";
+  const dot = clean.lastIndexOf(".");
+  const [base, ext] =
+    dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ""];
+  let p = `uploads/${clean}`;
+  for (let i = 2; taken.has(p); i++) p = `uploads/${base}-${i}${ext}`;
+  return p;
+}
+
+/** A file picked to send with the next message. */
+interface Staged {
+  id: number;
+  file: File;
+  /** An object URL for an image's thumbnail. */
+  preview?: string;
+}
+
+let stagedSeq = 0;
+
+function formatSize(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const maxFiles = 20;
+const maxFileSize = 50 * 1024 * 1024;
+
 const mac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad/.test(navigator.platform);
@@ -76,7 +115,7 @@ export function Composer({
   agents,
   onSend,
   busy,
-  onAttach,
+  canAttach = true,
   dm,
   roomName,
   comments = [],
@@ -85,14 +124,15 @@ export function Composer({
 }: {
   agents: Agent[];
   /**
-   * Sends the message. interrupt asks to stop the replies in progress of
-   * the agents it wakes instead of queueing it behind them.
+   * Sends the message with the files picked for it. interrupt asks to stop
+   * the replies in progress of the agents it wakes instead of queueing it
+   * behind them.
    */
-  onSend: (body: string, interrupt: boolean) => Promise<void>;
+  onSend: (body: string, interrupt: boolean, files: File[]) => Promise<void>;
   /** An agent is replying in the room right now. */
   busy?: boolean;
-  /** Uploads files into the room; returns a note to show. */
-  onAttach?: (files: FileList) => Promise<string>;
+  /** Files can be sent with a message. */
+  canAttach?: boolean;
   /** In a DM the agent answers every message, so no mentions are needed. */
   dm?: boolean;
   roomName: string;
@@ -107,7 +147,7 @@ export function Composer({
   const [active, setActive] = useState(0);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const [note, setNote] = useState("");
+  const [staged, setStaged] = useState<Staged[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -119,22 +159,62 @@ export function Composer({
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
 
-  async function attach(list: FileList | null) {
-    if (!list?.length || !onAttach) return;
-    setError("");
-    try {
-      setNote(await onAttach(list));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      if (fileInput.current) fileInput.current.value = "";
-    }
+  // Free the thumbnails when the composer goes away.
+  const stagedRef = useRef(staged);
+  stagedRef.current = staged;
+  useEffect(
+    () => () =>
+      stagedRef.current.forEach(
+        (s) => s.preview && URL.revokeObjectURL(s.preview),
+      ),
+    [],
+  );
+
+  function stage(list: FileList | File[] | null) {
+    const picked = Array.from(list ?? []);
+    if (fileInput.current) fileInput.current.value = "";
+    if (!picked.length || !canAttach) return;
+    const tooBig = picked.filter((f) => f.size > maxFileSize);
+    const ok = picked.filter((f) => f.size <= maxFileSize);
+    const room = Math.max(0, maxFiles - staged.length);
+    const added = ok.slice(0, room).map((file) => ({
+      id: ++stagedSeq,
+      file,
+      preview: file.type.startsWith("image/")
+        ? URL.createObjectURL(file)
+        : undefined,
+    }));
+    setStaged((s) => [...s, ...added]);
+    setError(
+      tooBig.length
+        ? `${tooBig.map((f) => f.name).join(", ")}: files are limited to 50 MB.`
+        : ok.length > room
+          ? `Send at most ${maxFiles} files at once.`
+          : "",
+    );
+    ref.current?.focus();
+  }
+
+  function unstage(id: number) {
+    setStaged((s) => {
+      const gone = s.find((x) => x.id === id);
+      if (gone?.preview) URL.revokeObjectURL(gone.preview);
+      return s.filter((x) => x.id !== id);
+    });
+  }
+
+  function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = Array.from(e.clipboardData.files);
+    if (!pasted.length || !canAttach) return;
+    e.preventDefault();
+    stage(pasted);
   }
 
   const query = dm ? null : mentionQuery(text, caret);
   const body = compose(text, comments, agents, dm);
+  const canSend = body !== "" || staged.length > 0;
   const unaddressed =
-    !dm && agents.length > 0 && body !== "" && !mentionsAny(body, agents);
+    !dm && agents.length > 0 && canSend && !mentionsAny(body, agents);
   const suggestions = useMemo(
     () =>
       query === null
@@ -159,13 +239,19 @@ export function Composer({
   }
 
   async function submit(interrupt: boolean) {
-    if (!body || sending) return;
+    if (!canSend || sending) return;
     setSending(true);
     setError("");
     try {
-      await onSend(body, interrupt && !!busy);
+      await onSend(
+        body,
+        interrupt && !!busy,
+        staged.map((s) => s.file),
+      );
       setText("");
       setCaret(0);
+      staged.forEach((s) => s.preview && URL.revokeObjectURL(s.preview));
+      setStaged([]);
       onSent?.();
     } catch (err) {
       setError(errorMessage(err));
@@ -242,13 +328,50 @@ export function Composer({
         </ul>
       )}
       <div className="composer-box">
+        {staged.length > 0 && (
+          <ul className="attach-tray" aria-label="Files to send">
+            {staged.map((s) => (
+              <li
+                key={s.id}
+                className={`attach-chip${s.preview ? " image" : ""}`}
+                title={s.file.name}
+              >
+                {s.preview ? (
+                  <img src={s.preview} alt={s.file.name} />
+                ) : (
+                  <>
+                    <span className="attach-icon">
+                      <Icon name="file" size={16} />
+                    </span>
+                    <span className="attach-text">
+                      <span className="attach-name">{s.file.name}</span>
+                      <span className="attach-size">
+                        {formatSize(s.file.size)}
+                      </span>
+                    </span>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="attach-x"
+                  aria-label={`Remove ${s.file.name}`}
+                  title="Remove"
+                  onClick={() => unstage(s.id)}
+                  disabled={sending}
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <button
           type="button"
           className="icon-btn"
-          aria-label="Add files to the room"
-          title="Add files to the room"
+          aria-label="Attach files"
+          title="Attach files or images"
           onClick={() => fileInput.current?.click()}
-          disabled={!onAttach}
+          disabled={!canAttach || sending}
         >
           <Icon name="plus" />
         </button>
@@ -257,7 +380,7 @@ export function Composer({
           type="file"
           multiple
           hidden
-          onChange={(e) => void attach(e.target.files)}
+          onChange={(e) => stage(e.target.files)}
         />
         <textarea
           ref={ref}
@@ -274,16 +397,16 @@ export function Composer({
             setCaret(e.target.selectionStart);
             setActive(0);
             setError("");
-            setNote("");
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
         <button
           type="button"
           className="send"
           onClick={() => void submit(true)}
-          disabled={sending || !body}
+          disabled={sending || !canSend}
           aria-label="Send"
           title={
             busy
@@ -302,14 +425,15 @@ export function Composer({
           ? error
           : unaddressed
             ? "No @mention: no agent will reply to this."
-            : note ||
-              (body
+            : sending && staged.length
+              ? `Uploading ${staged.length === 1 ? "1 file" : `${staged.length} files`}…`
+              : canSend
                 ? busy
                   ? `Enter to interrupt the reply and send, ${queueKey} to queue`
                   : "Enter to send, Shift+Enter for a new line"
                 : !dm && agents.length
                   ? `@${agents[0].name} to ask an agent`
-                  : "")}
+                  : ""}
       </div>
     </div>
   );

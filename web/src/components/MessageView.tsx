@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type Agent, type Card, type Message } from "../api";
+import { api, fileUrl, type Agent, type Card, type Message } from "../api";
 import { clock } from "../time";
 import { AgentAvatar, agentColor } from "./Avatar";
 import { Icon } from "./Icon";
@@ -30,6 +30,8 @@ export function roomFileFromHref(
     return null;
   return decodeURIComponent(href.replace(/^\.\//, ""));
 }
+
+const imageFile = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
 
 // Long owner messages fold to this height, like a pasted brief in Claude.
 const FOLD_PX = 240;
@@ -284,17 +286,28 @@ export function MessageView({
       )}
       {m.files.length > 0 && (
         <div className="file-chips">
-          {m.files.map((f) => (
-            <button
-              key={f}
-              className="chip"
-              onClick={() => onOpenFile(f)}
-              title={`Open ${f}`}
-            >
-              <Icon name="file" />
-              <span>{f}</span>
-            </button>
-          ))}
+          {m.files.map((f) =>
+            isOwner && imageFile.test(f) ? (
+              <button
+                key={f}
+                className="chip image-chip"
+                onClick={() => onOpenFile(f)}
+                title={`Open ${f}`}
+              >
+                <img src={fileUrl(m.room_id, f)} alt={f} loading="lazy" />
+              </button>
+            ) : (
+              <button
+                key={f}
+                className="chip"
+                onClick={() => onOpenFile(f)}
+                title={`Open ${f}`}
+              >
+                <Icon name="file" />
+                <span>{f}</span>
+              </button>
+            ),
+          )}
         </div>
       )}
       {m.cards?.map((c) =>

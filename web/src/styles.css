@@ -1285,6 +1285,24 @@ button.pill:hover:not(:disabled) {
   gap: 8px;
 }
 
+.from-owner .file-chips {
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+
+.chip.image-chip {
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.chip.image-chip img {
+  display: block;
+  max-width: 240px;
+  max-height: 180px;
+  object-fit: cover;
+}
+
 .chip {
   height: auto;
   min-height: 40px;
@@ -1605,6 +1623,93 @@ a.mail-gmail:hover {
 
 .composer-box:focus-within {
   border-color: var(--input);
+}
+
+.attach-tray {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: 0;
+  padding: 2px 2px 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.attach-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  max-width: 220px;
+  padding: 0 28px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.attach-chip.image {
+  width: 56px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.attach-chip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attach-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--sel);
+  color: var(--fg-2);
+}
+
+.attach-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attach-name {
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attach-size {
+  font-size: 11.5px;
+  color: var(--fg-3);
+}
+
+.attach-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+
+.attach-chip:not(.image) .attach-x {
+  background: transparent;
+  color: var(--fg-3);
 }
 
 .composer-box textarea {

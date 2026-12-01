@@ -387,14 +387,30 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request) {
 		// Interrupt stops the replies in progress of the agents the
 		// message wakes, instead of queueing it after them.
 		Interrupt bool `json:"interrupt"`
+		// Files are room files sent with the message, uploaded first.
+		Files []string `json:"files"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
 	body := strings.TrimSpace(req.Body)
-	if body == "" || len(body) > 100_000 {
+	if body == "" && len(req.Files) == 0 || len(body) > 100_000 {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "message must be 1 to 100000 characters")
 		return
+	}
+	if len(req.Files) > 20 {
+		writeError(w, http.StatusBadRequest, "INVALID_FILES", "attach at most 20 files")
+		return
+	}
+	var attached []string
+	for _, p := range req.Files {
+		fh, f, err := s.Files.Open(room.ID, p)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_FILES", "no room file "+p)
+			return
+		}
+		fh.Close()
+		attached = append(attached, f.Path)
 	}
 	if room.Archived {
 		writeError(w, http.StatusConflict, "ROOM_ARCHIVED", "the room is archived")
@@ -403,11 +419,7 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request) {
 	if room.IsDM() && s.refuseSystemAgent(w, r.Context(), room.AgentID) {
 		return
 	}
-	post := s.Dispatcher.PostOwnerMessage
-	if req.Interrupt {
-		post = s.Dispatcher.PostOwnerInterrupting
-	}
-	m, err := post(r.Context(), room.ID, body)
+	m, err := s.Dispatcher.PostOwnerFrom(r.Context(), store.Message{RoomID: room.ID, Body: body, Files: attached}, req.Interrupt)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return

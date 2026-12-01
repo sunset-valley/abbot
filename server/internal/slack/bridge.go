@@ -346,13 +346,10 @@ func (b *Bridge) handleEvent(ctx context.Context, env Envelope) {
 		saved = append(saved, p)
 	}
 	if len(saved) > 0 {
-		if body != "" {
-			body += "\n\n"
-		}
-		body += "Attached: " + strings.Join(saved, ", ")
+		// The prompt lists a message's files; the body stays the text.
 		b.Dispatcher.NotifyFilesChanged(roomID)
 	}
-	if strings.TrimSpace(body) == "" {
+	if strings.TrimSpace(body) == "" && len(saved) == 0 {
 		return
 	}
 	if _, err := b.Dispatcher.PostOwner(ctx, store.Message{RoomID: roomID, Body: body, Source: "slack", Files: saved}); err != nil {

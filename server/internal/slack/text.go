@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -61,6 +62,13 @@ func Render(m store.Message) string {
 		// Plain text: sender, subject and summary come from outside mail.
 		cards = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(cards)
 		text = strings.TrimSpace(text + "\n\n" + cards)
+	}
+	if m.AuthorKind == "owner" && len(m.Files) > 0 {
+		names := make([]string, len(m.Files))
+		for i, f := range m.Files {
+			names[i] = path.Base(f)
+		}
+		text = strings.TrimSpace(text + "\n📎 " + strings.Join(names, ", "))
 	}
 	switch m.Status {
 	case store.StatusStreaming:

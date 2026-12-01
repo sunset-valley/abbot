@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Agent } from "../api";
-import { compose, mentionsAny } from "./Composer";
+import { attachmentPath, compose, mentionsAny } from "./Composer";
 
 const agents = [
   { name: "Ada" },
@@ -51,5 +51,23 @@ describe("compose", () => {
     expect(compose("@Writer ok", [c("a1")], [writer])).not.toMatch(
       /^@Writer\n/,
     );
+  });
+});
+
+describe("attachmentPath", () => {
+  it("puts files under uploads/ without overwriting", () => {
+    expect(attachmentPath("photo.png", new Set())).toBe("uploads/photo.png");
+    const taken = new Set(["uploads/photo.png", "uploads/photo-2.png"]);
+    expect(attachmentPath("photo.png", taken)).toBe("uploads/photo-3.png");
+    expect(attachmentPath("README", new Set(["uploads/README"]))).toBe(
+      "uploads/README-2",
+    );
+  });
+
+  it("keeps names safe for the room files", () => {
+    expect(attachmentPath("../a/b.txt", new Set())).toBe("uploads/_a_b.txt");
+    expect(attachmentPath(".env", new Set())).toBe("uploads/env");
+    expect(attachmentPath("", new Set())).toBe("uploads/file");
+    expect(attachmentPath("截图 1.png", new Set())).toBe("uploads/截图 1.png");
   });
 });
