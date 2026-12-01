@@ -103,6 +103,18 @@ function formatSize(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * Whether a paste should attach its files rather than insert its text.
+ * Finder and file managers put the copied files' names (or paths) in the
+ * text, so that text still means "these files". Office apps put a picture
+ * of the copied text next to it; that text is not a file name, so it wins.
+ */
+export function pasteAttaches(names: string[], text: string): boolean {
+  if (!names.length) return false;
+  const t = text.trim();
+  return t === "" || names.every((n) => t.includes(n));
+}
+
 const maxFiles = 20;
 const maxFileSize = 50 * 1024 * 1024;
 
@@ -205,11 +217,32 @@ export function Composer({
 
   function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     const pasted = Array.from(e.clipboardData.files);
-    // Office apps put a picture of copied text next to it: paste the text.
-    if (!pasted.length || !canAttach || e.clipboardData.getData("text/plain"))
+    if (
+      !canAttach ||
+      !pasteAttaches(
+        pasted.map((f) => f.name),
+        e.clipboardData.getData("text/plain"),
+      )
+    )
       return;
     e.preventDefault();
     stage(pasted);
+  }
+
+  const [dragging, setDragging] = useState(false);
+  const hasFiles = (e: React.DragEvent) =>
+    canAttach && Array.from(e.dataTransfer.types).includes("Files");
+  function onDragOver(e: React.DragEvent<HTMLDivElement>) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragging(true);
+  }
+  function onDrop(e: React.DragEvent<HTMLDivElement>) {
+    setDragging(false);
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    stage(e.dataTransfer.files);
   }
 
   const query = dm ? null : mentionQuery(text, caret);
@@ -329,7 +362,15 @@ export function Composer({
           ))}
         </ul>
       )}
-      <div className="composer-box">
+      <div
+        className={dragging ? "composer-box dropping" : "composer-box"}
+        onDragOver={onDragOver}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+            setDragging(false);
+        }}
+        onDrop={onDrop}
+      >
         {staged.length > 0 && (
           <ul className="attach-tray" aria-label="Files to send">
             {staged.map((s) => (
