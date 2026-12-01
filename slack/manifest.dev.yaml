@@ -1,0 +1,40 @@
+# Slack app manifest for LOCAL DEVELOPMENT. Same as manifest.yaml but a
+# separate app ("Bot (dev)", command /bot-dev), so a local server never takes
+# Socket Mode events meant for production. Its tokens go only in .env.local.
+display_information:
+  name: Bot (dev)
+  description: Your rooms of AI agents (local dev)
+features:
+  bot_user:
+    display_name: Bot (dev)
+    always_online: true
+  app_home:
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  slash_commands:
+    - command: /bot-dev
+      description: Link this channel to a room, or list rooms
+      usage_hint: link <room> | unlink | rooms
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - chat:write.customize
+      - channels:history
+      - groups:history
+      - im:history
+      - files:read
+      - files:write
+      - commands
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.channels
+      - message.groups
+      - message.im
+  interactivity:
+    is_enabled: false
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
