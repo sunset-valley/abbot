@@ -8,13 +8,19 @@ open port.
 
 1. Create a **Docker Compose** app from this repository (branch `main`,
    compose path `docker-compose.yml`). Dokploy builds the root `Dockerfile`.
-2. Environment: set `BOT_OWNER_PASSWORD` to a long random password. Optionally
-   set `VERSION` to label builds.
+2. Environment: set `BOT_OWNER_PASSWORD` to a long random password. Leave
+   `VERSION` unset: the image stamps the commit it was built from. Set it only
+   to override that label.
 3. Domain: `bot.ihugo.cc`, service `bot`, container port `8091`, HTTPS on.
    Traefik forwards WebSocket upgrades, so `botd` connects to
    `wss://bot.ihugo.cc/api/daemon/connect` with no extra settings.
 4. Deploy. `https://bot.ihugo.cc/healthz` answers
-   `{"status":"ok","version":"..."}`.
+   `{"status":"ok","version":"<commit>"}`.
+5. Auto-deploy: keep **Autodeploy** on in the app's General tab, copy the
+   webhook URL from its Deployments tab
+   (`https://dokploy.ihugo.cc/api/deploy/compose/<refresh token>`), and add it
+   to the GitHub repository under Settings → Webhooks (content type
+   `application/json`, push events only). Every push to `main` then redeploys.
 
 The named volume `bot-data` holds `/data`: the SQLite database and, from M3 on,
 room files and the wiki. Redeploys keep it.
