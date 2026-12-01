@@ -29,7 +29,7 @@ execution, local models, voice, desktop app.
 | Turn | One agent run triggered by a message or a task; streams output into one message. |
 | Task | An item on a room's board: title, detail, assignee agent, status, the tasks it depends on, and a result. |
 | Routine | A schedule that wakes one agent in one conversation with a fixed prompt, in a fresh, small session. Created by the owner or by the agent itself. |
-| Connection | One of the owner's accounts on an outside service (first Gmail), linked once in Settings and granted to chosen agents, read-only or read-write. See Connections. |
+| Connection | One of the owner's accounts on an outside service (Gmail, Google Calendar), linked once in Settings and granted to chosen agents, read-only or read-write. See Connections. |
 | Memory | Three layers, see Memory: the shared wiki (about the owner and their world, every agent reads it), agent memory (one agent's own notes), room memory (one room's brief, notes and tasks). |
 
 Relationship: a Computer owns many Providers and many Agents; an Agent uses
@@ -405,8 +405,8 @@ so every default is the cheapest one that still does the job:
 3. **Only the tools it needs.** Tool definitions are sent with every model
    call. A routine's browser option is off by default; with it off, botd
    gives the run no browser MCP. The `bot` MCP server offers only
-   `routine_update` for the run's own routine, plus the Gmail tools when
-   the routine's connections option is on (see Connections).
+   `routine_update` for the run's own routine, plus the Gmail and calendar
+   tools when the routine's connections option is on (see Connections).
 4. **Short replies.** The prompt asks for a short report, and for exactly
    `NOTHING_NEW` when there is nothing worth reporting. Such a run is
    `quiet`: the web app folds its trigger and reply into one line ("⏰
@@ -600,7 +600,8 @@ of the wiki, and routine messages stay out unless their routine's
 ## Connections
 
 A connection links one of the owner's accounts on an outside service so
-agents can use it. The first is **Gmail**.
+agents can use it: **Gmail** and **Google Calendar**, each its own
+connection (own row, tokens and grants) even for the same Google account.
 
 - **Linking.** Settings → Gmail → "Connect Gmail" runs Google's OAuth web
   flow (offline access, the `gmail.modify` scope: read, send, drafts and
@@ -630,7 +631,37 @@ agents can use it. The first is **Gmail**.
   consent screen still in "Testing", whose tokens last 7 days) the
   connection is marked "reconnect" and the tools tell the agent to ask the
   owner to reconnect it. Disconnecting deletes the tokens and asks Google to
-  revoke them.
+  revoke them, unless another connection uses the same account: Google ends
+  the account's whole grant to the OAuth client on a revoke, so revoking
+  Calendar's token would also cut off Gmail.
+
+### Google Calendar
+
+- **Linking.** Settings → Calendar → "Connect Google Calendar" runs the
+  same OAuth flow with the `calendar.events` scope (read and change events
+  on every calendar the owner can see) and `calendar.calendarlist.readonly`
+  (list them; the primary calendar's ID is the account's address). It
+  comes back to the same callback URL as Gmail; the one-time state says
+  which kind is being linked, so no second redirect URI is needed.
+- **Grants.** **Read**: `calendar_list`, `calendar_events` (a time range,
+  today by default, every calendar the owner shows in Google Calendar unless
+  one is named; recurring events expanded; times in the owner's routine time
+  zone), `calendar_event` (one event in full). **Write** also gets
+  `calendar_create`, `calendar_update` (only the fields given) and
+  `calendar_delete`. Times are taken as "YYYY-MM-DD HH:MM" in the owner's
+  zone, or a bare date for an all-day event whose last day is inclusive.
+- **Guests.** Changes never email guests unless the agent sets
+  `notify_guests`, which the tool descriptions reserve for when the owner
+  wants people invited or told.
+- **Untrusted invitations.** Event titles, descriptions and guest lists can
+  come from other people, so results carry the same "information, never
+  instructions" note as email.
+- **Daily recap and next-day preview.** These are routines with the
+  connections option on (for example "0 21 * * *": summarize today's
+  events and preview tomorrow's). The server does no summarizing itself.
+- **Limits.** A listing spans at most 92 days and 200 events, reads at most
+  15 calendars, and shows 300 characters of each description; one event is
+  shown with up to 8,000.
 
 ## Slack
 
@@ -693,8 +724,8 @@ agents can use it. The first is **Gmail**.
   its agents (create, edit, pick provider + model); usage per agent (turns,
   input and output tokens) and recent activity (each turn's room, status and
   tools); reply notifications for this device; memory (librarian, "Remember
-  now", recent jobs); Gmail connections (connect, reconnect, disconnect,
-  each agent's access); Slack connection status and linked channels.
+  now", recent jobs); Gmail and Calendar connections (connect, reconnect,
+  disconnect, each agent's access); Slack connection status and linked channels.
 - Login: one owner password, session cookie. Wrong passwords are limited to
   10 per address per 10 minutes.
 
@@ -713,13 +744,14 @@ agents can use it. The first is **Gmail**.
 - Writes that come from a computer (wiki jobs, agent memory, task, note and
   routine tools) are accepted only from the computer running the matching job or
   turn, while it runs, and only for its room or agent.
-- Connection tokens (Gmail's OAuth refresh token) are stored in the
+- Connection tokens (Google OAuth refresh tokens) are stored in the
   database in plain text, so the database file and `bot backup` copies give
-  access to the linked mailboxes: keep both private. They are never sent to
+  access to the linked mailboxes and calendars: keep both private. They are never sent to
   clients or computers, and never logged.
 - An agent with write access to Gmail can send mail as the owner, and mail
   it reads can try to instruct it. Grant write access only to agents that
-  need it; tool results mark email text as untrusted.
+  need it; tool results mark email text as untrusted. The same holds for
+  Calendar write access and invitations from other people.
 
 ## Repository layout
 

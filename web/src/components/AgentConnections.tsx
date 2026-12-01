@@ -4,17 +4,38 @@ import {
   errorMessage,
   type Connection,
   type ConnectionAccess,
+  type ConnectionKind,
   type Connections,
 } from "../api";
 import { subscribe } from "../events";
 import { navigate } from "../router";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
-export const ACCESS_LABELS: Record<ConnectionAccess | "", string> = {
-  "": "No access",
-  read: "Read",
-  write: "Read, send & organize",
+/** How each kind of connection is named and shown. */
+export const CONNECTION_KINDS: Record<
+  ConnectionKind,
+  {
+    label: string;
+    icon: IconName;
+    path: string;
+    access: Record<ConnectionAccess | "", string>;
+  }
+> = {
+  gmail: {
+    label: "Gmail",
+    icon: "mail",
+    path: "/settings/gmail",
+    access: { "": "No access", read: "Read", write: "Read, send & organize" },
+  },
+  gcal: {
+    label: "Google Calendar",
+    icon: "calendar",
+    path: "/settings/calendar",
+    access: { "": "No access", read: "Read", write: "Read & edit events" },
+  },
 };
+
+export const ACCESS_LEVELS = ["", "read", "write"] as const;
 
 /** The owner's connections, loaded once for every agent in the panel. */
 export function useConnections() {
@@ -79,13 +100,17 @@ export function AgentConnections({
   ) => void;
 }) {
   const conns = data?.connections ?? [];
+  // Manage opens the page of the only kind connected, else Gmail's.
+  const kinds = new Set(conns.map((c) => c.kind));
+  const managePath =
+    kinds.size === 1 ? CONNECTION_KINDS[[...kinds][0]].path : "/settings/gmail";
   return (
     <div className="agent-connections">
       <div className="section-head small">
         <span className="detail-title">Connections</span>
         <button
           className="ghost small"
-          onClick={() => navigate("/settings/gmail")}
+          onClick={() => navigate(managePath)}
           title="Connect, reconnect or disconnect accounts"
         >
           Manage
@@ -94,19 +119,21 @@ export function AgentConnections({
       {data && conns.length === 0 && (
         <span className="row-sub">
           {data.google_configured
-            ? "No accounts connected yet. Connect Gmail in Settings to give it to agents."
-            : "Gmail isn't set up on the server yet. Settings → Gmail has the steps."}
+            ? "No accounts connected yet. Connect Gmail or Google Calendar in Settings to give them to agents."
+            : "Google isn't set up on the server yet. Settings → Gmail has the steps."}
         </span>
       )}
       {conns.map((c) => {
         const access =
           c.agents.find((g) => g.agent_id === agentId)?.access ?? "";
         const ok = c.status === "ok";
+        const kind = CONNECTION_KINDS[c.kind];
         return (
           <div className="conn-row" key={c.id}>
-            <Icon name="mail" size={16} />
+            <Icon name={kind.icon} size={16} />
             <span className="row-text">
               <span className="trunc">{c.account}</span>
+              <span className="row-sub">{kind.label}</span>
               {!ok && (
                 <span className="row-sub warn-text">Needs reconnecting</span>
               )}
@@ -116,11 +143,11 @@ export function AgentConnections({
               onChange={(e) =>
                 onSetAccess(c, agentId, e.target.value as ConnectionAccess | "")
               }
-              aria-label={`${agentName}'s access to ${c.account}`}
+              aria-label={`${agentName}'s access to ${kind.label} of ${c.account}`}
             >
-              {(["", "read", "write"] as const).map((v) => (
+              {ACCESS_LEVELS.map((v) => (
                 <option key={v} value={v}>
-                  {ACCESS_LABELS[v]}
+                  {kind.access[v]}
                 </option>
               ))}
             </select>

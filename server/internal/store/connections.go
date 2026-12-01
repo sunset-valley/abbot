@@ -8,7 +8,10 @@ import (
 )
 
 // Connection kinds.
-const ConnGmail = "gmail"
+const (
+	ConnGmail    = "gmail"
+	ConnCalendar = "gcal" // Google Calendar
+)
 
 // Connection statuses.
 const (
@@ -27,7 +30,7 @@ const (
 type Connection struct {
 	ID           string    `json:"id"`
 	Kind         string    `json:"kind"`
-	Account      string    `json:"account"` // the email address, for Gmail
+	Account      string    `json:"account"` // the Google account's email address
 	RefreshToken string    `json:"-"`
 	AccessToken  string    `json:"-"`
 	ExpiresAt    time.Time `json:"-"`
@@ -185,6 +188,14 @@ func (s *Store) UpdateConnectionToken(ctx context.Context, id, accessToken strin
 func (s *Store) SetConnectionStatus(ctx context.Context, id, status string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE connections SET status = ?, access_token = '', updated_at = ? WHERE id = ?`, status, now(), id)
 	return err
+}
+
+// AccountShared reports whether another connection than id uses the same
+// account, such as Gmail and Calendar for one Google address.
+func (s *Store) AccountShared(ctx context.Context, id, account string) (bool, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM connections WHERE id != ? AND account = ? COLLATE NOCASE`, id, account).Scan(&n)
+	return n > 0, err
 }
 
 // DeleteConnection removes a connection and its grants.

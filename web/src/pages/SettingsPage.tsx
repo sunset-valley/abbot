@@ -7,6 +7,7 @@ import {
   type SlackStatus,
   type Connection,
   type ConnectionAccess,
+  type ConnectionKind,
   type Connections,
   type WikiStatus,
   type AgentUsage,
@@ -30,7 +31,10 @@ import { MemoryPage, memoryUrl } from "./MemoryPage";
 import { RoutinesPage, browserZone } from "./RoutinesPage";
 import { clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
-import { ACCESS_LABELS } from "../components/AgentConnections";
+import {
+  ACCESS_LEVELS,
+  CONNECTION_KINDS,
+} from "../components/AgentConnections";
 
 const SECTIONS: {
   key: string;
@@ -80,6 +84,13 @@ const SECTIONS: {
     icon: "mail",
     group: "Connections",
     path: "/settings/gmail",
+  },
+  {
+    key: "calendar",
+    label: "Calendar",
+    icon: "calendar",
+    group: "Connections",
+    path: "/settings/calendar",
   },
   {
     key: "slack",
@@ -190,7 +201,8 @@ export function SettingsPage({
               </>
             )}
             {section === "usage" && <ActivitySection />}
-            {section === "gmail" && <GmailSection />}
+            {section === "gmail" && <GoogleSection key="gmail" kind="gmail" />}
+            {section === "calendar" && <GoogleSection key="gcal" kind="gcal" />}
             {section === "slack" && <SlackSection />}
             {section === "notifications" && <NotificationsSection />}
             {!SECTIONS.some((s) => s.key === section) && (
@@ -830,7 +842,32 @@ function takeOAuthResult(): { connected?: string; error?: string } {
   return out;
 }
 
-function GmailSection() {
+/** What each Google connection page says. */
+const GOOGLE_COPY: Record<
+  ConnectionKind,
+  { intro: string; api: string; usage: string; risk: string }
+> = {
+  gmail: {
+    intro:
+      "Let agents read, send and organize your mail. The server keeps the access; agents only get the tools.",
+    api: "Gmail API",
+    usage:
+      "Agents with access get the Gmail tools in every conversation; a routine gets them only when its Connections box is ticked.",
+    risk: 'Sending acts as you, and email text can try to instruct an agent: give "send" only to agents you trust with that.',
+  },
+  gcal: {
+    intro:
+      "Let agents read your calendar and schedule for you: plan your day, recap what you did, preview tomorrow. The server keeps the access; agents only get the tools.",
+    api: "Google Calendar API",
+    usage:
+      "Agents with access get the calendar tools in every conversation; a routine gets them only when its Connections box is ticked, so a daily recap or a next-day preview is a routine with that box on.",
+    risk: "Invitations from other people can try to instruct an agent, and an agent emails guests only when asked to: give editing only to agents you trust with your schedule.",
+  },
+};
+
+function GoogleSection({ kind }: { kind: ConnectionKind }) {
+  const meta = CONNECTION_KINDS[kind];
+  const copy = GOOGLE_COPY[kind];
   const [data, setData] = useState<Connections | null>(null);
   const [result] = useState(takeOAuthResult);
   const [error, setError] = useState(result.error ?? "");
@@ -847,49 +884,53 @@ function GmailSection() {
     void load();
   }, [load]);
 
-  const gmail = data?.connections.filter((c) => c.kind === "gmail") ?? [];
+  const configured =
+    kind === "gcal" ? data?.calendar_configured : data?.google_configured;
+  const conns = data?.connections.filter((c) => c.kind === kind) ?? [];
   return (
     <>
       <PageHead
-        title="Gmail"
+        title={meta.label}
         action={
-          data?.google_configured && (
+          configured && (
             <button
-              onClick={() => window.location.assign(api.gmailConnectUrl())}
+              onClick={() => window.location.assign(api.connectUrl(kind))}
             >
               <Icon name="plus" size={14} />
-              Connect Gmail
+              Connect {meta.label}
             </button>
           )
         }
       >
-        Let agents read, send and organize your mail. The server keeps the
-        access; agents only get the tools.
+        {copy.intro}
       </PageHead>
       {result.connected && (
         <p className="small muted">Connected {result.connected}.</p>
       )}
       {error && <p className="error small">{error}</p>}
-      {data && !data.google_configured && (
+      {data && !configured && (
         <div className="callout">
-          <Icon name="mail" />
+          <Icon name={meta.icon} />
           <p>
             Not set up. Create an OAuth client (Web application) in Google Cloud
-            with the Gmail API enabled, add the redirect URI{" "}
+            with the {copy.api} enabled, add the redirect URI{" "}
             <code>&lt;BOT_PUBLIC_URL&gt;/api/connections/gmail/callback</code>,
             then set BOT_GOOGLE_CLIENT_ID, BOT_GOOGLE_CLIENT_SECRET and
             BOT_PUBLIC_URL on the server. docs/deploy.md has the steps.
           </p>
         </div>
       )}
-      {data?.google_configured && gmail.length === 0 && (
+      {configured && conns.length === 0 && (
         <p className="muted">
           No account connected yet. The redirect URI registered with Google must
-          be <code>{data.redirect_uri}</code>.
+          be <code>{data?.redirect_uri}</code>
+          {kind === "gcal" &&
+            " (the same one as Gmail's), and the Google Calendar API must be enabled in the same project"}
+          .
         </p>
       )}
-      {gmail.map((c) => (
-        <GmailCard
+      {conns.map((c) => (
+        <ConnectionCard
           key={c.id}
           connection={c}
           onChange={load}
@@ -900,7 +941,7 @@ function GmailSection() {
   );
 }
 
-function GmailCard({
+function ConnectionCard({
   connection: c,
   onChange,
   onError,
@@ -911,6 +952,8 @@ function GmailCard({
 }) {
   const { agents } = useData();
   const people = agents.filter((a) => !a.system);
+  const meta = CONNECTION_KINDS[c.kind];
+  const copy = GOOGLE_COPY[c.kind];
 
   async function setAccess(agentId: string, access: ConnectionAccess | "") {
     const grants = c.agents.filter((g) => g.agent_id !== agentId);
@@ -926,7 +969,7 @@ function GmailCard({
   async function disconnect() {
     if (
       !(await confirmDialog(
-        `Disconnect ${c.account}? Agents lose access and the server asks Google to revoke it.`,
+        `Disconnect ${meta.label} for ${c.account}? Agents lose access to it, and the server asks Google to revoke it unless another connection uses that account.`,
         { danger: true },
       ))
     )
@@ -951,7 +994,9 @@ function GmailCard({
         <span className="spacer" />
         <button
           className={ok ? "ghost" : "primary"}
-          onClick={() => window.location.assign(api.gmailConnectUrl(c.account))}
+          onClick={() =>
+            window.location.assign(api.connectUrl(c.kind, c.account))
+          }
         >
           <Icon name="refresh" size={14} />
           Reconnect
@@ -980,12 +1025,12 @@ function GmailCard({
                 onChange={(e) =>
                   void setAccess(a.id, e.target.value as ConnectionAccess | "")
                 }
-                aria-label={`${a.name}'s access to ${c.account}`}
+                aria-label={`${a.name}'s access to ${meta.label} of ${c.account}`}
                 style={{ width: 220 }}
               >
-                {(["", "read", "write"] as const).map((v) => (
+                {ACCESS_LEVELS.map((v) => (
                   <option key={v} value={v}>
-                    {ACCESS_LABELS[v]}
+                    {meta.access[v]}
                   </option>
                 ))}
               </select>
@@ -994,10 +1039,7 @@ function GmailCard({
         })}
       </div>
       <p className="small muted">
-        Agents with access get the Gmail tools in every conversation; a routine
-        gets them only when its Connections box is ticked. Sending acts as you,
-        and email text can try to instruct an agent: give &quot;send&quot; only
-        to agents you trust with that.
+        {copy.usage} {copy.risk}
       </p>
     </section>
   );

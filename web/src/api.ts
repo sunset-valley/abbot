@@ -154,7 +154,7 @@ export interface RoutineInput {
   tz?: string;
   state?: string;
   browser?: boolean;
-  /** Give runs the agent's connection tools (Gmail). */
+  /** Give runs the agent's connection tools (Gmail, Calendar). */
   connections?: boolean;
   remember?: boolean;
   missed?: "skip" | "once";
@@ -388,6 +388,9 @@ export interface SlackStatus {
 
 export type ConnectionAccess = "read" | "write";
 
+/** Gmail, or Google Calendar. */
+export type ConnectionKind = "gmail" | "gcal";
+
 export interface ConnectionGrant {
   agent_id: string;
   access: ConnectionAccess;
@@ -396,8 +399,8 @@ export interface ConnectionGrant {
 /** One of the owner's accounts on an outside service; tokens stay on the server. */
 export interface Connection {
   id: string;
-  kind: "gmail";
-  /** The email address. */
+  kind: ConnectionKind;
+  /** The Google account's email address. */
   account: string;
   scope: string;
   /** "reconnect" once Google refused the refresh token. */
@@ -409,7 +412,9 @@ export interface Connection {
 
 export interface Connections {
   google_configured: boolean;
-  /** The redirect URI to register with Google, when configured. */
+  /** Whether Calendar connections can be made. */
+  calendar_configured: boolean;
+  /** The redirect URI to register with Google (one for every kind), when configured. */
   redirect_uri?: string;
   connections: Connection[];
 }
@@ -566,9 +571,9 @@ export const api = {
   rotateToken: (computerId: string) =>
     request<void>("POST", `/api/computers/${computerId}/token`),
   connections: () => request<Connections>("GET", "/api/connections"),
-  /** Where the browser goes to connect a Gmail account. */
-  gmailConnectUrl: (account = "") =>
-    "/api/connections/gmail/start" +
+  /** Where the browser goes to connect a Google account for a kind. */
+  connectUrl: (kind: ConnectionKind, account = "") =>
+    `/api/connections/${kind}/start` +
     (account ? `?account=${encodeURIComponent(account)}` : ""),
   setConnectionAgents: (id: string, agents: ConnectionGrant[]) =>
     request<void>("PUT", `/api/connections/${id}/agents`, { agents }),

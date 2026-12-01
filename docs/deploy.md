@@ -35,16 +35,21 @@ The server marks replies that were running during a restart as failed;
 4. Settings in the web app shows "Connected". Invite the app to a channel
    (`/invite @Bot`) and run `/bot link <room>` there, or in a DM with the app.
 
-## Gmail (optional)
+## Gmail and Google Calendar (optional)
 
-Agents can read and send the owner's Gmail through the server. It needs an
-OAuth client of your own in Google Cloud:
+Agents can read and send the owner's Gmail, and read and schedule events in
+their Google Calendar, through the server. Both use one OAuth client of
+your own in Google Cloud:
 
 1. At <https://console.cloud.google.com>, create a project (or pick one) and
-   enable the **Gmail API** (APIs & Services → Library).
+   enable the **Gmail API** and the **Google Calendar API** (APIs &
+   Services → Library), whichever you want to use.
 2. OAuth consent screen (Google Auth Platform): user type **External**, add
-   your Gmail address as a test user, and add the scope
-   `https://www.googleapis.com/auth/gmail.modify`.
+   your Gmail address as a test user, and add the scopes
+   `https://www.googleapis.com/auth/gmail.modify` (Gmail),
+   `https://www.googleapis.com/auth/calendar.events` and
+   `https://www.googleapis.com/auth/calendar.calendarlist.readonly`
+   (Calendar).
    - While the app is in **Testing**, Google expires its refresh tokens after
      7 days and the connection then asks to be reconnected. To avoid that,
      **Publish** the app (Audience → Publish app). For your own account you
@@ -53,12 +58,23 @@ OAuth client of your own in Google Cloud:
 3. Clients → Create client → **Web application**. Authorized redirect URI:
    `https://bot.ihugo.cc/api/connections/gmail/callback` (for local
    development, `http://localhost:5173/api/connections/gmail/callback`).
+   Calendar comes back to the same URI, so there is only one to register.
 4. Set on the server: `BOT_GOOGLE_CLIENT_ID`, `BOT_GOOGLE_CLIENT_SECRET` and
    `BOT_PUBLIC_URL=https://bot.ihugo.cc`. Redeploy.
 5. In the web app, Settings → Gmail → Connect Gmail, sign in and allow
    access. Then choose each agent's access: none, Read, or Read, send &
    organize. Routines that should use Gmail need their Connections box
    ticked.
+6. For the calendar, Settings → Calendar → Connect Google Calendar, then
+   each agent's access: none, Read, or Read & edit events. Calendar times
+   use the time zone in Settings → Routines (UTC until set), so set yours. A daily recap or
+   a preview of tomorrow is a routine with its Connections box ticked, for
+   example at 21:00: "Summarize what I did today from my calendar and list
+   tomorrow's events."
+
+If Gmail was connected before the Calendar scopes were added to the consent
+screen, nothing needs redoing: the Calendar connection asks for its own
+consent.
 
 The refresh token is kept in the database, so treat backups as secrets.
 

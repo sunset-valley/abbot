@@ -35,7 +35,7 @@ type Config struct {
 	// task wakes) between two owner messages (BOT_ROOM_AUTO_TURNS; default
 	// 20).
 	RoomAutoTurns int
-	// Google OAuth client for connections (Gmail); both or neither.
+	// Google OAuth client for connections (Gmail, Calendar); both or neither.
 	GoogleClientID     string
 	GoogleClientSecret string
 	// PublicURL is the address the owner opens the web app at, such as
