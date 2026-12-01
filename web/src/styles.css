@@ -939,6 +939,13 @@ button.pill:hover:not(:disabled) {
   background: var(--glass);
 }
 
+/* Keep the centering: the global button:active transform would replace
+   translateX(-50%), shifting the button right on press so the release lands
+   outside it and the click never fires. */
+.jump-latest:active:not(:disabled) {
+  transform: translateX(-50%) translateY(1px);
+}
+
 .thread-empty {
   margin: 0 auto;
   max-width: 360px;
