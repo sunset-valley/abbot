@@ -706,6 +706,14 @@ func TestRotateTokenAndActivity(t *testing.T) {
 	if len(usage) != 1 || usage[0].Turns != 1 || usage[0].InputTokens != 120 || usage[0].OutputTokens != 30 {
 		t.Fatalf("usage %+v", usage)
 	}
+	var summary store.UsageSummary
+	if code := e.do("GET", "/api/usage/summary?days=30&tz=480", nil, &summary); code != http.StatusOK ||
+		summary.Totals.Turns != 1 || len(summary.Days) != 1 || len(summary.Models) != 1 || summary.Models[0].InputTokens != 120 {
+		t.Fatalf("summary %d %+v", code, summary)
+	}
+	if code := e.do("GET", "/api/usage/summary?tz=x", nil, nil); code != http.StatusBadRequest {
+		t.Fatalf("bad tz: %d", code)
+	}
 	var found struct {
 		Messages []struct {
 			RoomName string `json:"room_name"`

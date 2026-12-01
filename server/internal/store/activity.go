@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +22,7 @@ type TurnRecord struct {
 	RoomID     string          `json:"room_id"`
 	AgentID    string          `json:"agent_id"`
 	MessageID  string          `json:"message_id"`
+	Model      string          `json:"model"`
 	Status     string          `json:"status"`
 	Usage      json.RawMessage `json:"usage"`
 	Tools      []string        `json:"tools"`
@@ -30,7 +32,7 @@ type TurnRecord struct {
 
 // ListTurns returns recent turns, newest first, optionally of one agent.
 func (s *Store) ListTurns(ctx context.Context, agentID string, limit int) ([]TurnRecord, error) {
-	q := `SELECT id, room_id, agent_id, message_id, status, usage, tools, created_at, finished_at FROM turns`
+	q := `SELECT id, room_id, agent_id, message_id, model, status, usage, tools, created_at, finished_at FROM turns`
 	var args []any
 	if agentID != "" {
 		q += ` WHERE agent_id = ?`
@@ -47,7 +49,7 @@ func (s *Store) ListTurns(ctx context.Context, agentID string, limit int) ([]Tur
 		var t TurnRecord
 		var usage, tools, created string
 		var finished sql.NullString
-		if err := rows.Scan(&t.ID, &t.RoomID, &t.AgentID, &t.MessageID, &t.Status, &usage, &tools, &created, &finished); err != nil {
+		if err := rows.Scan(&t.ID, &t.RoomID, &t.AgentID, &t.MessageID, &t.Model, &t.Status, &usage, &tools, &created, &finished); err != nil {
 			return nil, err
 		}
 		t.Usage = json.RawMessage(usage)
@@ -97,6 +99,103 @@ func (s *Store) Usage(ctx context.Context, since time.Time) ([]AgentUsage, error
 		t := parseTime(last)
 		u.LastAt = &t
 		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// UsageTotals sums turns and the token kinds the providers report. Input
+// excludes cache reads; cost is what the provider priced the turns at, zero
+// when it does not say.
+type UsageTotals struct {
+	Turns            int     `json:"turns"`
+	Failed           int     `json:"failed"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+	ThinkingTokens   int64   `json:"thinking_tokens"`
+	Cost             float64 `json:"cost"`
+}
+
+const usageTotalsColumns = `COUNT(*),
+	COALESCE(SUM(status = 'failed'), 0),
+	COALESCE(SUM(json_extract(usage, '$.input_tokens')), 0),
+	COALESCE(SUM(json_extract(usage, '$.output_tokens')), 0),
+	COALESCE(SUM(json_extract(usage, '$.cache_read_tokens')), 0),
+	COALESCE(SUM(json_extract(usage, '$.cache_creation_input_tokens')), 0),
+	COALESCE(SUM(json_extract(usage, '$.thinking_tokens')), 0),
+	COALESCE(SUM(json_extract(usage, '$.cost')), 0)`
+
+func (u *UsageTotals) fields() []any {
+	return []any{&u.Turns, &u.Failed, &u.InputTokens, &u.OutputTokens,
+		&u.CacheReadTokens, &u.CacheWriteTokens, &u.ThinkingTokens, &u.Cost}
+}
+
+// DayUsage is one calendar day's totals; Day is YYYY-MM-DD.
+type DayUsage struct {
+	Day string `json:"day"`
+	UsageTotals
+}
+
+// ModelUsage is one model's totals; an empty Model is the provider's
+// default.
+type ModelUsage struct {
+	Model string `json:"model"`
+	UsageTotals
+	LastAt *time.Time `json:"last_at"`
+}
+
+// UsageSummary is the usage page: totals, a daily series and the models
+// used, since a time.
+type UsageSummary struct {
+	Totals UsageTotals  `json:"totals"`
+	Days   []DayUsage   `json:"days"`
+	Models []ModelUsage `json:"models"`
+}
+
+// Summary totals turns since a time (zero for all time). Days are calendar
+// days at tzOffset minutes east of UTC, oldest first, only days with turns.
+// Models are ordered by turns, most first.
+func (s *Store) Summary(ctx context.Context, since time.Time, tzOffset int) (UsageSummary, error) {
+	out := UsageSummary{Days: []DayUsage{}, Models: []ModelUsage{}}
+	from := formatTime(since)
+	if err := s.DB.QueryRowContext(ctx, `SELECT `+usageTotalsColumns+` FROM turns WHERE created_at >= ?`, from).
+		Scan(out.Totals.fields()...); err != nil {
+		return out, err
+	}
+	shift := strconv.Itoa(tzOffset) + " minutes"
+	rows, err := s.DB.QueryContext(ctx, `SELECT date(created_at, ?) AS day, `+usageTotalsColumns+`
+		FROM turns WHERE created_at >= ? GROUP BY day ORDER BY day`, shift, from)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d DayUsage
+		if err := rows.Scan(append([]any{&d.Day}, d.fields()...)...); err != nil {
+			return out, err
+		}
+		out.Days = append(out.Days, d)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	rows.Close()
+	rows, err = s.DB.QueryContext(ctx, `SELECT model, `+usageTotalsColumns+`, MAX(created_at)
+		FROM turns WHERE created_at >= ? GROUP BY model ORDER BY COUNT(*) DESC, model`, from)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m ModelUsage
+		var last string
+		if err := rows.Scan(append(append([]any{&m.Model}, m.fields()...), &last)...); err != nil {
+			return out, err
+		}
+		t := parseTime(last)
+		m.LastAt = &t
+		out.Models = append(out.Models, m)
 	}
 	return out, rows.Err()
 }

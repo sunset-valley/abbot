@@ -17,6 +17,7 @@ import (
 func (s *server) registerActivityRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/search", s.owner(s.search))
 	mux.HandleFunc("GET /api/usage", s.owner(s.usage))
+	mux.HandleFunc("GET /api/usage/summary", s.owner(s.usageSummary))
 	mux.HandleFunc("GET /api/turns", s.owner(s.listTurns))
 	mux.HandleFunc("POST /api/computers/{id}/token", s.owner(s.rotateToken))
 }
@@ -135,17 +136,50 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 
 // ---- Usage and activity ----
 
-func (s *server) usage(w http.ResponseWriter, r *http.Request) {
-	var since time.Time
+// usageSince reads the days parameter: the start of the window, or zero for
+// all time. ok is false after writing an error.
+func usageSince(w http.ResponseWriter, r *http.Request) (since time.Time, ok bool) {
 	if d := r.URL.Query().Get("days"); d != "" {
 		n, err := strconv.Atoi(d)
 		if err != nil || n < 1 {
 			writeError(w, http.StatusBadRequest, "INVALID_DAYS", "days must be a positive number")
-			return
+			return since, false
 		}
 		since = time.Now().AddDate(0, 0, -n)
 	}
+	return since, true
+}
+
+func (s *server) usage(w http.ResponseWriter, r *http.Request) {
+	since, ok := usageSince(w, r)
+	if !ok {
+		return
+	}
 	u, err := s.Store.Usage(r.Context(), since)
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+// usageSummary is the usage page's data. tz is the viewer's offset in
+// minutes east of UTC, so days are their calendar days.
+func (s *server) usageSummary(w http.ResponseWriter, r *http.Request) {
+	since, ok := usageSince(w, r)
+	if !ok {
+		return
+	}
+	tz := 0
+	if v := r.URL.Query().Get("tz"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < -14*60 || n > 14*60 {
+			writeError(w, http.StatusBadRequest, "INVALID_TZ", "tz must be minutes east of UTC")
+			return
+		}
+		tz = n
+	}
+	u, err := s.Store.Summary(r.Context(), since, tz)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return

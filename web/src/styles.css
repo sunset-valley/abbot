@@ -2584,6 +2584,203 @@ button.nav-item {
   max-height: 320px;
 }
 
+/* Usage */
+.usage-range {
+  flex: none;
+}
+
+.usage-range button {
+  flex: none;
+  padding: 0 10px;
+}
+
+.usage-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .usage-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.usage-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--hover), transparent 70%);
+  min-width: 0;
+}
+
+.usage-stat-label {
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.usage-stat-value {
+  text-align: left;
+  font-size: 26px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.usage-stat-sub {
+  color: var(--fg-3);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.usage-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 14px 12px 6px;
+}
+
+.usage-chart {
+  position: relative;
+  width: 100%;
+}
+
+.usage-chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.usage-grid {
+  stroke: var(--border);
+  stroke-dasharray: 2 3;
+}
+
+.usage-axis {
+  stroke: var(--input);
+}
+
+.usage-tick {
+  fill: var(--fg-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 8px 0 0 44px;
+  color: var(--fg-2);
+  font-size: 12px;
+}
+
+.usage-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.usage-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.usage-tip {
+  position: absolute;
+  top: 0;
+  min-width: 168px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--pop);
+  border: 1px solid var(--border);
+  box-shadow: var(--pop-shadow);
+  font-size: 12px;
+  line-height: 18px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.usage-tip-head {
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.usage-tip-row {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-2);
+}
+
+.usage-tip-row .num {
+  color: var(--fg);
+}
+
+.usage-tip-foot {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.usage-share-row .row-text {
+  gap: 4px;
+}
+
+.usage-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-share-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--muted);
+  overflow: hidden;
+}
+
+.usage-share-bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.usage-share-pct {
+  width: 34px;
+  text-align: right;
+  color: var(--fg-2);
+  font-size: 12px;
+}
+
+.usage-model-mark {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  color: var(--fg-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mono-name {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
 /* Settings take the whole window on wide screens; the chat list returns
    with "Back to chats". */
 @media (min-width: 721px) {

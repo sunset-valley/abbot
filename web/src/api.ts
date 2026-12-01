@@ -537,11 +537,34 @@ export interface AgentUsage {
   last_at: string | null;
 }
 
+/** Turns and token kinds summed; input excludes cache reads. */
+export interface UsageTotals {
+  turns: number;
+  failed: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  thinking_tokens: number;
+  /** What the provider priced the turns at; 0 when it does not say. */
+  cost: number;
+}
+
+export interface UsageSummary {
+  totals: UsageTotals;
+  /** Calendar days (YYYY-MM-DD) with turns, oldest first. */
+  days: (UsageTotals & { day: string })[];
+  /** By turns, most first; an empty model is the provider's default. */
+  models: (UsageTotals & { model: string; last_at: string | null })[];
+}
+
 export interface TurnRecord {
   id: string;
   room_id: string;
   agent_id: string;
   message_id: string;
+  /** Empty for the provider's default. */
+  model: string;
   status: "running" | "complete" | "failed" | "cancelled";
   usage: { input_tokens?: number; output_tokens?: number } | null;
   tools: string[];
@@ -704,7 +727,14 @@ export const api = {
     request<void>("POST", `/api/rooms/${roomId}/memory/ingest`),
   search: (q: string) =>
     request<SearchResults>("GET", `/api/search?q=${encodeURIComponent(q)}`),
-  usage: () => request<AgentUsage[]>("GET", "/api/usage"),
+  usage: (days?: number) =>
+    request<AgentUsage[]>("GET", `/api/usage${days ? `?days=${days}` : ""}`),
+  /** Days are the browser's calendar days. */
+  usageSummary: (days?: number) =>
+    request<UsageSummary>(
+      "GET",
+      `/api/usage/summary?tz=${-new Date().getTimezoneOffset()}${days ? `&days=${days}` : ""}`,
+    ),
   turns: () => request<TurnRecord[]>("GET", "/api/turns"),
   rotateToken: (computerId: string) =>
     request<void>("POST", `/api/computers/${computerId}/token`),
