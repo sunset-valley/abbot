@@ -38,6 +38,7 @@ func (s *server) registerWikiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/wiki/ingest", s.owner(s.wikiIngest))
 	mux.HandleFunc("POST /api/wiki/tidy", s.owner(s.wikiTidy))
 	mux.HandleFunc("PATCH /api/messages/{id}", s.owner(s.updateMessage))
+	mux.HandleFunc("POST /api/messages/{id}/cards/{card}/answer", s.owner(s.answerCard))
 	mux.HandleFunc("GET /api/rooms/{id}/memory", s.owner(s.roomMemory))
 	mux.HandleFunc("POST /api/rooms/{id}/memory/ingest", s.owner(s.roomIngest))
 
@@ -509,4 +510,46 @@ func (s *server) roomIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"started": true})
+}
+
+// answerCard saves the owner's answers to a question card and posts them as
+// the owner's message, which wakes the agent that asked.
+func (s *server) answerCard(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Answers []store.CardAnswer `json:"answers"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	msg, err := s.Store.GetMessage(ctx, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "MESSAGE_NOT_FOUND", "no such message")
+		return
+	} else if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	room, err := s.Store.GetRoom(ctx, msg.RoomID)
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	if room.Archived {
+		writeError(w, http.StatusConflict, "ROOM_ARCHIVED", "the room is archived")
+		return
+	}
+	m, err := s.Dispatcher.AnswerCard(ctx, msg.ID, r.PathValue("card"), req.Answers)
+	switch {
+	case errors.Is(err, dispatch.ErrNotChoiceCard), errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "CARD_NOT_FOUND", "no such question card")
+	case errors.Is(err, store.ErrCardAnswered):
+		writeError(w, http.StatusConflict, "CARD_ANSWERED", "the card was answered already")
+	case errors.Is(err, dispatch.ErrBadAnswers):
+		writeError(w, http.StatusBadRequest, "INVALID_ANSWERS", err.Error())
+	case err != nil:
+		writeInternal(w, s.Logger, err)
+	default:
+		writeJSON(w, http.StatusCreated, m)
+	}
 }

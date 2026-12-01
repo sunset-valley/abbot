@@ -5,6 +5,7 @@ import { api, type Agent, type Card, type Message } from "../api";
 import { clock } from "../time";
 import { AgentAvatar, agentColor } from "./Avatar";
 import { Icon } from "./Icon";
+import { ChoiceCard } from "./ChoiceCard";
 import { MailCard } from "./MailCard";
 
 // roomFileFromHref maps a link in a message to a room file path: a
@@ -246,14 +247,18 @@ export function MessageView({
           ))}
         </div>
       )}
-      {m.cards?.map((c) => (
-        <MailCard
-          key={c.id}
-          card={c}
-          openId={openMail?.cardId === c.id ? openMail.id : undefined}
-          onOpen={(id) => onOpenMail(c, id)}
-        />
-      ))}
+      {m.cards?.map((c) =>
+        c.kind === "choice" ? (
+          <ChoiceCard key={c.id} card={c} messageId={m.id} />
+        ) : (
+          <MailCard
+            key={c.id}
+            card={c}
+            openId={openMail?.cardId === c.id ? openMail.id : undefined}
+            onOpen={(id) => onOpenMail(c, id)}
+          />
+        ),
+      )}
       {m.status === "failed" && (
         <p className="error small" style={{ margin: 0 }}>
           {m.error || "The reply failed."}

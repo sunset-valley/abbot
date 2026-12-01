@@ -3552,3 +3552,223 @@ select.status-chip:hover {
 .work-form-actions button.link {
   margin: 0;
 }
+
+/* Choice cards: questions an agent asked, answered one step at a time. */
+.choice-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  max-width: 560px;
+  overflow: hidden;
+}
+
+.choice-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 4px;
+}
+
+.choice-card-head .icon {
+  color: var(--fg-2);
+}
+
+.choice-card-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-card-head > .meta,
+.choice-steps {
+  margin-left: auto;
+}
+
+.choice-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+/* Each dot is a 16px hit target around a 6px dot. */
+button.choice-dot {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  justify-content: center;
+}
+
+button.choice-dot::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--input);
+  transition: transform 0.12s;
+}
+
+button.choice-dot:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+button.choice-dot:active:not(:disabled) {
+  transform: none;
+}
+
+button.choice-dot.done::before {
+  background: var(--fg-3);
+}
+
+button.choice-dot.current::before {
+  background: var(--fg);
+  transform: scale(1.35);
+}
+
+.choice-steps .meta {
+  min-width: 28px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+button.choice-arrow {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-2);
+  justify-content: center;
+}
+
+button.choice-arrow:first-of-type {
+  margin-left: 4px;
+}
+
+button.choice-arrow:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+button.choice-arrow:disabled {
+  opacity: 0.3;
+}
+
+.choice-body {
+  margin: 0;
+  padding: 4px 8px 8px;
+  border: 0;
+  min-width: 0;
+}
+
+.choice-question {
+  padding: 4px 6px 8px;
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+
+.choice-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.choice-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.choice-option:hover {
+  background: var(--hover);
+}
+
+.choice-option.selected {
+  background: var(--sel);
+}
+
+.choice-option input {
+  width: auto;
+  margin: 3px 0 0;
+  padding: 0;
+  accent-color: var(--fg);
+  flex: none;
+}
+
+.choice-option-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.choice-desc {
+  color: var(--fg-2);
+  font-size: 13px;
+}
+
+.choice-key {
+  flex: none;
+  margin-top: 1px;
+  opacity: 0;
+}
+
+.choice-card:focus-within .choice-key,
+.choice-option:hover .choice-key {
+  opacity: 1;
+}
+
+.choice-other {
+  margin: 2px 0 0 32px;
+  width: calc(100% - 32px);
+  resize: vertical;
+}
+
+.choice-error {
+  margin: 0;
+  padding: 0 14px 6px;
+  color: var(--danger);
+}
+
+.choice-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.choice-foot button {
+  gap: 4px;
+}
+
+.choice-answers {
+  margin: 0;
+  padding: 4px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choice-answers dt {
+  color: var(--fg-2);
+  font-size: 13px;
+}
+
+.choice-answers dd {
+  margin: 0;
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+
+@media (hover: none) {
+  .choice-key {
+    display: none;
+  }
+}
