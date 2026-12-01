@@ -538,7 +538,8 @@ function ContextSection() {
           <span className="row-text">
             <span className="row-title">Token limit</span>
             <span className="row-sub">
-              Start a new session after; 0 is never
+              Then organize memory and compact to a summary plus the last 10
+              messages; 0 is never
             </span>
           </span>
           <input

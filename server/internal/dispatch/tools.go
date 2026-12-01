@@ -125,6 +125,9 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 	if err != nil {
 		return "", err
 	}
+	if t.compact {
+		return "", errors.New("tools are off while your context is compacted; reply with the summary")
+	}
 	conns, err := d.turnConnections(ctx, t)
 	if err != nil {
 		return "", err

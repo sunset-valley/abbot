@@ -300,7 +300,7 @@ export interface WikiStatus {
 export interface ContextSettings {
   /** Recent messages a new session is given. */
   messages: number;
-  /** Context size in tokens after which a session is not resumed; 0 is off. */
+  /** Reply input in tokens at which a session is compacted; 0 is off. */
   token_limit: number;
 }
 
@@ -318,6 +318,10 @@ export interface AgentContext {
   agent_id: string;
   /** Whether its next reply resumes a session. */
   session: boolean;
+  /** Whether a new session starts from the summary of a compacted one. */
+  summary: boolean;
+  /** Whether that summary is being written now. */
+  compacting: boolean;
   /** Messages it has not been given yet. */
   unseen: number;
   /** Input tokens of its latest reply here, all model calls summed. */

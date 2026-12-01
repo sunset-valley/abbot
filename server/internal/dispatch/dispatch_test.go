@@ -45,11 +45,11 @@ func TestBuildPrompt(t *testing.T) {
 		{AuthorName: "owner", Body: "@ada hi"},
 		{AgentID: "a1", AuthorName: "Ada", Body: "hello"},
 	}
-	fresh := BuildPrompt(agent, room, history, true)
+	fresh := BuildPrompt(agent, room, history, true, "")
 	if !strings.Contains(fresh, "You are Ada") || !strings.Contains(fresh, "Be brief.") || !strings.Contains(fresh, "Ada: hello") {
 		t.Fatalf("fresh prompt: %q", fresh)
 	}
-	resumed := BuildPrompt(agent, room, history, false)
+	resumed := BuildPrompt(agent, room, history, false, "")
 	if strings.Contains(resumed, "You are Ada") || strings.Contains(resumed, "Ada: hello") || !strings.Contains(resumed, "owner: @ada hi") {
 		t.Fatalf("resumed prompt: %q", resumed)
 	}
