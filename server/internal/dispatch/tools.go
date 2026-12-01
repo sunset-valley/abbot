@@ -91,18 +91,18 @@ func (d *Dispatcher) toolTurn(ctx context.Context, computerID, turnID string) (*
 
 // toolsFor lists the tools a turn in that conversation gets, with the
 // connections it may use. A routine run gets only routine_update, for its
-// own routine, and the connection tools if the routine asks for them: tool
-// definitions are sent with every model call.
-func toolsFor(t *turn, room store.Room, conns []store.AgentConnection) []Tool {
+// own routine, ask_owner, and the connection tools if the routine asks for
+// them: tool definitions are sent with every model call.
+func toolsFor(t *turn, room store.Room, conns []store.AgentConnection, remote []Tool) []Tool {
 	if t.routine != "" {
-		return append([]Tool{routineUpdateTool}, connectionTools(conns)...)
+		return append(append([]Tool{routineUpdateTool, askTool}, connectionTools(conns)...), remote...)
 	}
 	var out []Tool
 	if !room.IsDM() {
 		out = append(out, noteTool, taskListTool, taskCreateTool, taskUpdateTool)
 	}
 	out = append(out, askTool, routineListTool, routineCreateTool, routineUpdateTool, routineDeleteTool)
-	return append(out, connectionTools(conns)...)
+	return append(append(out, connectionTools(conns)...), remote...)
 }
 
 // TurnTools lists the bot tools of a running turn.
@@ -115,7 +115,7 @@ func (d *Dispatcher) TurnTools(ctx context.Context, computerID, turnID string) (
 	if err != nil {
 		return nil, err
 	}
-	return toolsFor(t, room, conns), nil
+	return toolsFor(t, room, conns, d.ezbkTools(ctx, conns)), nil
 }
 
 // CallTool runs one bot tool for a running turn and returns its text result.
@@ -133,7 +133,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return "", err
 	}
 	offered := false
-	for _, tool := range toolsFor(t, room, conns) {
+	for _, tool := range toolsFor(t, room, conns, d.ezbkTools(ctx, conns)) {
 		offered = offered || tool.Name == name
 	}
 	if !offered {
@@ -218,6 +218,9 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 	}
 	if strings.HasPrefix(name, "gmail_") {
 		return d.gmailTool(ctx, t, agent.Name, ofKind(conns, store.ConnGmail), name, args)
+	}
+	if strings.HasPrefix(name, ezbkPrefix) {
+		return d.ezbkTool(ctx, conns, name, args)
 	}
 	if strings.HasPrefix(name, "calendar_") {
 		return d.calendarTool(ctx, ofKind(conns, store.ConnCalendar), name, args)

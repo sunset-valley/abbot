@@ -17,6 +17,7 @@ import (
 	"github.com/sunset-valley/abbot/server/internal/gmail"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/ids"
+	"github.com/sunset-valley/abbot/server/internal/mcpremote"
 	"github.com/sunset-valley/abbot/server/internal/protocol"
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
@@ -62,6 +63,8 @@ type Dispatcher struct {
 	// Calendar is the Google Calendar API for Calendar connections, or nil
 	// (then agents get no calendar tools). Its tokens refresh through Gmail.
 	Calendar *gcal.Client
+	// MCP calls the remote MCP servers of ezBookkeeping connections.
+	MCP *mcpremote.Client
 
 	mu      sync.Mutex
 	conns   map[string]Conn  // computer ID -> daemon connection
@@ -84,6 +87,8 @@ type Dispatcher struct {
 	routineWaited map[string]bool // routine ID -> its due run waits for a busy agent
 
 	connLocks map[string]*sync.Mutex // connection ID -> held while refreshing its token
+
+	mcpTools map[string]mcpToolList // connection ID -> its remote tools, cached
 }
 
 type turn struct {
@@ -130,6 +135,8 @@ func New(st *store.Store, h *hub.Hub, logger *slog.Logger) *Dispatcher {
 		pending:       map[string]*wake{},
 		queued:        map[string]bool{},
 		offlineNoted:  map[string]bool{},
+		mcpTools:      map[string]mcpToolList{},
+		MCP:           mcpremote.New(),
 	}
 }
 

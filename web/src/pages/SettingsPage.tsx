@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   errorMessage,
@@ -91,6 +91,13 @@ const SECTIONS: {
     icon: "calendar",
     group: "Connections",
     path: "/settings/calendar",
+  },
+  {
+    key: "ezbookkeeping",
+    label: "ezBookkeeping",
+    icon: "wallet",
+    group: "Connections",
+    path: "/settings/ezbookkeeping",
   },
   {
     key: "slack",
@@ -203,6 +210,7 @@ export function SettingsPage({
             {section === "usage" && <ActivitySection />}
             {section === "gmail" && <GoogleSection key="gmail" kind="gmail" />}
             {section === "calendar" && <GoogleSection key="gcal" kind="gcal" />}
+            {section === "ezbookkeeping" && <EzbkSection />}
             {section === "slack" && <SlackSection />}
             {section === "notifications" && <NotificationsSection />}
             {!SECTIONS.some((s) => s.key === section) && (
@@ -879,6 +887,14 @@ const GOOGLE_COPY: Record<
       "Agents with access get the calendar tools in every conversation; a routine gets them only when its Connections box is ticked, so a daily recap or a next-day preview is a routine with that box on.",
     risk: "Invitations from other people can try to instruct an agent, and an agent emails guests only when asked to: give editing only to agents you trust with your schedule.",
   },
+  ezbk: {
+    intro:
+      "Let agents look up and record transactions in your ezBookkeeping, through its MCP server. The server keeps the token; agents only get the tools.",
+    api: "",
+    usage:
+      "Agents with access get the ezBookkeeping tools in every conversation; a routine gets them only when its Connections box is ticked.",
+    risk: 'Agents are told to record only what you asked for or confirmed: give "record" only to agents you trust with your books.',
+  },
 };
 
 function GoogleSection({ kind }: { kind: ConnectionKind }) {
@@ -961,10 +977,13 @@ function ConnectionCard({
   connection: c,
   onChange,
   onError,
+  onReconnect,
 }: {
   connection: Connection;
   onChange: () => Promise<void>;
   onError: (msg: string) => void;
+  /** Replaces the Google consent screen, for connections made with a token. */
+  onReconnect?: () => void;
 }) {
   const { agents } = useData();
   const people = agents.filter((a) => !a.system);
@@ -985,7 +1004,9 @@ function ConnectionCard({
   async function disconnect() {
     if (
       !(await confirmDialog(
-        `Disconnect ${meta.label} for ${c.account}? Agents lose access to it, and the server asks Google to revoke it unless another connection uses that account.`,
+        c.kind === "ezbk"
+          ? `Disconnect ${meta.label} at ${c.account}? Agents lose access to it. The token stays valid in ezBookkeeping until you revoke it there.`
+          : `Disconnect ${meta.label} for ${c.account}? Agents lose access to it, and the server asks Google to revoke it unless another connection uses that account.`,
         { danger: true },
       ))
     )
@@ -1005,17 +1026,23 @@ function ConnectionCard({
         <span className={`presence ${ok ? "online" : "offline"}`} />
         <h2>{c.account}</h2>
         <span className="meta">
-          {ok ? "Connected" : "Google stopped accepting it: reconnect"}
+          {ok
+            ? "Connected"
+            : c.kind === "ezbk"
+              ? "The token was refused: enter a new one"
+              : "Google stopped accepting it: reconnect"}
         </span>
         <span className="spacer" />
         <button
           className={ok ? "ghost" : "primary"}
           onClick={() =>
-            window.location.assign(api.connectUrl(c.kind, c.account))
+            onReconnect
+              ? onReconnect()
+              : window.location.assign(api.connectUrl(c.kind, c.account))
           }
         >
           <Icon name="refresh" size={14} />
-          Reconnect
+          {onReconnect ? "New token" : "Reconnect"}
         </button>
         <button className="ghost danger" onClick={() => void disconnect()}>
           Disconnect
@@ -1058,6 +1085,107 @@ function ConnectionCard({
         {copy.usage} {copy.risk}
       </p>
     </section>
+  );
+}
+
+function EzbkSection() {
+  const meta = CONNECTION_KINDS.ezbk;
+  const [data, setData] = useState<Connections | null>(null);
+  const [error, setError] = useState("");
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState("");
+  const tokenBox = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.connections());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function connect(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setSaved("");
+    try {
+      const c = await api.connectEzbk(url.trim(), token.trim());
+      setToken("");
+      setUrl("");
+      setSaved(c.account);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const conns = data?.connections.filter((c) => c.kind === "ezbk") ?? [];
+  return (
+    <>
+      <PageHead title={meta.label}>{GOOGLE_COPY.ezbk.intro}</PageHead>
+      <form className="settings-section" onSubmit={(e) => void connect(e)}>
+        <h2>{conns.length ? "Connect or update a server" : "Connect"}</h2>
+        <label className="field">
+          MCP URL
+          <input
+            type="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://bk.example.com/mcp"
+            required
+          />
+        </label>
+        <label className="field">
+          Token
+          <input
+            ref={tokenBox}
+            type="password"
+            autoComplete="off"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="An MCP token from ezBookkeeping's settings"
+            required
+          />
+        </label>
+        <p className="small muted">
+          The server checks the token with ezBookkeeping before saving it.
+          Saving a new token for a connected URL keeps its agents.
+        </p>
+        {error && <p className="error small">{error}</p>}
+        {saved && <p className="small muted">Connected {saved}.</p>}
+        <div className="actions">
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || !url.trim() || !token.trim()}
+          >
+            {busy ? "Checking…" : "Connect"}
+          </button>
+        </div>
+      </form>
+      {conns.map((c) => (
+        <ConnectionCard
+          key={c.id}
+          connection={c}
+          onChange={load}
+          onError={setError}
+          onReconnect={() => {
+            setUrl(c.account);
+            setToken("");
+            tokenBox.current?.focus();
+          }}
+        />
+      ))}
+    </>
   );
 }
 

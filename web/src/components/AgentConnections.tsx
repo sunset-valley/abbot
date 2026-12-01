@@ -33,6 +33,12 @@ export const CONNECTION_KINDS: Record<
     path: "/settings/calendar",
     access: { "": "No access", read: "Read", write: "Read & edit" },
   },
+  ezbk: {
+    label: "ezBookkeeping",
+    icon: "wallet",
+    path: "/settings/ezbookkeeping",
+    access: { "": "No access", read: "Read", write: "Read & record" },
+  },
 };
 
 export const ACCESS_LEVELS = ["", "read", "write"] as const;

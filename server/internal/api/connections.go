@@ -5,11 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/sunset-valley/abbot/server/internal/gcal"
 	"github.com/sunset-valley/abbot/server/internal/gmail"
+	"github.com/sunset-valley/abbot/server/internal/mcpremote"
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
 
@@ -74,6 +76,7 @@ func (s *server) registerConnectionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/connections/gmail/start", s.owner(s.oauthStart(store.ConnGmail)))
 	mux.HandleFunc("GET /api/connections/gcal/start", s.owner(s.oauthStart(store.ConnCalendar)))
 	mux.HandleFunc("GET "+googleCallbackPath, s.owner(s.googleCallback))
+	mux.HandleFunc("POST /api/connections/ezbk", s.owner(s.connectEzbk))
 	mux.HandleFunc("PUT /api/connections/{id}/agents", s.owner(s.setConnectionAgents))
 	mux.HandleFunc("DELETE /api/connections/{id}", s.owner(s.deleteConnection))
 }
@@ -273,7 +276,8 @@ func (s *server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
-	if s.Gmail != nil && !shared {
+	s.Dispatcher.ForgetRemoteTools(c.ID)
+	if s.Gmail != nil && !shared && (c.Kind == store.ConnGmail || c.Kind == store.ConnCalendar) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		if err := s.Gmail.Revoke(ctx, c.RefreshToken); err != nil {
@@ -281,4 +285,43 @@ func (s *server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// connectEzbk saves an ezBookkeeping connection, or a new token for the one
+// with the same URL, after checking that the server takes the token.
+func (s *server) connectEzbk(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL   string `json:"url"`
+		Token string `json:"token"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	endpoint, err := mcpremote.CheckURL(req.URL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_URL", err.Error())
+		return
+	}
+	token := strings.TrimSpace(req.Token)
+	token = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(token, "Bearer "), "bearer "))
+	if token == "" || len(token) > 4096 {
+		writeError(w, http.StatusBadRequest, "INVALID_TOKEN", "give the token")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	if _, err := s.Dispatcher.MCP.ListTools(ctx, endpoint, token); errors.Is(err, mcpremote.ErrUnauthorized) {
+		writeError(w, http.StatusBadRequest, "TOKEN_REFUSED", "ezBookkeeping refused the token")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusBadGateway, "SERVER_UNREACHABLE", "couldn't reach the MCP server: "+err.Error())
+		return
+	}
+	c, err := s.Store.SaveConnection(r.Context(), store.Connection{Kind: store.ConnEzbk, Account: endpoint, AccessToken: token})
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	s.Dispatcher.ForgetRemoteTools(c.ID)
+	writeJSON(w, http.StatusCreated, c)
 }

@@ -474,8 +474,8 @@ export interface SlackStatus {
 
 export type ConnectionAccess = "read" | "write";
 
-/** Gmail, or Google Calendar. */
-export type ConnectionKind = "gmail" | "gcal";
+/** Gmail, Google Calendar, or an ezBookkeeping server. */
+export type ConnectionKind = "gmail" | "gcal" | "ezbk";
 
 export interface ConnectionGrant {
   agent_id: string;
@@ -486,10 +486,10 @@ export interface ConnectionGrant {
 export interface Connection {
   id: string;
   kind: ConnectionKind;
-  /** The Google account's email address. */
+  /** The Google account's email address, or the ezBookkeeping MCP URL. */
   account: string;
   scope: string;
-  /** "reconnect" once Google refused the refresh token. */
+  /** "reconnect" once the service refused the token. */
   status: "ok" | "reconnect";
   created_at: string;
   updated_at: string;
@@ -675,6 +675,9 @@ export const api = {
   connectUrl: (kind: ConnectionKind, account = "") =>
     `/api/connections/${kind}/start` +
     (account ? `?account=${encodeURIComponent(account)}` : ""),
+  /** Connects an ezBookkeeping server, or saves a new token for it. */
+  connectEzbk: (url: string, token: string) =>
+    request<Connection>("POST", "/api/connections/ezbk", { url, token }),
   setConnectionAgents: (id: string, agents: ConnectionGrant[]) =>
     request<void>("PUT", `/api/connections/${id}/agents`, { agents }),
   deleteConnection: (id: string) =>
