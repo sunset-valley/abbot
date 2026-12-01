@@ -32,7 +32,8 @@ import { RoutinesPage } from "./RoutinesPage";
 import { browserZone, clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
 import {
-  ACCESS_LEVELS,
+  accessLevels,
+  shownAccess,
   CONNECTION_KINDS,
 } from "../components/AgentConnections";
 
@@ -1064,14 +1065,14 @@ function ConnectionCard({
                 <span className="row-title">{a.name}</span>
               </span>
               <select
-                value={access}
+                value={shownAccess(c.kind, access)}
                 onChange={(e) =>
                   void setAccess(a.id, e.target.value as ConnectionAccess | "")
                 }
                 aria-label={`${a.name}'s access to ${meta.label} of ${c.account}`}
-                style={{ width: 220 }}
+                style={{ width: 240 }}
               >
-                {ACCESS_LEVELS.map((v) => (
+                {accessLevels(c.kind).map((v) => (
                   <option key={v} value={v}>
                     {meta.access[v]}
                   </option>

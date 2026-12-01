@@ -19,6 +19,8 @@ export const CONNECTION_KINDS: Record<
     icon: IconName;
     path: string;
     access: Record<ConnectionAccess | "", string>;
+    /** The levels to offer, when not all of ACCESS_LEVELS. */
+    levels?: readonly (ConnectionAccess | "")[];
   }
 > = {
   gmail: {
@@ -37,15 +39,31 @@ export const CONNECTION_KINDS: Record<
     label: "ezBookkeeping",
     icon: "wallet",
     path: "/settings/ezbookkeeping",
+    // Every write waits for the owner's approval, so one level is enough;
+    // a write grant from before works the same.
     access: {
       "": "No access",
-      read: "Read",
+      read: "Read & record (after approval)",
       write: "Read & record (after approval)",
     },
+    levels: ["", "read"],
   },
 };
 
 export const ACCESS_LEVELS = ["", "read", "write"] as const;
+
+/** The access levels to offer for a kind, and how a grant shows among them. */
+export function accessLevels(kind: ConnectionKind) {
+  return CONNECTION_KINDS[kind].levels ?? ACCESS_LEVELS;
+}
+
+export function shownAccess(
+  kind: ConnectionKind,
+  access: ConnectionAccess | "",
+): ConnectionAccess | "" {
+  const levels = accessLevels(kind);
+  return levels.includes(access) ? access : access ? "read" : "";
+}
 
 /** The owner's connections, loaded once for every agent in the panel. */
 export function useConnections() {
@@ -154,7 +172,7 @@ export function AgentConnections({
             </span>
             <span className={`conn-access${access ? " on" : ""}`}>
               <select
-                value={access}
+                value={shownAccess(c.kind, access)}
                 onChange={(e) =>
                   onSetAccess(
                     c,
@@ -164,7 +182,7 @@ export function AgentConnections({
                 }
                 aria-label={`${agentName}'s access to ${kind.label} of ${c.account}`}
               >
-                {ACCESS_LEVELS.map((v) => (
+                {accessLevels(c.kind).map((v) => (
                   <option key={v} value={v}>
                     {kind.access[v]}
                   </option>
