@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sunset-valley/abbot/server/internal/protocol"
 )
 
 func TestParseAt(t *testing.T) {
@@ -35,5 +37,30 @@ func TestNowNote(t *testing.T) {
 	}
 	if !strings.Contains(nowNote(now, "Nowhere/Bogus"), "21:28 UTC") {
 		t.Fatal("bad zone should fall back to UTC")
+	}
+}
+
+func TestIsNothingNew(t *testing.T) {
+	for text, want := range map[string]bool{
+		"NOTHING_NEW":    true,
+		"`NOTHING_NEW`.": true,
+		"我发现了两笔新的交易，现在需要去重。\n\nNOTHING_NEW":      true,
+		"Checked the inbox.\nNOTHING_NEW\n":      true,
+		"Two new mails from Ann.":                false,
+		"NOTHING_NEW\n\nActually, one new mail.": false,
+		"":                                       false,
+	} {
+		if got := isNothingNew(text); got != want {
+			t.Errorf("isNothingNew(%q) = %v", text, got)
+		}
+	}
+}
+
+func TestRoutineReply(t *testing.T) {
+	if got := routineReply(protocol.TurnDone{Text: "Opening.\n\nTwo new.", Final: "Two new."}); got != "Two new." {
+		t.Errorf("final: %q", got)
+	}
+	if got := routineReply(protocol.TurnDone{Text: " Two new. "}); got != "Two new." {
+		t.Errorf("old botd: %q", got)
 	}
 }

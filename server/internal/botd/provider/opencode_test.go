@@ -291,3 +291,28 @@ func TestOpenCodePatchRetry(t *testing.T) {
 		t.Fatalf("failed first run: %v", err)
 	}
 }
+
+// A routine run narrates between tool calls; Final keeps only the answer.
+func TestOpenCodeFinalText(t *testing.T) {
+	text := func(s string) string {
+		return `{"type":"text","sessionID":"s","part":{"type":"text","text":"` + s + `"}}` + "\n"
+	}
+	tool := `{"type":"tool_use","sessionID":"s","part":{"type":"tool","tool":"bash","state":{"status":"completed"}}}` + "\n"
+	step := `{"type":"step_finish","sessionID":"s","part":{"type":"step-finish","tokens":{"cache":{}}}}` + "\n"
+	cases := []struct{ stream, final string }{
+		{text("Opening the page.") + tool + text("Scrolled to the end.") + tool + text("NOTHING_NEW") + step, "NOTHING_NEW"},
+		{text("Checking.") + tool + text("Two new mails.") + text("Both from Ann.") + step, "Two new mails.\n\nBoth from Ann."},
+		{tool + text("All done.") + step, ""}, // no commentary before: Text is the answer
+		{text("Report.") + tool + step, ""},   // nothing after the last call
+		{text("Just an answer.") + step, ""},  // no tools
+	}
+	for i, c := range cases {
+		res, err := parseOpenCodeStream(strings.NewReader(c.stream), func(Event) {})
+		if err != nil || res == nil {
+			t.Fatalf("%d: %v %v", i, res, err)
+		}
+		if res.Final != c.final {
+			t.Errorf("%d: final %q, want %q", i, res.Final, c.final)
+		}
+	}
+}

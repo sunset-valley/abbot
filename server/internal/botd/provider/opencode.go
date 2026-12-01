@@ -223,7 +223,7 @@ func runOpenCodeTurn(req Request, emit func(Event), run func(Request) (openCodeT
 	out := first
 	out.usage = first.usage.add(second.usage)
 	if second.fileTool && strings.TrimSpace(second.text) != "" {
-		out.text = second.text
+		out.text, out.final = second.text, second.final
 	}
 	return out.result(), nil
 }
@@ -306,6 +306,7 @@ func (u openCodeUsage) add(v openCodeUsage) openCodeUsage {
 type openCodeTurn struct {
 	session  string
 	text     string
+	final    string
 	usage    openCodeUsage
 	fileTool bool
 	edited   bool
@@ -313,7 +314,7 @@ type openCodeTurn struct {
 
 func (t openCodeTurn) result() Result {
 	raw, _ := json.Marshal(t.usage)
-	return Result{Session: t.session, Text: t.text, Usage: raw}
+	return Result{Session: t.session, Text: t.text, Final: t.final, Usage: raw}
 }
 
 // parseOpenCodeStream reads the JSON events into a Result.
@@ -334,6 +335,7 @@ func readOpenCodeStream(r io.Reader, emit func(Event)) (*openCodeTurn, error) {
 	sc.Buffer(make([]byte, 64*1024), 16<<20)
 	var turn openCodeTurn
 	var texts []string
+	afterTool := -1 // index in texts of the first part after the last tool call
 	steps := 0
 	for sc.Scan() {
 		var line openCodeLine
@@ -368,6 +370,7 @@ func readOpenCodeStream(r io.Reader, emit func(Event)) (*openCodeTurn, error) {
 			emit(Event{Text: line.Part.Text})
 			texts = append(texts, line.Part.Text)
 		case "tool_use":
+			afterTool = len(texts)
 			if line.Part.Tool != "" {
 				emit(Event{Tool: &Tool{Name: line.Part.Tool, State: "start"}})
 				emit(Event{Tool: &Tool{Name: line.Part.Tool, State: "done"}})
@@ -397,5 +400,8 @@ func readOpenCodeStream(r io.Reader, emit func(Event)) (*openCodeTurn, error) {
 		return nil, nil
 	}
 	turn.text = strings.Join(texts, "\n\n")
+	if afterTool > 0 && afterTool < len(texts) {
+		turn.final = strings.Join(texts[afterTool:], "\n\n")
+	}
 	return &turn, nil
 }

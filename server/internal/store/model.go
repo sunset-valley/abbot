@@ -758,10 +758,11 @@ func (s *Store) LastTurnUsage(ctx context.Context, agentID, roomID string) (json
 }
 
 // CountMessagesAfter counts complete messages in the room after seq, leaving
-// out the agent's own when agentID is set.
+// out quiet routine runs (as MessagesAfter does) and the agent's own when
+// agentID is set.
 func (s *Store) CountMessagesAfter(ctx context.Context, roomID string, afterSeq int64, agentID string) (int, error) {
 	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE room_id = ? AND seq > ? AND status = 'complete'
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE room_id = ? AND seq > ? AND status = 'complete' AND quiet = 0
 		AND (? = '' OR COALESCE(agent_id, '') != ?)`, roomID, afterSeq, agentID, agentID).Scan(&n)
 	return n, err
 }

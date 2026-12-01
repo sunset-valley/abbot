@@ -700,7 +700,7 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			fail(protocol.CodeProviderError, err.Error())
 		default:
 			log.Info("botd.turn_done")
-			d.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: m.TurnID, Session: res.Session, Text: res.Text, Usage: res.Usage, Files: changed})
+			d.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: m.TurnID, Session: res.Session, Text: res.Text, Final: res.Final, Usage: res.Usage, Files: changed})
 		}
 	}()
 }
