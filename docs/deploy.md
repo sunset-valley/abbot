@@ -35,6 +35,12 @@ The server marks replies that were running during a restart as failed;
 4. Settings in the web app shows "Connected". Invite the app to a channel
    (`/invite @Bot`) and run `/bot link <room>` there, or in a DM with the app.
 
+A local server must not reuse the production tokens: Socket Mode hands each
+event to just one of the open connections, so the local server would take some
+of production's messages. For local work, create a second app from
+[slack/manifest.dev.yaml](../slack/manifest.dev.yaml) ("Bot (dev)", command
+`/bot-dev`) and put its tokens only in `.env.local`.
+
 ## Gmail and Google Calendar (optional)
 
 Agents can read and send the owner's Gmail, and read and schedule events in
