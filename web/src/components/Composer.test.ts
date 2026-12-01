@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Agent } from "../api";
-import { attachmentPath, compose, mentionsAny } from "./Composer";
+import {
+  attachmentPath,
+  compose,
+  mentionsAny,
+  pasteAttaches,
+} from "./Composer";
 
 const agents = [
   { name: "Ada" },
@@ -69,5 +74,25 @@ describe("attachmentPath", () => {
     expect(attachmentPath(".env", new Set())).toBe("uploads/env");
     expect(attachmentPath("", new Set())).toBe("uploads/file");
     expect(attachmentPath("截图 1.png", new Set())).toBe("uploads/截图 1.png");
+  });
+});
+
+describe("pasteAttaches", () => {
+  it("attaches screenshots and copied images with no text", () => {
+    expect(pasteAttaches(["image.png"], "")).toBe(true);
+  });
+
+  it("attaches files copied in Finder, whose names come as text", () => {
+    expect(pasteAttaches(["a.pdf"], "a.pdf")).toBe(true);
+    expect(pasteAttaches(["a.pdf", "b.png"], "a.pdf\nb.png")).toBe(true);
+    expect(pasteAttaches(["a.pdf"], "/Users/me/a.pdf")).toBe(true);
+  });
+
+  it("pastes the text when an app adds a picture of it", () => {
+    expect(pasteAttaches(["image.png"], "Q3 revenue grew 12%")).toBe(false);
+  });
+
+  it("pastes plain text", () => {
+    expect(pasteAttaches([], "hello")).toBe(false);
   });
 });

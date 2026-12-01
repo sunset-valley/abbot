@@ -1626,6 +1626,11 @@ a.mail-gmail:hover {
   border-color: var(--input);
 }
 
+.composer-box.dropping {
+  border-color: var(--link);
+  border-style: dashed;
+}
+
 .attach-tray {
   grid-column: 1 / -1;
   list-style: none;
