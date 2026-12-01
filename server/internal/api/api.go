@@ -18,6 +18,7 @@ import (
 
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
 	"github.com/sunset-valley/abbot/server/internal/files"
+	"github.com/sunset-valley/abbot/server/internal/gcal"
 	"github.com/sunset-valley/abbot/server/internal/gmail"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/store"
@@ -41,9 +42,12 @@ type Options struct {
 	Logger        *slog.Logger
 	// Slack is the bridge, or nil when Slack is not configured.
 	Slack interface{ Connected() bool }
-	// Gmail is Google's client for Gmail connections, or nil when no
-	// Google OAuth client is configured.
+	// Gmail is Google's client for Gmail connections, and the OAuth client
+	// for every Google connection, or nil when no Google OAuth client is
+	// configured.
 	Gmail *gmail.Client
+	// Calendar is the Google Calendar API, set along with Gmail.
+	Calendar *gcal.Client
 	// PublicURL is the web app's address, which OAuth redirects return to.
 	PublicURL string
 }

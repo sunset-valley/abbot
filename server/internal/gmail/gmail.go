@@ -78,15 +78,19 @@ func (t Token) HasScope(s string) bool {
 	return false
 }
 
-// AuthCodeURL is where the owner's browser goes to grant access. Offline
-// access with a forced consent screen makes Google return a refresh token
-// even when the account granted access before.
-func (c *Client) AuthCodeURL(state, redirectURI, loginHint string) string {
+// AuthCodeURL is where the owner's browser goes to grant access to scopes
+// (Scope, Gmail's, when none are given). The same OAuth client links every
+// Google connection. Offline access with a forced consent screen makes
+// Google return a refresh token even when the account granted access before.
+func (c *Client) AuthCodeURL(state, redirectURI, loginHint string, scopes ...string) string {
+	if len(scopes) == 0 {
+		scopes = []string{Scope}
+	}
 	v := url.Values{
 		"client_id":              {c.ClientID},
 		"redirect_uri":           {redirectURI},
 		"response_type":          {"code"},
-		"scope":                  {Scope},
+		"scope":                  {strings.Join(scopes, " ")},
 		"access_type":            {"offline"},
 		"prompt":                 {"consent"},
 		"include_granted_scopes": {"true"},
