@@ -9,6 +9,7 @@ import {
 import { api, errorMessage, type Agent, type Message } from "../api";
 import { Composer, attachmentPath } from "../components/Composer";
 import { MailPreview } from "../components/MailPreview";
+import { useResizablePane } from "../components/ResizablePane";
 import { FilePreview, type PreviewTarget } from "../components/PreviewPane";
 import { MessageView } from "../components/MessageView";
 import {
@@ -92,6 +93,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [saved] = useState(() => readRoomView(roomId));
   const [panelOpen, setPanelOpen] = useState(() => readPanel(saved.panel));
   const [tab, setTab] = useState<Tab>(() => savedTab(saved.tab));
+  const sidePane = useResizablePane({
+    storageKey: "bot.panel.ratio",
+    minPx: 280,
+    label: "Resize panel",
+  });
   const [messagesLoaded, setMessagesLoaded] = useState(false);
   // The "new since you left" divider stays put for the whole visit.
   const [dividerAt, setDividerAt] = useState<number | null>(null);
@@ -738,7 +744,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
           />
         )}
         {panelOpen && !preview && (
-          <aside className="side-panel" aria-label="Room panel">
+          <aside
+            ref={sidePane.paneRef}
+            className={sidePane.dragging ? "side-panel resizing" : "side-panel"}
+            aria-label="Room panel"
+            style={sidePane.style}
+          >
+            {sidePane.handle}
             <div className="panel-head">
               <div className="seg" role="tablist">
                 {TABS.map((t) => (
