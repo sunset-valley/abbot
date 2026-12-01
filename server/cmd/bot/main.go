@@ -151,6 +151,7 @@ func run(logger *slog.Logger) error {
 	wikiCfg.Idle = cfg.WikiIdle
 	go dispatcher.RunWiki(ctx, wikiCfg)
 	go dispatcher.RunRoutines(ctx)
+	go dispatcher.RunMail(ctx)
 	roomFiles := files.New(cfg.DataDir)
 	opts := api.Options{
 		Store: db, Hub: events, Dispatcher: dispatcher, Files: roomFiles,

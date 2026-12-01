@@ -27,6 +27,7 @@ export type ServerEvent =
   | { type: "context.changed"; data: { room_id: string } }
   | { type: "tasks.changed"; data: { room_id: string } }
   | { type: "routines.changed"; data: { room_id: string } }
+  | { type: "gmail.changed"; data: { connection_id: string; ids: string[] } }
   | { type: "room.deleted"; data: { room_id: string } };
 
 type Listener = (e: ServerEvent) => void;
@@ -47,6 +48,7 @@ const types = [
   "notes.changed",
   "context.changed",
   "tasks.changed",
+  "gmail.changed",
   "room.deleted",
 ] as const;
 

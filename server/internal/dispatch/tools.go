@@ -215,7 +215,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return d.routineTool(ctx, t, room, agent, name, args)
 	}
 	if strings.HasPrefix(name, "gmail_") {
-		return d.gmailTool(ctx, ofKind(conns, store.ConnGmail), name, args)
+		return d.gmailTool(ctx, t, agent.Name, ofKind(conns, store.ConnGmail), name, args)
 	}
 	if strings.HasPrefix(name, "calendar_") {
 		return d.calendarTool(ctx, ofKind(conns, store.ConnCalendar), name, args)

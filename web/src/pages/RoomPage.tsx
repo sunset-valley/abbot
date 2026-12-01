@@ -8,7 +8,8 @@ import {
 } from "react";
 import { api, errorMessage, type Agent, type Message } from "../api";
 import { Composer } from "../components/Composer";
-import { FilePreview } from "../components/FilePreview";
+import { MailPreview } from "../components/MailPreview";
+import { FilePreview, type PreviewTarget } from "../components/PreviewPane";
 import { MessageView } from "../components/MessageView";
 import { RoomFiles } from "../components/RoomFiles";
 import { RoomMembers } from "../components/RoomMembers";
@@ -73,9 +74,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [members, setMembers] = useState<Agent[]>([]);
   const [tools, setTools] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<string | null>(() =>
-    new URLSearchParams(window.location.search).get("file"),
+  const [preview, setPreview] = useState<PreviewTarget | null>(() => {
+    const file = new URLSearchParams(window.location.search).get("file");
+    return file ? { kind: "file", path: file } : null;
+  });
+  const openFile = useCallback(
+    (path: string) => setPreview({ kind: "file", path }),
+    [],
   );
+  const closePreview = useCallback(() => setPreview(null), []);
   // Where the last visit to this room ended.
   const [saved] = useState(() => readRoomView(roomId));
   const [panelOpen, setPanelOpen] = useState(() => readPanel(saved.panel));
@@ -411,6 +418,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
   }
 
   function togglePanel(next = !panelOpen) {
+    // The preview pane holds the panel's place: the toggle brings the
+    // panel back.
+    if (preview) {
+      setPreview(null);
+      next = true;
+    }
     setPanelOpen(next);
     saveRoomView(roomId, { panel: next });
     try {
@@ -620,7 +633,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       tool={tools[m.id]}
                       agent={agentOf(m.agent_id)}
                       cont={cont}
-                      onOpenFile={setPreview}
+                      onOpenFile={openFile}
+                      onOpenMail={(card, id) =>
+                        setPreview({ kind: "mail", card, id })
+                      }
+                      openMail={
+                        preview?.kind === "mail"
+                          ? { cardId: preview.card.id, id: preview.id }
+                          : undefined
+                      }
                     />
                     {m.seq === dividerAt && i < messages.length - 1 && (
                       <div className="unread-divider" role="separator">
@@ -665,7 +686,22 @@ export function RoomPage({ roomId }: { roomId: string }) {
             )}
           </div>
         </div>
-        {panelOpen && (
+        {preview?.kind === "file" && (
+          <FilePreview
+            roomId={roomId}
+            path={preview.path}
+            onClose={closePreview}
+          />
+        )}
+        {preview?.kind === "mail" && (
+          <MailPreview
+            key={`${preview.card.id}/${preview.id}`}
+            card={preview.card}
+            id={preview.id}
+            onClose={closePreview}
+          />
+        )}
+        {panelOpen && !preview && (
           <aside className="side-panel" aria-label="Room panel">
             <div className="panel-head">
               <div className="seg" role="tablist">
@@ -717,19 +753,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 </>
               )}
               {tab === "files" && (
-                <RoomFiles roomId={roomId} onOpen={setPreview} />
+                <RoomFiles roomId={roomId} onOpen={openFile} />
               )}
             </div>
           </aside>
         )}
       </div>
-      {preview && (
-        <FilePreview
-          roomId={roomId}
-          path={preview}
-          onClose={() => setPreview(null)}
-        />
-      )}
     </div>
   );
 }

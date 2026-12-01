@@ -1,0 +1,66 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestMailCache(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "bot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.SaveConnection(ctx, Connection{Kind: ConnGmail, Account: "me@example.com", RefreshToken: "rt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	m := MailMessage{ConnectionID: c.ID, ID: "m1", ThreadID: "t1", ReceivedAt: now.Add(-time.Hour), From: "Ann", Subject: "Hi", Labels: []string{"INBOX", "UNREAD"}}
+	if err := s.SaveMail(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.JudgeMail(ctx, c.ID, "m1", true, "Ann says hi", "Mia"); err != nil {
+		t.Fatal(err)
+	}
+	// A later fetch with the body keeps the judgement; one without keeps the body.
+	m.HasBody, m.BodyText, m.Labels = true, "hello", []string{"INBOX"}
+	s.SaveMail(ctx, m)
+	m.HasBody, m.BodyText = false, ""
+	s.SaveMail(ctx, m)
+	got, err := s.GetMail(ctx, c.ID, "m1")
+	if err != nil || !got.HasBody || got.BodyText != "hello" || got.Important == nil || !*got.Important || got.Summary != "Ann says hi" || got.HasLabel("UNREAD") {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	s.ChangeMailLabels(ctx, c.ID, []string{"m1", "uncached"}, []string{"STARRED"}, []string{"INBOX"})
+	if got, _ := s.GetMail(ctx, c.ID, "m1"); strings.Join(got.Labels, ",") != "STARRED" {
+		t.Fatalf("labels %v", got.Labels)
+	}
+
+	old := MailMessage{ConnectionID: c.ID, ID: "old", ReceivedAt: now.Add(-MailKeep - time.Hour)}
+	s.SaveMail(ctx, old)
+	if n, err := s.PruneMail(ctx, now.Add(-MailKeep)); err != nil || n != 1 {
+		t.Fatalf("pruned %d %v", n, err)
+	}
+	if ids, _ := s.RecentMailIDs(ctx, c.ID, now.Add(-24*time.Hour), 10); len(ids) != 1 || ids[0] != "m1" {
+		t.Fatalf("recent %v", ids)
+	}
+	if err := s.DeleteConnection(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetMail(ctx, c.ID, "m1"); err == nil {
+		t.Fatal("cache outlived its connection")
+	}
+}
+
+func TestCardText(t *testing.T) {
+	m := Message{Body: "Here you go.", Cards: []Card{{Account: "me@example.com", Title: "Unread", Items: []CardItem{
+		{From: "Ann", Subject: "Lunch", Important: true, Summary: "Move to Friday?"}, {From: "News", Subject: "Weekly"}}}}}
+	want := "[Unread · me@example.com · 2 messages]\n• (important) Ann — Lunch — Move to Friday?\n• News — Weekly"
+	if got := m.CardsText(); got != want {
+		t.Fatalf("got %q", got)
+	}
+}

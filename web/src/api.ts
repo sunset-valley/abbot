@@ -126,6 +126,8 @@ export interface Message {
   error?: string;
   turn_id?: string;
   files: string[];
+  /** Mail cards an agent showed in this message. */
+  cards?: Card[];
   source?: "web" | "slack";
   /** False when the owner excluded it from memory. */
   memory: boolean;
@@ -138,6 +140,56 @@ export interface Message {
   quiet?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** A mail card: a snapshot of the messages an agent showed. */
+export interface Card {
+  id: string;
+  kind: "gmail";
+  connection_id: string;
+  account: string;
+  title?: string;
+  items: CardItem[];
+}
+
+export interface CardItem {
+  id: string;
+  thread_id: string;
+  from: string;
+  subject: string;
+  received_at: string;
+  /** The agent's judgement when it showed the card. */
+  important: boolean;
+  summary: string;
+}
+
+/** The live state of one message on a card, from the mail cache. */
+export interface MailItem {
+  /** False once the message left the cache: no unread state is known. */
+  cached: boolean;
+  unread: boolean;
+  starred: boolean;
+  important?: boolean;
+  summary?: string;
+}
+
+export interface MailState {
+  /** The connection's: "reconnect" when Google refused it. */
+  status: "ok" | "reconnect";
+  messages: Record<string, MailItem>;
+}
+
+/** A message for the preview pane: headers, sanitized HTML and/or text. */
+export interface MailBody {
+  from: string;
+  to: string;
+  cc: string;
+  subject: string;
+  received_at: string;
+  text: string;
+  html: string;
+  remote_images: boolean;
+  attachments: { filename: string; mime_type: string; size: number }[];
 }
 
 export type RunStatus =
@@ -583,6 +635,26 @@ export const api = {
     request<void>("PUT", `/api/connections/${id}/agents`, { agents }),
   deleteConnection: (id: string) =>
     request<void>("DELETE", `/api/connections/${id}`),
+  mailState: (connId: string, ids: string[]) =>
+    request<MailState>(
+      "GET",
+      `/api/connections/${connId}/gmail/state?ids=${ids.map(encodeURIComponent).join(",")}`,
+    ),
+  mailModify: (
+    connId: string,
+    ids: string[],
+    change: { add?: string[]; remove?: string[] },
+  ) =>
+    request<MailState>("POST", `/api/connections/${connId}/gmail/modify`, {
+      message_ids: ids,
+      add: change.add ?? [],
+      remove: change.remove ?? [],
+    }),
+  mailBody: (connId: string, id: string) =>
+    request<MailBody>(
+      "GET",
+      `/api/connections/${connId}/gmail/messages/${encodeURIComponent(id)}/body`,
+    ),
   slack: () => request<SlackStatus>("GET", "/api/slack"),
   slackUnlink: (channel: string) =>
     request<void>("DELETE", `/api/slack/links/${channel}`),

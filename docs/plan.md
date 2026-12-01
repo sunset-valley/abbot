@@ -332,3 +332,43 @@ weekday-morning routine with connections on posts a short inbox summary.
 asks in its DM "what's on tomorrow?" and "put lunch with Ann on Friday at
 noon", and the event appears in Google Calendar; an evening routine with
 connections on posts a recap of today and a preview of tomorrow.
+
+## M17 Mail cache and mail cards
+
+- `gmail_messages` cache per (connection, message): headers, snippet, body
+  once read, labels, and the agent's `important` and `summary` (the owner's
+  star, Gmail's `STARRED`, outranks the agent). Mail received in the last 700 days; a daily job
+  deletes older rows; disconnecting deletes the connection's cache.
+- Labels kept fresh with `history.list` from the connection's `historyId`
+  (at most once a minute, only when the cache is used; on a 404, re-fetch
+  labels with `format=minimal`). `gmail_search` gets only uncached IDs,
+  `gmail_read` serves cached bodies, and both include cached summaries.
+- `gmail_show` tool (read or write access): up to 25 items of
+  `{message_id, important, summary}`; saves the judgements, attaches a card
+  to the turn's message. A JSON `cards` column on messages holds a snapshot of
+  the items; the message API returns `cards`.
+- Web card: select all / none / some, Mark read and Star for the selection,
+  a star per row, unread dot, Important badge (owner's star or agent's
+  judgement), open in Gmail. Clicking a row opens the email in the shared
+  preview pane on the right (which also previews room files, replacing the
+  file modal): HTML sanitized on the server (bluemonday)
+  and shown in a sandboxed `iframe` (no scripts, strict CSP, remote images
+  only after "Show images"); plain-text bodies and summaries as Markdown
+  with raw HTML off. Live state from `GET …/gmail/state`, kept in sync by
+  `gmail.changed` events.
+- `POST /api/connections/{id}/gmail/modify` for the owner (labels `UNREAD`
+  and `STARRED` only), with no agent grant needed.
+- Slack gets a plain-text list; routine runs with connections get
+  `gmail_show`. Tool descriptions: "recent" means the last 24 hours, "the
+  latest email" means one.
+
+**Done when:** the owner asks an agent for recent unread mail and gets a card
+of 10 messages without the agent repeating them in text; selecting all and
+marking read clears them in Gmail, and a second card showing the same mail
+greys too; a message read on the phone shows as read on the next card; a
+second agent asked the same question an hour later makes one
+`messages.list` call, no `Get`s for cached mail, and reuses the summaries;
+starring a row stars it in Gmail with the agent's grant read-only; a card
+from last month still shows its mail from the cache; an HTML newsletter
+renders with its layout but loads no remote images until "Show images",
+and a `<script>` in a test mail never runs.

@@ -57,6 +57,11 @@ func ToSlack(md string) string {
 // Render is a room message as Slack text, including its state.
 func Render(m store.Message) string {
 	text := ToSlack(m.Body)
+	if cards := m.CardsText(); cards != "" {
+		// Plain text: sender, subject and summary come from outside mail.
+		cards = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(cards)
+		text = strings.TrimSpace(text + "\n\n" + cards)
+	}
 	switch m.Status {
 	case store.StatusStreaming:
 		if strings.TrimSpace(text) == "" {

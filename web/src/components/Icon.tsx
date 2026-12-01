@@ -18,9 +18,11 @@ import {
   Copy,
   Download,
   Ellipsis,
+  ExternalLink,
   File,
   Globe,
   Hash,
+  Image,
   KeyRound,
   LogOut,
   Mail,
@@ -35,6 +37,7 @@ import {
   Search,
   Settings,
   Square,
+  Star,
   Terminal,
   Trash2,
   Upload,
@@ -79,11 +82,15 @@ const icons = {
   key: KeyRound,
   clock: Clock,
   mail: Mail,
+  star: Star,
+  starFilled: Star,
+  external: ExternalLink,
+  image: Image,
   calendar: CalendarDays,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.
-const filled = new Set<IconName>(["stop"]);
+const filled = new Set<IconName>(["stop", "starFilled"]);
 
 export type IconName = keyof typeof icons;
 
