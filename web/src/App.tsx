@@ -95,7 +95,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         >
           <Icon name="menu" size={18} />
         </button>
-        <span className="brand-mark">B</span>
+        <img className="brand-mark" src="/logo.svg" alt="" />
         <span style={{ flex: 1 }}>Bot</span>
         <button
           className="icon-btn"

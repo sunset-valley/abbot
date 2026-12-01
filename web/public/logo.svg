@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Abbot</title>
+  <!-- app tile -->
+  <rect width="512" height="512" rx="116" fill="#141414"/>
+
+  <!-- sprout (ahoge) -->
+  <path d="M256 96 C250 70 262 52 292 46 C290 70 278 86 256 96 Z" fill="#FDA946"/>
+  <path d="M254 96 C246 80 236 72 218 72 C224 88 236 96 254 96 Z" fill="#FDA946" opacity=".85"/>
+
+  <!-- arms -->
+  <g stroke="#F6F5F1" stroke-width="24" stroke-linecap="round" fill="none">
+    <path d="M144 346 L104 322"/>
+    <path d="M368 346 Q398 330 414 300"/>
+  </g>
+
+  <!-- feet -->
+  <g fill="#F6F5F1">
+    <ellipse cx="160" cy="414" rx="44" ry="16"/>
+    <ellipse cx="352" cy="414" rx="44" ry="16"/>
+  </g>
+
+  <!-- body: a chubby A -->
+  <path d="M256 112 L392 396 L312 396 L256 300 L200 396 L120 396 Z"
+        fill="#F6F5F1" stroke="#F6F5F1" stroke-width="40" stroke-linejoin="round"/>
+
+  <!-- scarf = the A's crossbar -->
+  <path d="M152 300 Q256 326 360 300" stroke="#FDA946" stroke-width="24" stroke-linecap="round" fill="none"/>
+  <path d="M322 312 Q330 336 346 352" stroke="#FDA946" stroke-width="18" stroke-linecap="round" fill="none"/>
+
+  <!-- face -->
+  <g fill="#F7A6A0" opacity=".75">
+    <ellipse cx="204" cy="262" rx="17" ry="10"/>
+    <ellipse cx="308" cy="262" rx="17" ry="10"/>
+  </g>
+  <g fill="#141414">
+    <ellipse cx="224" cy="234" rx="13" ry="15"/>
+    <ellipse cx="288" cy="234" rx="13" ry="15"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="229" cy="228" r="4.5"/>
+    <circle cx="293" cy="228" r="4.5"/>
+  </g>
+  <path d="M244 256 Q256 268 268 256" stroke="#141414" stroke-width="6" stroke-linecap="round" fill="none"/>
+</svg>
