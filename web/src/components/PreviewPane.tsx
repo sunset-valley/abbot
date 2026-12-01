@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { errorMessage, fileUrl, type Card } from "../api";
 import { Icon } from "./Icon";
+import { useResizablePane } from "./ResizablePane";
 
 // The preview pane docks on the right of a room and shows one thing at a
 // time: a room file or an email from a mail card. While it is open it takes
@@ -32,8 +33,21 @@ export function PreviewPane({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  const pane = useResizablePane({
+    storageKey: "bot.preview.ratio",
+    minPx: 360,
+    label: "Resize preview",
+  });
+
   return (
-    <aside className="preview-pane" aria-label={label}>
+    <aside
+      ref={pane.paneRef}
+      className={pane.dragging ? "preview-pane resizing" : "preview-pane"}
+      aria-label={label}
+      style={pane.style}
+    >
+      {pane.handle}
       <header className="preview-head">
         <strong className="preview-title" title={label}>
           {title}
