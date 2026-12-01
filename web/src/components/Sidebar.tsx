@@ -137,7 +137,7 @@ export function Sidebar({
     >
       <div className="side-top">
         <span className="brand">
-          <span className="brand-mark">B</span>
+          <img className="brand-mark" src="/logo.svg" alt="" />
           <span className="brand-name">Bot</span>
         </span>
         <button

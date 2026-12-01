@@ -456,22 +456,12 @@ button.pill:hover:not(:disabled) {
 .brand-mark {
   width: 22px;
   height: 22px;
-  border-radius: 7px;
-  background: var(--primary);
-  color: var(--primary-fg);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
   flex-shrink: 0;
 }
 
 .login .brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  font-size: 18px;
+  width: 48px;
+  height: 48px;
 }
 
 /* Shell */

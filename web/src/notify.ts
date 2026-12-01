@@ -61,6 +61,7 @@ function show(roomId: string, tag: string, title: string, body: string) {
   const n = new Notification(title, {
     body: body.replace(/\s+/g, " ").slice(0, 160),
     tag,
+    icon: "/logo.svg",
   });
   n.onclick = () => {
     window.focus();

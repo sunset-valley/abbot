@@ -26,7 +26,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
 
   return (
     <form className="login" onSubmit={submit}>
-      <span className="brand-mark">B</span>
+      <img className="brand-mark" src="/logo.svg" alt="" />
       <h1>Sign in to Bot</h1>
       <label>
         Password
