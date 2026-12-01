@@ -5,7 +5,7 @@ services:
     build:
       context: .
       args:
-        VERSION: ${VERSION:-dev}
+        VERSION: ${VERSION:-}
     restart: unless-stopped
     environment:
       BOT_OWNER_PASSWORD: ${BOT_OWNER_PASSWORD:?set BOT_OWNER_PASSWORD}

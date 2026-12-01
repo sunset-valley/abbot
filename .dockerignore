@@ -1,6 +1,7 @@
 *
 !server/
 !web/
+!.git/
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo
