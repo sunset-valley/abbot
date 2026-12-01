@@ -28,6 +28,7 @@ import { navigate } from "../router";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
+import { foldQuietRuns } from "../routineRuns";
 import {
   readRoomView,
   saveRoomView,
@@ -458,6 +459,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const unreadBelow = messages.filter(
     (m) => m.seq > readUpTo && m.author_kind !== "owner",
   ).length;
+  const folds = foldQuietRuns(messages, dividerAt);
   // In a DM the send button takes the agent's color.
   const tint = dmAgent ? bubbleColor(agentColor(dmAgent)) : undefined;
   const tintStyle = tint
@@ -614,6 +616,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
               )}
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
+                const folded = folds.hidden.has(m.id);
                 const newDay =
                   !prev ||
                   new Date(prev.created_at).toDateString() !==
@@ -633,21 +636,24 @@ export function RoomPage({ roomId }: { roomId: string }) {
                         {dayLabel(m.created_at)} {clock(m.created_at)}
                       </div>
                     )}
-                    <MessageView
-                      message={m}
-                      tool={tools[m.id]}
-                      agent={agentOf(m.agent_id)}
-                      cont={cont}
-                      onOpenFile={openFile}
-                      onOpenMail={(card, id) =>
-                        setPreview({ kind: "mail", card, id })
-                      }
-                      openMail={
-                        preview?.kind === "mail"
-                          ? { cardId: preview.card.id, id: preview.id }
-                          : undefined
-                      }
-                    />
+                    {!folded && (
+                      <MessageView
+                        message={m}
+                        runs={folds.runs.get(m.id)}
+                        tool={tools[m.id]}
+                        agent={agentOf(m.agent_id)}
+                        cont={cont}
+                        onOpenFile={openFile}
+                        onOpenMail={(card, id) =>
+                          setPreview({ kind: "mail", card, id })
+                        }
+                        openMail={
+                          preview?.kind === "mail"
+                            ? { cardId: preview.card.id, id: preview.id }
+                            : undefined
+                        }
+                      />
+                    )}
                     {m.seq === dividerAt && i < messages.length - 1 && (
                       <div className="unread-divider" role="separator">
                         <span>New since you left</span>
