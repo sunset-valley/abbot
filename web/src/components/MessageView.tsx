@@ -71,63 +71,19 @@ function OwnerBubble({ children }: { children: ReactNode }) {
   );
 }
 
-// RoutineLine is a routine run's trigger: one small line, which also
-// stands for a quiet run's reply.
+// RoutineLine is a routine run's trigger: one small line. Quiet runs
+// (nothing new) are not shown at all; see routineRuns.ts.
 function RoutineLine({ m }: { m: Message }) {
   return (
-    <div
-      data-seq={m.seq}
-      className={`routine-line small${m.quiet ? " muted" : ""}`}
-      title={m.body}
-    >
-      <Icon name="clock" size={13} /> {m.author_name}
-      {m.quiet && " · nothing new"} ·{" "}
+    <div data-seq={m.seq} className="routine-line small" title={m.body}>
+      <Icon name="clock" size={13} /> {m.author_name} ·{" "}
       <time dateTime={m.created_at}>{clock(m.created_at)}</time>
     </div>
   );
 }
 
-// QuietRuns stands for several quiet runs of one routine in a row: one
-// line with the time span and a count, which opens into the runs.
-function QuietRuns({ runs }: { runs: Message[] }) {
-  const [open, setOpen] = useState(false);
-  const first = runs[0]!;
-  const last = runs[runs.length - 1]!;
-  if (open) {
-    return (
-      <div className="routine-runs">
-        {runs.map((r) => (
-          <RoutineLine key={r.id} m={r} />
-        ))}
-        <button
-          className="routine-line small muted routine-fold"
-          onClick={() => setOpen(false)}
-          aria-expanded="true"
-        >
-          Fold {runs.length} runs
-        </button>
-      </div>
-    );
-  }
-  return (
-    <button
-      data-seq={last.seq}
-      className="routine-line small muted routine-fold"
-      onClick={() => setOpen(true)}
-      aria-expanded="false"
-      title={runs.map((r) => clock(r.created_at)).join(", ")}
-    >
-      <Icon name="clock" size={13} /> {first.author_name} · nothing new ·{" "}
-      <time dateTime={first.created_at}>{clock(first.created_at)}</time>–
-      <time dateTime={last.created_at}>{clock(last.created_at)}</time>
-      <span className="routine-count">×{runs.length}</span>
-    </button>
-  );
-}
-
 export function MessageView({
   message: m,
-  runs,
   tool,
   agent,
   cont,
@@ -136,8 +92,6 @@ export function MessageView({
   openMail,
 }: {
   message: Message;
-  /** Quiet runs of one routine in a row, folded into this trigger's line. */
-  runs?: Message[];
   tool?: string;
   /** The author, when it is a known agent. */
   agent?: Agent;
@@ -149,14 +103,8 @@ export function MessageView({
   openMail?: { cardId: string; id: string };
 }) {
   const isOwner = m.author_kind === "owner";
-  if (m.routine_id && m.author_kind === "system") {
-    return runs && runs.length > 1 ? (
-      <QuietRuns runs={runs} />
-    ) : (
-      <RoutineLine m={m} />
-    );
-  }
-  if (m.routine_id && m.quiet) return null; // folded into the trigger line
+  if (m.routine_id && m.quiet) return null; // a quiet run never shows
+  if (m.routine_id && m.author_kind === "system") return <RoutineLine m={m} />;
   const who = agent ?? {
     id: m.agent_id ?? m.author_name,
     color: "",

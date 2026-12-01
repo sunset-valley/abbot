@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "./api";
-import { foldQuietRuns } from "./routineRuns";
+import { visibleDivider, visibleMessages } from "./routineRuns";
+import { unreadAfter } from "./roomView";
 
 let seq = 0;
 function msg(p: Partial<Message>): Message {
@@ -26,40 +27,47 @@ const trigger = (routine: string, quiet = true, at = "2026-12-01T12:00:00Z") =>
 const reply = (routine: string, quiet = true) =>
   msg({ routine_id: routine, quiet, body: "x" });
 
-const ids = (ms: Message[] | undefined) => ms?.map((m) => m.id);
+const ids = (ms: Message[]) => ms.map((m) => m.id);
 
-describe("foldQuietRuns", () => {
-  it("folds consecutive quiet runs of one routine, skipping their replies", () => {
-    const a = trigger("gmail");
-    const ar = reply("gmail");
-    const b = trigger("gmail");
-    const br = reply("gmail");
-    const c = trigger("gmail");
-    const { runs, hidden } = foldQuietRuns([a, ar, b, br, c]);
-    expect(ids(runs.get(a.id))).toEqual([a.id, b.id, c.id]);
-    expect([...hidden]).toEqual([b.id, c.id]);
+describe("visibleMessages", () => {
+  it("drops quiet runs, trigger and reply, and keeps runs with output", () => {
+    const a = trigger("r1");
+    const ar = reply("r1");
+    const loud = trigger("r1", false);
+    const loudReply = reply("r1", false);
+    const owner = msg({ author_kind: "owner" });
+    expect(ids(visibleMessages([a, ar, loud, loudReply, owner]))).toEqual(
+      ids([loud, loudReply, owner]),
+    );
   });
 
-  it("breaks on a run with news, another message, another routine or a new day", () => {
-    const a = trigger("gmail");
-    const loud = trigger("gmail", false);
-    const b = trigger("gmail");
-    const owner = msg({ author_kind: "owner", author_name: "me" });
-    const c = trigger("gmail");
-    const other = trigger("news");
-    const d = trigger("gmail", true, "2026-12-01T12:00:00Z");
-    const e = trigger("gmail", true, "2026-12-03T12:00:00Z");
-    const { runs, hidden } = foldQuietRuns([a, loud, b, owner, c, other, d, e]);
-    expect(hidden.size).toBe(0);
-    expect(runs.size).toBe(6);
+  it("keeps a run that is still going", () => {
+    const t = trigger("r1", false);
+    expect(ids(visibleMessages([t]))).toEqual([t.id]);
+  });
+});
+
+describe("visibleDivider", () => {
+  it("moves the divider off a hidden quiet run", () => {
+    const owner = msg({ author_kind: "owner" });
+    const q = trigger("r1");
+    const qr = reply("r1");
+    const answer = msg({ body: "hi" });
+    const shown = visibleMessages([owner, q, qr, answer]);
+    expect(visibleDivider(shown, qr.seq)).toBe(owner.seq);
   });
 
-  it("ends a fold at the unread divider", () => {
-    const a = trigger("gmail");
-    const ar = reply("gmail");
-    const b = trigger("gmail");
-    const { runs } = foldQuietRuns([a, ar, b], ar.seq);
-    expect(ids(runs.get(a.id))).toEqual([a.id]);
-    expect(ids(runs.get(b.id))).toEqual([b.id]);
+  it("drops the divider when only quiet runs follow it", () => {
+    const owner = msg({ author_kind: "owner" });
+    const q = trigger("r1");
+    const shown = visibleMessages([owner, q, reply("r1")]);
+    expect(visibleDivider(shown, owner.seq)).toBeNull();
+    expect(visibleDivider(shown, null)).toBeNull();
+  });
+
+  it("does not count quiet runs as unread", () => {
+    const owner = msg({ author_kind: "owner" });
+    const shown = visibleMessages([owner, trigger("r1"), reply("r1")]);
+    expect(unreadAfter(shown, owner.seq)).toBeNull();
   });
 });
