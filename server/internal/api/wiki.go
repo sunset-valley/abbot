@@ -39,6 +39,7 @@ func (s *server) registerWikiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/wiki/tidy", s.owner(s.wikiTidy))
 	mux.HandleFunc("PATCH /api/messages/{id}", s.owner(s.updateMessage))
 	mux.HandleFunc("POST /api/messages/{id}/cards/{card}/answer", s.owner(s.answerCard))
+	mux.HandleFunc("POST /api/messages/{id}/cards/{card}/decide", s.owner(s.decideCard))
 	mux.HandleFunc("GET /api/rooms/{id}/memory", s.owner(s.roomMemory))
 	mux.HandleFunc("POST /api/rooms/{id}/memory/ingest", s.owner(s.roomIngest))
 
@@ -547,6 +548,52 @@ func (s *server) answerCard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "CARD_ANSWERED", "the card was answered already")
 	case errors.Is(err, dispatch.ErrBadAnswers):
 		writeError(w, http.StatusBadRequest, "INVALID_ANSWERS", err.Error())
+	case err != nil:
+		writeInternal(w, s.Logger, err)
+	default:
+		writeJSON(w, http.StatusCreated, m)
+	}
+}
+
+// decideCard approves or rejects an approval card. An approval runs the held
+// write; either way the decision is posted as the owner's message, which
+// wakes the agent.
+func (s *server) decideCard(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Approve *bool  `json:"approve"`
+		Note    string `json:"note"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Approve == nil {
+		writeError(w, http.StatusBadRequest, "INVALID_DECISION", "send approve: true or false")
+		return
+	}
+	ctx := r.Context()
+	msg, err := s.Store.GetMessage(ctx, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "MESSAGE_NOT_FOUND", "no such message")
+		return
+	} else if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	room, err := s.Store.GetRoom(ctx, msg.RoomID)
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
+	if room.Archived {
+		writeError(w, http.StatusConflict, "ROOM_ARCHIVED", "the room is archived")
+		return
+	}
+	m, err := s.Dispatcher.DecideCard(ctx, msg.ID, r.PathValue("card"), *req.Approve, req.Note)
+	switch {
+	case errors.Is(err, dispatch.ErrNotApprovalCard), errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "CARD_NOT_FOUND", "no such approval card")
+	case errors.Is(err, store.ErrCardDecided):
+		writeError(w, http.StatusConflict, "CARD_DECIDED", "the card was decided already")
 	case err != nil:
 		writeInternal(w, s.Logger, err)
 	default:

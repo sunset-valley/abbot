@@ -3762,3 +3762,116 @@ button.choice-arrow:disabled {
     display: none;
   }
 }
+
+/* Approval cards: a write an agent asked to make, held for the owner. */
+.approval-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  max-width: 560px;
+  overflow: hidden;
+}
+
+.approval-card.status-pending {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+}
+
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 2px;
+}
+
+.approval-head .icon {
+  color: var(--fg-2);
+  flex: none;
+}
+
+.approval-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approval-status {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+
+.status-pending .approval-status {
+  color: var(--warn);
+}
+
+.status-done .approval-status {
+  color: var(--ok);
+}
+
+.status-failed .approval-status,
+.status-rejected .approval-status {
+  color: var(--danger);
+}
+
+.approval-summary {
+  margin: 0;
+  padding: 4px 14px 8px;
+  font-weight: 500;
+}
+
+.approval-args {
+  margin: 0 14px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--muted);
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+
+.approval-args > div {
+  display: contents;
+}
+
+.approval-args dt {
+  color: var(--fg-2);
+}
+
+.approval-args dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.approval-result {
+  margin: 0;
+  padding: 0 14px 10px;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-error {
+  margin: 0;
+  padding: 0 14px 8px;
+  color: var(--danger);
+}
+
+.approval-note {
+  display: block;
+  margin: 0 14px 8px;
+  width: calc(100% - 28px);
+}
+
+.approval-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border);
+}

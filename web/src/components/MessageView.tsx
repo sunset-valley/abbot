@@ -5,6 +5,7 @@ import { api, type Agent, type Card, type Message } from "../api";
 import { clock } from "../time";
 import { AgentAvatar, agentColor } from "./Avatar";
 import { Icon } from "./Icon";
+import { ApprovalCard } from "./ApprovalCard";
 import { ChoiceCard } from "./ChoiceCard";
 import { MailCard } from "./MailCard";
 
@@ -250,6 +251,8 @@ export function MessageView({
       {m.cards?.map((c) =>
         c.kind === "choice" ? (
           <ChoiceCard key={c.id} card={c} messageId={m.id} />
+        ) : c.kind === "approval" ? (
+          <ApprovalCard key={c.id} card={c} messageId={m.id} />
         ) : (
           <MailCard
             key={c.id}

@@ -178,7 +178,30 @@ export interface ChoiceAnswer {
   text: string;
 }
 
-export type AnyCard = Card | ChoiceCard;
+/**
+ * A write an agent asked to make through a connection (such as recording a
+ * transaction), held by the server until the owner approves it.
+ */
+export interface ApprovalCard {
+  id: string;
+  kind: "approval";
+  title?: string;
+  connection_id: string;
+  account: string;
+  /** The connection's tool, such as add_transaction. */
+  tool: string;
+  args: Record<string, unknown>;
+  /** The agent's one-line description of the write. */
+  summary: string;
+  status: "pending" | "running" | "done" | "failed" | "rejected";
+  /** What the service answered, or why the write failed. */
+  result?: string;
+  /** The owner's reason for rejecting. */
+  note?: string;
+  decided_at?: string;
+}
+
+export type AnyCard = Card | ChoiceCard | ApprovalCard;
 
 export interface CardItem {
   id: string;
@@ -658,6 +681,17 @@ export const api = {
       "POST",
       `/api/messages/${messageId}/cards/${cardId}/answer`,
       { answers },
+    ),
+  decideCard: (
+    messageId: string,
+    cardId: string,
+    approve: boolean,
+    note = "",
+  ) =>
+    request<Message>(
+      "POST",
+      `/api/messages/${messageId}/cards/${cardId}/decide`,
+      { approve, note },
     ),
   wikiStatus: () => request<WikiStatus>("GET", "/api/wiki/status"),
   tidyWiki: () => request<void>("POST", "/api/wiki/tidy"),
