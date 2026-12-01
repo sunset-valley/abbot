@@ -540,6 +540,7 @@ type Message struct {
 	Error      string   `json:"error,omitempty"`
 	TurnID     string   `json:"turn_id,omitempty"`
 	Files      []string `json:"files"`
+	Cards      []Card   `json:"cards"`
 	Source     string   `json:"source"` // web or slack, for owner messages
 	Memory     bool     `json:"memory"` // false: the librarian skips it
 	// RoutineID marks a routine run's trigger (a system message named after
@@ -554,17 +555,20 @@ type Message struct {
 // IsRoutineTrigger reports the message that starts a routine run.
 func (m Message) IsRoutineTrigger() bool { return m.AuthorKind == "system" && m.RoutineID != "" }
 
-const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, source, memory, COALESCE(routine_id, ''), quiet, created_at, updated_at`
+const messageColumns = `seq, id, room_id, author_kind, COALESCE(agent_id, ''), author_name, body, status, error, COALESCE(turn_id, ''), files, cards, source, memory, COALESCE(routine_id, ''), quiet, created_at, updated_at`
 
 func scanMessage(scan func(...any) error) (Message, error) {
 	var m Message
-	var files, created, updated string
-	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &m.Source, &m.Memory, &m.RoutineID, &m.Quiet, &created, &updated); err != nil {
+	var files, cards, created, updated string
+	if err := scan(&m.Seq, &m.ID, &m.RoomID, &m.AuthorKind, &m.AgentID, &m.AuthorName, &m.Body, &m.Status, &m.Error, &m.TurnID, &files, &cards, &m.Source, &m.Memory, &m.RoutineID, &m.Quiet, &created, &updated); err != nil {
 		return Message{}, notFound(err)
 	}
 	m.CreatedAt, m.UpdatedAt = parseTime(created), parseTime(updated)
 	if json.Unmarshal([]byte(files), &m.Files) != nil || m.Files == nil {
 		m.Files = []string{}
+	}
+	if json.Unmarshal([]byte(cards), &m.Cards) != nil || m.Cards == nil {
+		m.Cards = []Card{}
 	}
 	return m, nil
 }
@@ -615,6 +619,7 @@ func (s *Store) insertMessage(ctx context.Context, m Message, memory bool) (Mess
 	if m.Files == nil {
 		m.Files = []string{}
 	}
+	m.Cards = []Card{}
 	if m.Source == "" {
 		m.Source = "web"
 	}

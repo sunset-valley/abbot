@@ -81,8 +81,10 @@ func gmailTools(conns []store.AgentConnection) []Tool {
 	out := []Tool{
 		{
 			Name: "gmail_search",
-			Description: "Search the owner's Gmail with Gmail's search syntax (from:, to:, subject:, is:unread, in:inbox, newer_than:2d, label:, has:attachment …) " +
-				"and list matching messages newest first: ID, thread ID, date, sender, subject, labels and a snippet. Read one with gmail_read." + where,
+			Description: "Search the owner's Gmail with Gmail's search syntax (from:, to:, subject:, is:unread, in:inbox, newer_than:1d, label:, has:attachment …) " +
+				"and list matching messages newest first: ID, thread ID, date, sender, subject, labels and a snippet. Read one with gmail_read. " +
+				"'Recent' or 'new' mail with no time given means the last 24 hours (newer_than:1d); ask for only as many as the owner wants " +
+				"(max_results 1 for 'the latest email')." + where,
 			InputSchema: withAccount(map[string]any{
 				"query":       strProp("Gmail search query; empty lists the newest mail"),
 				"max_results": map[string]any{"type": "integer", "description": fmt.Sprintf("how many, 1 to %d (default %d)", gmailMaxResults, gmailDefaultResults)},
@@ -102,6 +104,26 @@ func gmailTools(conns []store.AgentConnection) []Tool {
 			Name:        "gmail_labels",
 			Description: "List the labels of the owner's Gmail, with their IDs." + where,
 			InputSchema: withAccount(map[string]any{}, accounts),
+		},
+		{
+			Name: "gmail_show",
+			Description: "Show the owner a mail card in your reply: a list of messages they can open, select, mark read and star. " +
+				"Use it whenever you present emails to the owner, instead of listing them in text. Show only the messages the owner asked about: " +
+				"one for 'the latest email', not everything recent. Say 'unread' only of messages labelled UNREAD. For each message give whether it is important " +
+				"to the owner and a one-line summary; judge from sender, subject and snippet, call gmail_read only when those aren't enough, " +
+				"and reuse an earlier judgement shown in search results instead of working it out again. Starred mail matters to the owner. " +
+				fmt.Sprintf("At most %d messages per card. Your judgements are saved for later turns and other agents.", mailMaxCard) + where,
+			InputSchema: withAccount(map[string]any{
+				"title": strProp("a short title, such as \"Unread since yesterday\""),
+				"items": map[string]any{
+					"type": "array", "description": "the messages, in the order to show them",
+					"items": schema(map[string]any{
+						"message_id": strProp("a message ID from gmail_search"),
+						"important":  boolProp("whether it needs the owner's attention"),
+						"summary":    strProp(fmt.Sprintf("one line, at most %d characters, saying what it is and what it asks", mailMaxSummary)),
+					}, "message_id", "important", "summary"),
+				},
+			}, accounts, "items"),
 		},
 	}
 	if len(writable) == 0 {
@@ -180,9 +202,16 @@ func (d *Dispatcher) connLock(id string) *sync.Mutex {
 	return l
 }
 
-func reconnectError(account string) error {
-	return fmt.Errorf("Google no longer accepts the connection to %s; ask the owner to reconnect it in Settings → Connections", account)
+// reconnectErr is ErrReconnect with the text an agent needs.
+type reconnectErr struct{ account string }
+
+func (e reconnectErr) Error() string {
+	return "Google no longer accepts the connection to " + e.account + "; ask the owner to reconnect it in Settings → Connections"
 }
+
+func (e reconnectErr) Is(target error) bool { return target == ErrReconnect }
+
+func reconnectError(account string) error { return reconnectErr{account} }
 
 // gmailToken returns a valid access token for the connection, refreshing it
 // (once at a time per connection) when it is missing, expiring, or stale.
@@ -244,24 +273,26 @@ func truncate(s string, max int) string {
 }
 
 // gmailTool runs one Gmail tool.
-func (d *Dispatcher) gmailTool(ctx context.Context, conns []store.AgentConnection, name string, args json.RawMessage) (string, error) {
+func (d *Dispatcher) gmailTool(ctx context.Context, t *turn, agentName string, conns []store.AgentConnection, name string, args json.RawMessage) (string, error) {
 	var a struct {
-		Account      string   `json:"account"`
-		Query        string   `json:"query"`
-		MaxResults   int      `json:"max_results"`
-		PageToken    string   `json:"page_token"`
-		MessageID    string   `json:"message_id"`
-		ThreadID     string   `json:"thread_id"`
-		To           string   `json:"to"`
-		Cc           string   `json:"cc"`
-		Bcc          string   `json:"bcc"`
-		Subject      *string  `json:"subject"`
-		Body         string   `json:"body"`
-		ReplyTo      string   `json:"reply_to"`
-		MessageIDs   []string `json:"message_ids"`
-		AddLabels    []string `json:"add_labels"`
-		RemoveLabels []string `json:"remove_labels"`
-		Trash        bool     `json:"trash"`
+		Account      string     `json:"account"`
+		Title        string     `json:"title"`
+		Items        []showItem `json:"items"`
+		Query        string     `json:"query"`
+		MaxResults   int        `json:"max_results"`
+		PageToken    string     `json:"page_token"`
+		MessageID    string     `json:"message_id"`
+		ThreadID     string     `json:"thread_id"`
+		To           string     `json:"to"`
+		Cc           string     `json:"cc"`
+		Bcc          string     `json:"bcc"`
+		Subject      *string    `json:"subject"`
+		Body         string     `json:"body"`
+		ReplyTo      string     `json:"reply_to"`
+		MessageIDs   []string   `json:"message_ids"`
+		AddLabels    []string   `json:"add_labels"`
+		RemoveLabels []string   `json:"remove_labels"`
+		Trash        bool       `json:"trash"`
 	}
 	if json.Unmarshal(args, &a) != nil {
 		return "", errors.New("invalid arguments")
@@ -280,15 +311,17 @@ func (d *Dispatcher) gmailTool(ctx context.Context, conns []store.AgentConnectio
 		var err error
 		switch name {
 		case "gmail_search":
-			out, err = d.gmailSearch(ctx, tok, c.Account, a.Query, a.MaxResults, a.PageToken, loc)
+			out, err = d.gmailSearch(ctx, tok, c.ID, c.Account, a.Query, a.MaxResults, a.PageToken, loc)
 		case "gmail_read":
-			out, err = d.gmailRead(ctx, tok, a.MessageID, a.ThreadID, loc)
+			out, err = d.gmailRead(ctx, tok, c.ID, a.MessageID, a.ThreadID, loc)
+		case "gmail_show":
+			out, err = d.gmailShow(ctx, t, agentName, c, tok, a.Title, a.Items)
 		case "gmail_labels":
 			out, err = d.gmailLabels(ctx, tok)
 		case "gmail_send", "gmail_draft":
 			out, err = d.gmailCompose(ctx, tok, c.Account, name == "gmail_send", a.To, a.Cc, a.Bcc, a.Subject, a.Body, a.ReplyTo)
 		case "gmail_modify":
-			out, err = d.gmailModify(ctx, tok, a.MessageIDs, a.AddLabels, a.RemoveLabels, a.Trash)
+			out, err = d.gmailModify(ctx, tok, c.ID, a.MessageIDs, a.AddLabels, a.RemoveLabels, a.Trash)
 		default:
 			err = fmt.Errorf("unknown tool %q", name)
 		}
@@ -297,7 +330,7 @@ func (d *Dispatcher) gmailTool(ctx context.Context, conns []store.AgentConnectio
 	return out, err
 }
 
-func (d *Dispatcher) gmailSearch(ctx context.Context, tok, account, query string, max int, page string, loc *time.Location) (string, error) {
+func (d *Dispatcher) gmailSearch(ctx context.Context, tok, connID, account, query string, max int, page string, loc *time.Location) (string, error) {
 	if max <= 0 {
 		max = gmailDefaultResults
 	}
@@ -309,44 +342,50 @@ func (d *Dispatcher) gmailSearch(ctx context.Context, tok, account, query string
 	if len(list.Messages) == 0 {
 		return fmt.Sprintf("No messages in %s match %q.", account, query), nil
 	}
-	msgs := make([]gmail.Message, len(list.Messages))
-	errs := make([]error, len(list.Messages))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 5)
-	for i, m := range list.Messages {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			msgs[i], errs[i] = d.Gmail.Get(ctx, tok, m.ID, "metadata")
-		}()
+	if err := d.trySync(ctx, tok, connID); err != nil {
+		return "", err
 	}
-	wg.Wait()
-	for _, err := range errs {
-		if errors.Is(err, gmail.ErrUnauthorized) {
-			return "", err
-		}
+	ids := make([]string, len(list.Messages))
+	for i, m := range list.Messages {
+		ids[i] = m.ID
+	}
+	mail, failed, err := d.cachedMail(ctx, tok, connID, ids)
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString(untrustedNote)
-	fmt.Fprintf(&b, "%s, query %q: %d messages (about %d in all).\n", account, query, len(msgs), list.ResultSizeEstimate)
-	for i, m := range msgs {
-		if errs[i] != nil {
-			fmt.Fprintf(&b, "\n%d. %s: could not load (%v)\n", i+1, list.Messages[i].ID, errs[i])
+	fmt.Fprintf(&b, "%s, query %q: %d messages (about %d in all).\n", account, query, len(ids), list.ResultSizeEstimate)
+	for i, id := range ids {
+		m, ok := mail[id]
+		if !ok {
+			fmt.Fprintf(&b, "\n%d. %s: could not load (%v)\n", i+1, id, failed[id])
 			continue
 		}
-		fmt.Fprintf(&b, "\n%d. message %s, thread %s, %s", i+1, m.ID, m.ThreadID, m.Time().In(loc).Format("2006-01-02 15:04"))
-		if labels := shownLabels(m.LabelIDs); labels != "" {
+		fmt.Fprintf(&b, "\n%d. message %s, thread %s, %s", i+1, m.ID, m.ThreadID, m.ReceivedAt.In(loc).Format("2006-01-02 15:04"))
+		if labels := shownLabels(m.Labels); labels != "" {
 			b.WriteString(", " + labels)
 		}
-		fmt.Fprintf(&b, "\n   From: %s\n   Subject: %s\n   %s\n", gmail.DecodeHeader(m.Payload.Header("From")),
-			gmail.DecodeHeader(m.Payload.Header("Subject")), m.Snippet)
+		fmt.Fprintf(&b, "\n   From: %s\n   Subject: %s\n   %s\n", m.From, m.Subject, m.Snippet)
+		writeJudgement(&b, m, "   ")
 	}
 	if list.NextPageToken != "" {
 		fmt.Fprintf(&b, "\nMore: page_token %q\n", list.NextPageToken)
 	}
 	return b.String(), nil
+}
+
+// writeJudgement adds an earlier agent judgement of a message, so it is
+// reused instead of worked out again.
+func writeJudgement(b *strings.Builder, m store.MailMessage, indent string) {
+	if m.Important == nil {
+		return
+	}
+	verdict := "not important"
+	if *m.Important {
+		verdict = "important"
+	}
+	fmt.Fprintf(b, "%sEarlier judgement by %s: %s. %s\n", indent, m.JudgedBy, verdict, m.Summary)
 }
 
 // shownLabels keeps the labels worth showing in a list.
@@ -360,35 +399,55 @@ func shownLabels(ids []string) string {
 	return strings.Join(out, " ")
 }
 
-func writeMessage(b *strings.Builder, m *gmail.Message, loc *time.Location, maxBody int) {
-	p := &m.Payload
-	fmt.Fprintf(b, "Message %s, thread %s, %s", m.ID, m.ThreadID, m.Time().In(loc).Format("2006-01-02 15:04"))
-	if labels := shownLabels(m.LabelIDs); labels != "" {
+func writeMessage(b *strings.Builder, m store.MailMessage, loc *time.Location, maxBody int) {
+	fmt.Fprintf(b, "Message %s, thread %s, %s", m.ID, m.ThreadID, m.ReceivedAt.In(loc).Format("2006-01-02 15:04"))
+	if labels := shownLabels(m.Labels); labels != "" {
 		b.WriteString(", " + labels)
 	}
 	b.WriteString("\n")
-	for _, h := range []string{"From", "To", "Cc", "Subject"} {
-		if v := p.Header(h); v != "" {
-			fmt.Fprintf(b, "%s: %s\n", h, gmail.DecodeHeader(v))
+	for _, h := range [][2]string{{"From", m.From}, {"To", m.To}, {"Cc", m.Cc}, {"Subject", m.Subject}} {
+		if h[1] != "" {
+			fmt.Fprintf(b, "%s: %s\n", h[0], h[1])
 		}
 	}
-	text, atts := m.Body()
-	b.WriteString("\n" + truncate(text, maxBody) + "\n")
-	for _, a := range atts {
+	writeJudgement(b, m, "")
+	b.WriteString("\n" + truncate(mailText(m), maxBody) + "\n")
+	for _, a := range m.Attachments {
 		fmt.Fprintf(b, "[attachment: %s, %s, %d bytes]\n", a.Filename, a.MimeType, a.Size)
 	}
 }
 
-func (d *Dispatcher) gmailRead(ctx context.Context, tok, messageID, threadID string, loc *time.Location) (string, error) {
+// fullMail caches a message fetched in full, keeping an earlier judgement.
+func (d *Dispatcher) fullMail(ctx context.Context, tok, connID string, m *gmail.Message) (store.MailMessage, error) {
+	rec := d.mailRecordFull(ctx, tok, connID, m, false)
+	if !cacheable(rec.ReceivedAt) {
+		return rec, nil
+	}
+	if err := d.store.SaveMail(ctx, rec); err != nil {
+		return rec, err
+	}
+	return d.store.GetMail(ctx, connID, rec.ID)
+}
+
+func (d *Dispatcher) gmailRead(ctx context.Context, tok, connID, messageID, threadID string, loc *time.Location) (string, error) {
 	var b strings.Builder
 	b.WriteString(untrustedNote)
 	switch {
 	case messageID != "":
-		m, err := d.Gmail.Get(ctx, tok, messageID, "full")
-		if err != nil {
+		m, err := d.store.GetMail(ctx, connID, messageID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return "", err
 		}
-		writeMessage(&b, &m, loc, gmailMaxBody)
+		if err != nil || !m.HasBody {
+			full, err := d.Gmail.Get(ctx, tok, messageID, "full")
+			if err != nil {
+				return "", err
+			}
+			if m, err = d.fullMail(ctx, tok, connID, &full); err != nil {
+				return "", err
+			}
+		}
+		writeMessage(&b, m, loc, gmailMaxBody)
 	case threadID != "":
 		msgs, err := d.Gmail.Thread(ctx, tok, threadID)
 		if err != nil {
@@ -400,8 +459,12 @@ func (d *Dispatcher) gmailRead(ctx context.Context, tok, messageID, threadID str
 		}
 		fmt.Fprintf(&b, "Thread %s: %d messages, oldest first.\n", threadID, len(msgs))
 		for i := range msgs {
+			m, err := d.fullMail(ctx, tok, connID, &msgs[i])
+			if err != nil {
+				return "", err
+			}
 			b.WriteString("\n---\n")
-			writeMessage(&b, &msgs[i], loc, per)
+			writeMessage(&b, m, loc, per)
 		}
 	default:
 		return "", errors.New("give message_id or thread_id")
@@ -482,7 +545,7 @@ func recipients(o gmail.Outgoing) string {
 	return strings.Join(parts, ", ")
 }
 
-func (d *Dispatcher) gmailModify(ctx context.Context, tok string, ids, add, remove []string, trash bool) (string, error) {
+func (d *Dispatcher) gmailModify(ctx context.Context, tok, connID string, ids, add, remove []string, trash bool) (string, error) {
 	if len(ids) == 0 || len(ids) > gmailMaxModify {
 		return "", fmt.Errorf("give 1 to %d message IDs", gmailMaxModify)
 	}
@@ -506,6 +569,8 @@ func (d *Dispatcher) gmailModify(ctx context.Context, tok string, ids, add, remo
 		if err := d.Gmail.Modify(ctx, tok, ids, addIDs, removeIDs); err != nil {
 			return "", err
 		}
+		d.store.ChangeMailLabels(ctx, connID, ids, addIDs, removeIDs)
+		d.publishMail(connID, ids)
 		if len(add) > 0 {
 			done = append(done, "added "+strings.Join(add, ", "))
 		}
@@ -538,6 +603,14 @@ func (d *Dispatcher) gmailModify(ctx context.Context, tok string, ids, add, remo
 		if errors.Is(first, gmail.ErrUnauthorized) && len(failed) == len(ids) {
 			return "", first
 		}
+		var moved []string
+		for i, id := range ids {
+			if errs[i] == nil {
+				moved = append(moved, id)
+			}
+		}
+		d.store.ChangeMailLabels(ctx, connID, moved, []string{"TRASH"}, []string{"INBOX"})
+		d.publishMail(connID, moved)
 		if len(failed) > 0 {
 			return "", fmt.Errorf("moved %d of %d to the trash; not %s: %w", len(ids)-len(failed), len(ids), strings.Join(failed, ", "), first)
 		}

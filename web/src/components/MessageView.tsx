@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type Agent, type Message } from "../api";
+import { api, type Agent, type Card, type Message } from "../api";
 import { clock } from "../time";
 import { AgentAvatar, agentColor } from "./Avatar";
 import { Icon } from "./Icon";
+import { MailCard } from "./MailCard";
 
 // roomFileFromHref maps a link in a message to a room file path: a
 // relative link ("notes/plan.md") or a file:// link into the agent's local
@@ -72,6 +73,8 @@ export function MessageView({
   agent,
   cont,
   onOpenFile,
+  onOpenMail,
+  openMail,
 }: {
   message: Message;
   tool?: string;
@@ -80,6 +83,9 @@ export function MessageView({
   /** Continues the previous message's author: no avatar or name. */
   cont?: boolean;
   onOpenFile: (path: string) => void;
+  onOpenMail: (card: Card, id: string) => void;
+  /** The card and message open in the preview pane. */
+  openMail?: { cardId: string; id: string };
 }) {
   const isOwner = m.author_kind === "owner";
   if (m.routine_id && m.author_kind === "system") {
@@ -240,6 +246,14 @@ export function MessageView({
           ))}
         </div>
       )}
+      {m.cards?.map((c) => (
+        <MailCard
+          key={c.id}
+          card={c}
+          openId={openMail?.cardId === c.id ? openMail.id : undefined}
+          onOpen={(id) => onOpenMail(c, id)}
+        />
+      ))}
       {m.status === "failed" && (
         <p className="error small" style={{ margin: 0 }}>
           {m.error || "The reply failed."}

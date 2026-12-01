@@ -253,6 +253,12 @@ these files. File changes made by an agent show as a chip on its message.
   label them "DM with <agent>". A DM cannot be archived or renamed.
 - Deleting an agent deletes its DM (messages and files) and its agent
   memory; the web app says so before deleting.
+- Deleting a room (`DELETE /api/rooms/{id}`, not for DMs) deletes its
+  messages, files and their revisions, notes, brief, tasks and routines,
+  stops replies running there, and tells each connected botd
+  (`room.deleted`) to remove `~/.bot/rooms/<room>/`. Wiki pages the
+  librarian already filed from it stay; a botd offline at the time keeps its
+  stale local copy.
 - DMs feed the shared wiki like rooms do: memory is always on for every
   conversation; only a message's "Forget" keeps one message out. Anything said in a DM can therefore reach every
   agent through the wiki. The agent's own memory is separate (see Memory).
@@ -470,8 +476,8 @@ updates aside) posts a system message ("@Scout created Morning brief: every
 day 08:00 Asia/Shanghai") and notifies the owner; agent-created routines are
 on at once. The owner can edit, pause or delete any routine.
 
-**Lifecycle.** Deleting an agent deletes its routines; archiving a room
-pauses its routines; removing an agent from a room pauses that agent's
+**Lifecycle.** Deleting an agent or a room deletes its routines; archiving
+a room pauses its routines; removing an agent from a room pauses that agent's
 routines there.
 
 **Task board (later).** After tasks land, a routine may create a task on a
@@ -626,6 +632,139 @@ agents can use it. The first is **Gmail**.
   owner to reconnect it. Disconnecting deletes the tokens and asks Google to
   revoke them.
 
+### Mail cache and mail cards
+
+When the owner asks "what's my recent unread mail?", the agent replies with
+a **mail card**: a list the owner can act on in place (select, mark read,
+star) without another agent turn. Behind it, a **mail cache** on the server
+keeps what was already fetched and what agents already worked out, so
+neither Gmail nor a model is asked twice.
+
+**Mail cache.** Table `gmail_messages`, keyed by (connection, Gmail message
+ID) and shared by every agent with access to that connection.
+
+- **What doesn't change:** thread ID, received time, From/To/Cc, subject,
+  snippet, and the body (its text and its HTML part, each up to 1 MB) once
+  an agent or the owner has opened the message in full. These are fetched
+  once and never again.
+- **What the agent worked out:** `important` (yes/no), a one-line `summary`,
+  which agent wrote them and when. The owner's own mark is Gmail's
+  `STARRED` label, which agents see in results and are told outranks their
+  own judgement.
+- **What changes outside Bot:** labels (`UNREAD`, `STARRED`, `INBOX` …),
+  because the owner also reads mail on their phone. Labels are kept fresh with
+  Gmail's `history.list` from the connection's last `historyId`: one cheap
+  call, made only when the last sync is over a minute old, and only when the
+  cache is about to be used. If Google has dropped that `historyId` (404),
+  re-fetch the labels of the cached messages (`format=minimal`) and start
+  over from the new ID. Bot's own changes update the cache at once.
+- **Window:** mail *received* in the last 700 days. A daily job deletes
+  older rows. Older mail can still be searched and read, but isn't cached.
+  Only mail Bot has already fetched is cached; nothing is backfilled.
+  Disconnecting a connection deletes its cached mail.
+- **What "not fetched again" means:** `gmail_search` still makes one
+  `messages.list` call, because Gmail's search syntax can't be answered
+  locally and new mail has to be discovered somehow. But it only `Get`s the
+  IDs it doesn't already have. `gmail_read` serves a cached body.
+- **Reuse by agents:** search and read results include any cached
+  `important` and summary for each message, so a second agent, a later turn
+  or a routine doesn't work them out again.
+
+**`gmail_show` tool.** It shows a mail card. Any agent with read or write
+access to the connection gets it (it changes nothing in Gmail). Arguments:
+`account` (when there are several), an optional `title`, and `items`, up to
+25 of `{message_id, important, summary}` (summary at most 200 characters).
+The server fills in sender, subject and time from the cache, fetching
+metadata for IDs it doesn't have. It saves `important` and `summary` to the
+cache and attaches the card to the turn's message, the way files are. It
+returns a short confirmation. The tool description asks the agent to judge
+from subject, sender and snippet, call `gmail_read` only when those aren't
+enough, reuse cached summaries, and not repeat the list in its reply text.
+It also asks for only what the owner asked about: "recent" or "new" mail
+with no time given means the last 24 hours (`newer_than:1d`), "the latest
+email" is one message, and "unread" is said only of mail labelled `UNREAD`.
+
+**Card storage.** A JSON `cards` column on the message, like `files`: each
+card has an id, kind (`gmail`), connection ID, account, title, and a
+snapshot of the items (message ID, thread ID, sender, subject, received time,
+important, summary). The message API returns `cards` next to `files`, and
+agents' history (after the outside-sender note) and Slack get the cards as
+plain text. The snapshot keeps a card readable after its rows leave the
+cache (past 700 days, or after a disconnect). Live state (unread, starred)
+comes from the cache, not the snapshot.
+
+**Card in the web app.**
+
+- **Header:** account, title, and how many are unread.
+- **Toolbar:** a select-all checkbox (all / none / some), "Mark read" and
+  "Star" for the selection, with the selected count.
+- **Each row:** a checkbox, an unread dot with the sender in bold, sender,
+  subject, the agent's summary, a short time, an "Important" badge when the
+  owner starred it or the agent judged it so, a star button, and a link that
+  opens the message in Gmail. Read rows go grey; the open row is highlighted.
+- **Open a row:** clicking a row opens the email in the **preview pane**,
+  not in the chat. The body comes from the cache; if nobody has opened that
+  message yet, the server fetches it in full once and caches it.
+- **Rendering:** sender and subject are plain one-line text. The agent's
+  summary is Markdown, rendered by the app's Markdown renderer with raw HTML
+  off. A body with an HTML part is rendered as HTML (below). A plain-text
+  body is rendered as Markdown with line breaks kept, raw HTML off.
+- **Live state:** `GET /api/connections/{id}/gmail/state?ids=…` returns
+  labels and flags (syncing history first if due). When the cache changes,
+  the server sends a `gmail.changed` event naming the connection and
+  messages over `/api/events`, so every card showing a message agrees.
+  Rows that have left the cache show no unread state, but their buttons
+  still work.
+
+**HTML mail.** Mail is written by outside senders, so its HTML is isolated:
+
+- **Sanitized on the server:** scripts, event handlers, forms, `iframe`,
+  `object`, `embed`, `meta refresh` and `javascript:` links are removed
+  before the HTML is cached or sent (bluemonday). `cid:` images are inlined
+  as `data:` URLs when the owner opens the email; agents' reads skip that,
+  since only the owner sees images.
+- **Sandboxed in the browser:** it is shown in an `iframe` with `srcdoc`
+  and `sandbox="allow-same-origin allow-popups
+  allow-popups-to-escape-sandbox"`. Scripts stay off, so the page can size
+  the frame to its content, but nothing inside can run. A CSP in the
+  document allows only inline styles and `data:` images and fonts. Links
+  open in a new tab with `noopener`.
+- **Remote images blocked:** remote images, which senders use as tracking
+  pixels to learn that and where mail was opened, stay blocked until the
+  owner clicks "Show images" for that message. The CSP then also allows
+  `https:` images.
+- **Styles contained:** the mail's CSS can't reach the app, and a light
+  background is kept in dark mode so mail made for white backgrounds stays
+  readable.
+
+**Preview pane.** One pane, docked on the right of a room, shows a room
+file (from a message's file chips or the Files tab) or an email (from a
+card). While it is open it takes the room panel's place; closing it, Escape,
+or the panel button brings the panel back. On narrow screens it covers the
+chat like the panel does. For an email it shows From, To, Cc, Date and the
+account, then the body, with Mark read/unread, Star and Open in Gmail in its
+header. Opening an email does not mark it read.
+
+**Owner actions.** `POST /api/connections/{id}/gmail/modify`
+`{message_ids, add, remove}`. Labels are limited to `UNREAD` and `STARRED`,
+which covers read/unread and star/unstar. The server calls Gmail's
+`batchModify`, updates the cache, and sends `gmail.changed`. These are the owner's own
+actions on the owner's own connection, so they need the owner's session
+and not an agent grant: they work even when every agent has read-only
+access. Archive and trash stay with the agent's `gmail_modify`. A connection
+marked "reconnect" turns the buttons off and shows the reconnect notice.
+
+**Elsewhere.**
+
+- **Slack:** a room linked to Slack gets the card as a plain-text list
+  ("sender — subject — summary") after the message text, with no buttons.
+- **Routines:** a run with the connections option on gets `gmail_show`
+  too, so the morning inbox summary arrives as a card.
+
+**Where the cache lives.** In the server's SQLite, next to the tokens. Mail
+never goes through a computer, and cards load while the computer is offline.
+When the server is deployed apart from the Mac mini, the cache lives there.
+
 ## Slack
 
 - One Slack app in the owner's workspace ([slack/manifest.yaml](../slack/manifest.yaml)),
@@ -714,6 +853,14 @@ agents can use it. The first is **Gmail**.
 - An agent with write access to Gmail can send mail as the owner, and mail
   it reads can try to instruct it. Grant write access only to agents that
   need it; tool results mark email text as untrusted.
+- The mail cache keeps up to 700 days of mail Bot has fetched (headers,
+  snippets, opened bodies, agents' summaries) in the database, so the
+  database file and backups hold that mail too. Cached text handed back to
+  agents keeps the untrusted note.
+- Mail HTML is sanitized on the server and shown in a sandboxed `iframe`
+  with scripts off and a strict CSP. Remote images stay blocked until the
+  owner allows them per message. Markdown from mail or summaries is
+  rendered with raw HTML off.
 
 ## Repository layout
 
@@ -740,6 +887,10 @@ Makefile           dev, build, test, check
   (one window per agent, no Node) is what it replaces.
 - Only OpenCode runs agents (since 2026-11-30); see Providers.
 - The server never calls an LLM; see Wiki memory.
+- Mail is cached on the server for 700 days, together with agents'
+  judgements of it. Card buttons call Gmail directly as the owner, with no agent turn.
+  The owner's star is written to Gmail; an agent's "important" stays a local
+  suggestion.
 - Routines post into an existing conversation but run in fresh sessions
   with a short state instead of history and only the tools they need:
   tokens over convenience.

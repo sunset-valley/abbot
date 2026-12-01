@@ -1,0 +1,330 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// MailKeep is how long cached mail is kept, counted from when Gmail
+// received it.
+const MailKeep = 700 * 24 * time.Hour
+
+// mailTime is a fixed-width UTC time, so received_at sorts and compares as
+// text.
+const mailTime = "2006-01-02T15:04:05.000Z"
+
+// Card kinds.
+const CardGmail = "gmail"
+
+// Card is a mail card an agent attached to its message. Items are a snapshot
+// taken when it was shown, so the card stays readable after the mail leaves
+// the cache; live state (unread, starred) comes from the cache.
+type Card struct {
+	ID           string     `json:"id"`
+	Kind         string     `json:"kind"`
+	ConnectionID string     `json:"connection_id"`
+	Account      string     `json:"account"`
+	Title        string     `json:"title,omitempty"`
+	Items        []CardItem `json:"items"`
+}
+
+// CardItem is one message on a mail card.
+type CardItem struct {
+	ID         string    `json:"id"`
+	ThreadID   string    `json:"thread_id"`
+	From       string    `json:"from"`
+	Subject    string    `json:"subject"`
+	ReceivedAt time.Time `json:"received_at"`
+	Important  bool      `json:"important"`
+	Summary    string    `json:"summary"`
+}
+
+// Text is the card as plain text, for Slack and agents' history.
+func (c Card) Text() string {
+	var b strings.Builder
+	title := c.Title
+	if title == "" {
+		title = "Mail"
+	}
+	fmt.Fprintf(&b, "[%s · %s · %d messages]", title, c.Account, len(c.Items))
+	for _, it := range c.Items {
+		b.WriteString("\n• ")
+		if it.Important {
+			b.WriteString("(important) ")
+		}
+		b.WriteString(it.From + " — " + it.Subject)
+		if it.Summary != "" {
+			b.WriteString(" — " + it.Summary)
+		}
+	}
+	return b.String()
+}
+
+// CardsText is the message's cards as plain text, or "".
+func (m Message) CardsText() string {
+	var parts []string
+	for _, c := range m.Cards {
+		parts = append(parts, c.Text())
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// AddMessageCard attaches a card to a message and returns the message.
+func (s *Store) AddMessageCard(ctx context.Context, id string, c Card) (Message, error) {
+	m, err := s.GetMessage(ctx, id)
+	if err != nil {
+		return Message{}, err
+	}
+	m.Cards = append(m.Cards, c)
+	b, err := json.Marshal(m.Cards)
+	if err != nil {
+		return Message{}, err
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE messages SET cards = ? WHERE id = ?`, string(b), id); err != nil {
+		return Message{}, err
+	}
+	return m, nil
+}
+
+// MailAttachment names a file attached to a cached message.
+type MailAttachment struct {
+	Filename string `json:"filename"`
+	MimeType string `json:"mime_type"`
+	Size     int    `json:"size"`
+}
+
+// MailMessage is one cached Gmail message.
+type MailMessage struct {
+	ConnectionID string
+	ID           string
+	ThreadID     string
+	ReceivedAt   time.Time
+	From         string
+	To           string
+	Cc           string
+	Subject      string
+	Snippet      string
+	Labels       []string
+	HasBody      bool
+	BodyText     string
+	BodyHTML     string
+	Attachments  []MailAttachment
+	Important    *bool // an agent's judgement; nil until one judged it
+	Summary      string
+	JudgedBy     string
+	JudgedAt     time.Time
+	FetchedAt    time.Time
+}
+
+// HasLabel reports whether the message carries a label.
+func (m MailMessage) HasLabel(id string) bool {
+	for _, l := range m.Labels {
+		if l == id {
+			return true
+		}
+	}
+	return false
+}
+
+const mailColumns = `connection_id, id, thread_id, received_at, sender, recipients, cc, subject, snippet, labels,
+	has_body, body_text, body_html, attachments, important, summary, judged_by, judged_at, fetched_at`
+
+func scanMail(scan func(...any) error) (MailMessage, error) {
+	var m MailMessage
+	var received, labels, atts, judged, fetched string
+	var important sql.NullBool
+	if err := scan(&m.ConnectionID, &m.ID, &m.ThreadID, &received, &m.From, &m.To, &m.Cc, &m.Subject, &m.Snippet, &labels,
+		&m.HasBody, &m.BodyText, &m.BodyHTML, &atts, &important, &m.Summary, &m.JudgedBy, &judged, &fetched); err != nil {
+		return MailMessage{}, notFound(err)
+	}
+	m.ReceivedAt, m.JudgedAt, m.FetchedAt = parseTime(received), parseTime(judged), parseTime(fetched)
+	json.Unmarshal([]byte(labels), &m.Labels)
+	json.Unmarshal([]byte(atts), &m.Attachments)
+	if important.Valid {
+		v := important.Bool
+		m.Important = &v
+	}
+	return m, nil
+}
+
+func jsonText(v any) string {
+	b, _ := json.Marshal(v)
+	if string(b) == "null" {
+		return "[]"
+	}
+	return string(b)
+}
+
+// SaveMail caches a message's headers and labels, and its body when HasBody
+// is set. What agents worked out about it is kept, and a cached body is
+// never replaced by an empty one.
+func (s *Store) SaveMail(ctx context.Context, m MailMessage) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO gmail_messages (connection_id, id, thread_id, received_at, sender, recipients, cc, subject, snippet, labels,
+			has_body, body_text, body_html, attachments, fetched_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (connection_id, id) DO UPDATE SET labels = excluded.labels, thread_id = excluded.thread_id,
+			has_body = MAX(has_body, excluded.has_body),
+			body_text = CASE WHEN excluded.has_body THEN excluded.body_text ELSE body_text END,
+			body_html = CASE WHEN excluded.has_body THEN excluded.body_html ELSE body_html END,
+			attachments = CASE WHEN excluded.has_body THEN excluded.attachments ELSE attachments END`,
+		m.ConnectionID, m.ID, m.ThreadID, m.ReceivedAt.UTC().Format(mailTime), m.From, m.To, m.Cc, m.Subject, m.Snippet, jsonText(m.Labels),
+		m.HasBody, m.BodyText, m.BodyHTML, jsonText(m.Attachments), now())
+	return err
+}
+
+// GetMail returns one cached message.
+func (s *Store) GetMail(ctx context.Context, connID, id string) (MailMessage, error) {
+	return scanMail(s.DB.QueryRowContext(ctx, `SELECT `+mailColumns+` FROM gmail_messages WHERE connection_id = ? AND id = ?`, connID, id).Scan)
+}
+
+// MailByID returns the cached messages among ids, by ID.
+func (s *Store) MailByID(ctx context.Context, connID string, ids []string) (map[string]MailMessage, error) {
+	out := map[string]MailMessage{}
+	for start := 0; start < len(ids); start += 500 {
+		chunk := ids[start:min(start+500, len(ids))]
+		args := []any{connID}
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		rows, err := s.DB.QueryContext(ctx, `SELECT `+mailColumns+` FROM gmail_messages WHERE connection_id = ? AND id IN (`+
+			strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			m, err := scanMail(rows.Scan)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[m.ID] = m
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// RecentMailIDs returns the IDs of cached messages received since a time,
+// newest first, at most limit.
+func (s *Store) RecentMailIDs(ctx context.Context, connID string, since time.Time, limit int) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM gmail_messages WHERE connection_id = ? AND received_at >= ? ORDER BY received_at DESC LIMIT ?`,
+		connID, since.UTC().Format(mailTime), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// SetMailLabels replaces the labels of a cached message; an uncached one
+// is ignored.
+func (s *Store) SetMailLabels(ctx context.Context, connID, id string, labels []string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE gmail_messages SET labels = ? WHERE connection_id = ? AND id = ?`, jsonText(labels), connID, id)
+	return err
+}
+
+// ChangeMailLabels adds and removes labels on cached messages.
+func (s *Store) ChangeMailLabels(ctx context.Context, connID string, ids, add, remove []string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		var labels string
+		err := tx.QueryRowContext(ctx, `SELECT labels FROM gmail_messages WHERE connection_id = ? AND id = ?`, connID, id).Scan(&labels)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var list []string
+		json.Unmarshal([]byte(labels), &list)
+		var out []string
+		for _, l := range list {
+			if !containsString(remove, l) && !containsString(add, l) {
+				out = append(out, l)
+			}
+		}
+		out = append(out, add...)
+		if _, err := tx.ExecContext(ctx, `UPDATE gmail_messages SET labels = ? WHERE connection_id = ? AND id = ?`, jsonText(out), connID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// DeleteMail drops messages from the cache (Gmail deleted them).
+func (s *Store) DeleteMail(ctx context.Context, connID string, ids []string) error {
+	for _, id := range ids {
+		if _, err := s.DB.ExecContext(ctx, `DELETE FROM gmail_messages WHERE connection_id = ? AND id = ?`, connID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// JudgeMail records an agent's judgement of a cached message.
+func (s *Store) JudgeMail(ctx context.Context, connID, id string, important bool, summary, agent string) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE gmail_messages SET important = ?, summary = ?, judged_by = ?, judged_at = ? WHERE connection_id = ? AND id = ?`,
+		important, summary, agent, now(), connID, id))
+}
+
+// PruneMail deletes cached mail received before a time and returns how
+// many messages went.
+func (s *Store) PruneMail(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM gmail_messages WHERE received_at < ?`, before.UTC().Format(mailTime))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// MailSync is where label syncing left off for a connection.
+type MailSync struct {
+	HistoryID string
+	SyncedAt  time.Time
+}
+
+// GetMailSync returns a connection's sync state.
+func (s *Store) GetMailSync(ctx context.Context, connID string) (MailSync, error) {
+	var st MailSync
+	var synced string
+	err := s.DB.QueryRowContext(ctx, `SELECT history_id, synced_at FROM connections WHERE id = ?`, connID).Scan(&st.HistoryID, &synced)
+	if err != nil {
+		return MailSync{}, notFound(err)
+	}
+	st.SyncedAt = parseTime(synced)
+	return st, nil
+}
+
+// SetMailSync records where label syncing left off.
+func (s *Store) SetMailSync(ctx context.Context, connID string, st MailSync) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE connections SET history_id = ?, synced_at = ? WHERE id = ?`, st.HistoryID, formatTime(st.SyncedAt), connID))
+}

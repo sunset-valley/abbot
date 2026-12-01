@@ -212,7 +212,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return d.routineTool(ctx, t, room, agent, name, args)
 	}
 	if strings.HasPrefix(name, "gmail_") {
-		return d.gmailTool(ctx, conns, name, args)
+		return d.gmailTool(ctx, t, agent.Name, conns, name, args)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }

@@ -1295,6 +1295,271 @@ button.pill:hover:not(:disabled) {
   text-overflow: ellipsis;
 }
 
+/* Mail cards: messages an agent showed, to select, mark read and star. */
+.mail-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  overflow: hidden;
+  max-width: 720px;
+}
+
+.mail-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 6px;
+}
+
+.mail-card-head .icon {
+  color: var(--fg-2);
+}
+
+.mail-card-title {
+  font-weight: 600;
+}
+
+.mail-card-head .meta {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mail-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 6px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mail-toolbar-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+
+.mail-toolbar-actions button {
+  height: 28px;
+  padding: 0 8px;
+}
+
+.mail-check {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.mail-check input {
+  margin: 0;
+}
+
+.mail-note {
+  margin: 0;
+  padding: 8px 14px;
+  color: var(--warn);
+  border-bottom: 1px solid var(--border);
+}
+
+.mail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mail-row + .mail-row {
+  border-top: 1px solid var(--border);
+}
+
+.mail-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+}
+
+.mail-row-main > .mail-check {
+  padding-top: 10px;
+}
+
+.mail-row-main:hover {
+  background: var(--hover);
+}
+
+.mail-row:has([aria-current]) .mail-row-main {
+  background: var(--sel);
+}
+
+button.mail-row-open {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 4px 2px;
+  background: transparent;
+  border-radius: 6px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: left;
+  font-weight: 400;
+  white-space: normal;
+}
+
+button.mail-row-open:hover:not(:disabled) {
+  background: transparent;
+}
+
+button.mail-row-open:active:not(:disabled) {
+  transform: none;
+}
+
+.mail-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: transparent;
+}
+
+.mail-row.unread .mail-dot {
+  background: var(--link);
+}
+
+.mail-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.mail-line1 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mail-line1 time {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.mail-from,
+.mail-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.mail-row.unread .mail-from,
+.mail-row.unread .mail-subject {
+  font-weight: 600;
+}
+
+.mail-summary {
+  color: var(--fg-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mail-summary code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.mail-row.read .mail-from,
+.mail-row.read .mail-subject {
+  color: var(--fg-2);
+}
+
+.mail-row.read .mail-summary {
+  color: var(--fg-3);
+}
+
+.mail-badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+.mail-star.on {
+  color: var(--warn);
+}
+
+a.mail-gmail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+a.mail-gmail:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.mail-images-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+.mail-images-note button {
+  flex-shrink: 0;
+  height: 26px;
+  margin-left: auto;
+}
+
+/* HTML mail keeps the white page it was designed for, in dark mode too. */
+.mail-frame {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mail-text {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.mail-text p {
+  white-space: pre-wrap;
+}
+
+.mail-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--fg-2);
+}
+
+.mail-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
 /* Composer */
 .composer-wrap {
   position: relative;
@@ -1870,6 +2135,69 @@ button.group-row {
 
 .browser-view {
   width: min(1280px, 94vw);
+}
+
+/* The preview pane: a room file or an email, docked on the right in the
+   room panel's place. */
+.preview-pane {
+  width: min(640px, 48%);
+  min-width: 360px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.preview-pane .preview-head {
+  padding: 10px 8px 10px 16px;
+}
+
+.preview-pane .preview-head .actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.preview-title {
+  min-width: 0;
+}
+
+a.preview-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+a.preview-action:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.preview-pane .preview-body {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px 24px;
+}
+
+.mail-headers {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0 0 14px;
+}
+
+.mail-headers dt {
+  color: var(--fg-3);
+}
+
+.mail-headers dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .browser-view .preview-body img {
@@ -2501,6 +2829,14 @@ button.nav-item {
 }
 
 @media (max-width: 960px) {
+  .preview-pane {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(560px, 100%);
+    min-width: 0;
+    z-index: 6;
+    box-shadow: var(--pop-shadow);
+  }
   .side-panel {
     position: absolute;
     inset: 0 0 0 auto;
@@ -2571,7 +2907,8 @@ button.nav-item {
   .composer-box textarea {
     font-size: 16px;
   }
-  .side-panel {
+  .side-panel,
+  .preview-pane {
     width: 100%;
     border-left: 0;
   }
