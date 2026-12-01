@@ -37,6 +37,7 @@ commands:
   uninstall                                remove the launchd job
   status                                   show pairing and launchd status
   browser                                  open the agent browser to sign in to sites
+  browser import-cookies <domain>...       copy sites' logins from your own Chrome
   version                                  print the botd version
 `
 
@@ -61,6 +62,10 @@ func main() {
 	case "status":
 		err = status()
 	case "browser":
+		if len(os.Args) > 2 && os.Args[2] == "import-cookies" {
+			err = importCookies(os.Args[3:])
+			break
+		}
 		err = browser.OpenWindow(context.Background(), browser.Chrome{Home: mustHome()})
 		if err == nil {
 			fmt.Println("Opened a window of the agent browser. Sign in to sites there; every agent on this computer shares those sessions.")
@@ -79,6 +84,24 @@ func main() {
 		fmt.Fprintln(os.Stderr, "botd:", err)
 		os.Exit(1)
 	}
+}
+
+// importCookies copies sites' logins from the owner's own Chrome into the
+// agent browser, for sites that refuse to sign in inside it.
+func importCookies(args []string) error {
+	domains, err := browser.NormalizeDomains(args)
+	if err != nil {
+		return fmt.Errorf("%w\nusage: botd browser import-cookies <domain>...", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), browser.ImportTimeout)
+	defer cancel()
+	fmt.Println("Connecting to your Chrome. If it asks to allow remote debugging, click Allow.")
+	n, err := browser.ImportCookies(ctx, browser.Chrome{Home: mustHome()}, domains)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Copied %d cookies for %s into the agent browser. Every agent on this computer now shares that login.\n", n, strings.Join(domains, ", "))
+	return nil
 }
 
 func pair(args []string) error {

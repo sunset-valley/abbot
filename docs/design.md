@@ -170,7 +170,18 @@ Each computer has one agent Chrome, separate from the owner's own Chrome:
   refuses remote debugging on its default profile, and its cookie store is
   encrypted with the macOS Keychain, so copying it is fragile. A dedicated
   profile the owner logs into is the reliable way to give agents a logged-in
-  host browser.
+  host browser. Chrome 144+ can expose the default profile through
+  chrome://inspect/#remote-debugging, but it asks the owner to allow every
+  new connection (and refuses connections from SSH), so it cannot serve
+  unattended agents.
+- **Importing a login.** Some sites refuse to sign in inside the agent
+  Chrome (X does). `botd browser import-cookies <domain>...`, run in
+  Terminal on the computer's own screen, copies those sites' cookies from the
+  owner's Chrome into the agent profile: with remote debugging switched on in
+  chrome://inspect, it opens one connection (the owner clicks Allow), reads
+  `Storage.getCookies`, keeps the domains and their subdomains, and writes
+  them with `Storage.setCookies` into the agent Chrome. Run it again when the
+  site logs the agent out.
 - **Launch.** Chrome starts on first use with `--remote-debugging-port=0`
   (loopback only; the chosen port is read from `DevToolsActivePort` in the
   profile) and in its own process session, so stopping a turn never takes
