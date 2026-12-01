@@ -624,8 +624,12 @@ export const api = {
       "GET",
       `/api/rooms/${roomId}/messages${beforeSeq ? `?before_seq=${beforeSeq}` : ""}`,
     ),
-  postMessage: (roomId: string, body: string) =>
-    request<Message>("POST", `/api/rooms/${roomId}/messages`, { body }),
+  /** interrupt stops the woken agents' replies in progress instead of queueing. */
+  postMessage: (roomId: string, body: string, interrupt = false) =>
+    request<Message>("POST", `/api/rooms/${roomId}/messages`, {
+      body,
+      interrupt,
+    }),
   roomAgents: (roomId: string) =>
     request<Agent[]>("GET", `/api/rooms/${roomId}/agents`),
   addRoomAgent: (roomId: string, agentId: string) =>

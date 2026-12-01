@@ -383,6 +383,9 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Body string `json:"body"`
+		// Interrupt stops the replies in progress of the agents the
+		// message wakes, instead of queueing it after them.
+		Interrupt bool `json:"interrupt"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -399,7 +402,11 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request) {
 	if room.IsDM() && s.refuseSystemAgent(w, r.Context(), room.AgentID) {
 		return
 	}
-	m, err := s.Dispatcher.PostOwnerMessage(r.Context(), room.ID, body)
+	post := s.Dispatcher.PostOwnerMessage
+	if req.Interrupt {
+		post = s.Dispatcher.PostOwnerInterrupting
+	}
+	m, err := post(r.Context(), room.ID, body)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return
