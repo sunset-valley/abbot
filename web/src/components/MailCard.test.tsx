@@ -143,25 +143,30 @@ test("clicking a message opens it in the preview pane, not the chat", async () =
 });
 
 test("the preview shows an HTML email in a sandboxed frame", async () => {
-  mockFetch((url) =>
-    url.endsWith("/body")
+  const fetch = mockFetch((url) =>
+    url.endsWith("/modify")
       ? {
-          from: "News <news@example.com>",
-          to: "me@example.com",
-          cc: "",
-          subject: "Weekly",
-          received_at: new Date().toISOString(),
-          text: "",
-          html: '<p>Hello</p><img src="https://t.example/p.gif">',
-          remote_images: true,
-          attachments: [
-            { filename: "a.pdf", mime_type: "application/pdf", size: 2048 },
-          ],
-        }
-      : {
           status: "ok",
-          messages: { m2: { cached: true, unread: true, starred: false } },
-        },
+          messages: { m2: { cached: true, unread: false, starred: false } },
+        }
+      : url.endsWith("/body")
+        ? {
+            from: "News <news@example.com>",
+            to: "me@example.com",
+            cc: "",
+            subject: "Weekly",
+            received_at: new Date().toISOString(),
+            text: "",
+            html: '<p>Hello</p><img src="https://t.example/p.gif">',
+            remote_images: true,
+            attachments: [
+              { filename: "a.pdf", mime_type: "application/pdf", size: 2048 },
+            ],
+          }
+        : {
+            status: "ok",
+            messages: { m2: { cached: true, unread: true, starred: false } },
+          },
   );
   const onClose = vi.fn();
   const { container } = render(
@@ -179,7 +184,13 @@ test("the preview shows an HTML email in a sandboxed frame", async () => {
   expect(frame.getAttribute("sandbox") ?? "").not.toContain("allow-scripts");
   expect(frame.getAttribute("srcdoc")).toContain('img-src data:"');
   expect(screen.getByText(/a\.pdf · 2 KB/)).toBeInTheDocument();
-  expect(await screen.findByLabelText("Mark read")).toBeInTheDocument();
+  // Opening it marked it read.
+  expect(await screen.findByLabelText("Mark unread")).toBeInTheDocument();
+  const modify = fetch.mock.calls.find(([u]) => u.endsWith("/modify"));
+  expect(JSON.parse(String(modify?.[1]?.body))).toMatchObject({
+    message_ids: ["m2"],
+    remove: ["UNREAD"],
+  });
   fireEvent.click(screen.getByRole("button", { name: /Show images/ }));
   expect(container.querySelector("iframe")!.getAttribute("srcdoc")).toContain(
     "img-src data: https: http:",

@@ -173,8 +173,28 @@ export function MailPreview({
     setBody(null);
     setError("");
     let cancelled = false;
+    const state = api.mailState(conn, [id]);
+    state.then(
+      (s) => !cancelled && setLive(s.messages[id] ?? null),
+      () => !cancelled && setLive(null),
+    );
     api.mailBody(conn, id).then(
-      (b) => !cancelled && setBody(b),
+      (b) => {
+        if (cancelled) return;
+        setBody(b);
+        // Opening an email reads it, as in Gmail. Only once its body shows,
+        // so a failed load leaves it unread.
+        state
+          .then((s) =>
+            s.messages[id]?.unread
+              ? api.mailModify(conn, [id], { remove: ["UNREAD"] })
+              : null,
+          )
+          .then(
+            (s) => s && !cancelled && setLive(s.messages[id] ?? null),
+            () => {},
+          );
+      },
       (e: unknown) =>
         !cancelled &&
         setError(
@@ -183,7 +203,6 @@ export function MailPreview({
             : errorMessage(e),
         ),
     );
-    loadState();
     const off = subscribe((e) => {
       if (
         e.type === "gmail.changed" &&

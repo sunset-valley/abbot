@@ -800,7 +800,8 @@ card). While it is open it takes the room panel's place; closing it, Escape,
 or the panel button brings the panel back. On narrow screens it covers the
 chat like the panel does. For an email it shows From, To, Cc, Date and the
 account, then the body, with Mark read/unread, Star and Open in Gmail in its
-header. Opening an email does not mark it read.
+header. Opening an email marks it read once its body shows, as in Gmail;
+Mark unread puts it back.
 
 **Owner actions.** `POST /api/connections/{id}/gmail/modify`
 `{message_ids, add, remove}`. Labels are limited to `UNREAD` and `STARRED`,
