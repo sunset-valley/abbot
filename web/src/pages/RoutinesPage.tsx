@@ -11,6 +11,7 @@ import {
   type RoutineUsage,
 } from "../api";
 import { confirmDialog } from "../components/Dialog";
+import { Icon } from "../components/Icon";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { navigate } from "../router";
@@ -19,13 +20,21 @@ import {
   defaultSchedule,
   describeSchedule,
   fromSchedule,
+  inZone,
+  routineState,
   toSchedule,
+  untilRun,
   type Preset,
   type ScheduleForm,
 } from "../routineSchedule";
 
+export { inZone };
+
 export const routinesUrl = (roomId?: string) =>
   roomId ? `/routines?room=${encodeURIComponent(roomId)}` : "/routines";
+
+/** The settings form below the list, which the summary links to. */
+export const ROUTINE_SETTINGS_ID = "routine-settings";
 
 const timeZones = (): string[] => {
   try {
@@ -36,22 +45,6 @@ const timeZones = (): string[] => {
     return [];
   }
 };
-
-/** Formats a time in a zone, such as "Mon 1 Dec 08:00". */
-export function inZone(iso: string, tz: string) {
-  try {
-    return new Date(iso).toLocaleString([], {
-      timeZone: tz,
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return new Date(iso).toLocaleString();
-  }
-}
 
 /** A one-off's time as "YYYY-MM-DD HH:MM" in its zone. */
 function localAt(iso: string | undefined, tz: string) {
@@ -73,28 +66,62 @@ export function routineSchedule(r: Routine) {
   return describeSchedule(r.cron, localAt(r.at, r.tz));
 }
 
-function conversationName(room: Room | undefined) {
-  if (!room) return "unknown conversation";
-  return room.kind === "dm" ? `DM with ${room.name}` : room.name;
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const compact = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+function tokenCount(u: RoutineUsage) {
+  return u.input_tokens + u.output_tokens;
 }
 
-function tokens(u: RoutineUsage) {
-  return (u.input_tokens + u.output_tokens).toLocaleString();
+function runCount(u: RoutineUsage) {
+  return Object.values(u.runs).reduce((a, n) => a + (n ?? 0), 0);
 }
 
-function runsSummary(u: RoutineUsage) {
-  const parts = Object.entries(u.runs)
-    .filter(([, n]) => n)
-    .map(([s, n]) => `${n} ${s}`);
-  return parts.length ? parts.join(", ") : "no runs";
+/** "4 runs · 2 failed · 18k tokens", or "No runs". */
+function usageLine(u: RoutineUsage) {
+  const n = runCount(u);
+  if (n === 0) return "No runs";
+  const failed = u.runs.failed ?? 0;
+  return [
+    `${n} run${n === 1 ? "" : "s"}`,
+    failed ? `${failed} failed` : "",
+    `${compact.format(tokenCount(u))} tokens`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** "Secretary" for the agent's own DM, otherwise "Secretary in Room". */
+function whereLine(
+  r: Routine,
+  room: Room | undefined,
+  agentName: (id: string) => string,
+) {
+  const agent = agentName(r.agent_id);
+  if (!room) return `${agent} · unknown conversation`;
+  if (room.kind === "dm")
+    return room.agent_id === r.agent_id ? agent : `${agent} in DM`;
+  return `${agent} in ${room.name}`;
+}
+
+function goSettings(e: React.MouseEvent) {
+  e.preventDefault();
+  document
+    .getElementById(ROUTINE_SETTINGS_ID)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /** Every routine, or one conversation's, with usage and the daily budget. */
 export function RoutinesPage({ roomId }: { roomId: string }) {
   const { rooms, agents } = useData();
   const [list, setList] = useState<RoutineList | null>(null);
-  const [editing, setEditing] = useState<Routine | "new" | null>(null);
-  const [history, setHistory] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -126,147 +153,384 @@ export function RoutinesPage({ roomId }: { roomId: string }) {
     }
   }
 
+  const routines = list?.routines ?? [];
+  const running = routines
+    .filter((r) => routineState(r) === "scheduled")
+    .sort((a, b) => Date.parse(a.next_runs[0]) - Date.parse(b.next_runs[0]));
+  const idle = routines.filter((r) => routineState(r) !== "scheduled");
+  const defaultTz = list?.settings.timezone ?? "UTC";
+
+  const row = (r: Routine) => (
+    <RoutineRow
+      key={r.id}
+      routine={r}
+      where={whereLine(
+        r,
+        rooms.find((x) => x.id === r.room_id),
+        agentName,
+      )}
+      creator={r.created_by !== "owner" ? agentName(r.created_by) : ""}
+      defaultTz={defaultTz}
+      open={open === r.id}
+      editing={editing === r.id}
+      onToggle={() => {
+        if (editing === r.id) return; // keep unsaved edits; Cancel closes
+        setOpen(open === r.id ? null : r.id);
+        setEditing(null);
+      }}
+      onEdit={() => {
+        setOpen(r.id);
+        setEditing(r.id);
+        setCreating(false);
+      }}
+      onDoneEditing={() => {
+        setEditing(null);
+        void load();
+      }}
+      onAct={act}
+    />
+  );
+
   return (
     <div className="routines-page">
-      <header className="page-head">
-        <h2>Routines{room && ` · ${conversationName(room)}`}</h2>
-        <button onClick={() => setEditing("new")}>New routine</button>
-      </header>
-      <p className="muted small">
-        A routine wakes one agent in one conversation on a schedule. Each run is
-        a fresh session that sees only the routine&apos;s prompt and the state
-        its last run saved; a run with nothing new folds into one line.
-        {roomId && (
-          <>
-            {" "}
-            <a
-              href={routinesUrl()}
-              className="link"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate(routinesUrl());
-              }}
-            >
-              Show all routines
-            </a>
-          </>
-        )}
-      </p>
-      {list && (
-        <p className="small">
-          Today: {list.today.toLocaleString()} tokens
-          {list.settings.budget > 0
-            ? ` of the ${list.settings.budget.toLocaleString()} daily budget`
-            : " (no daily budget)"}{" "}
-          · times in {list.settings.timezone} unless a routine says otherwise ·{" "}
-          <a
-            href="/settings"
-            className="link"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate("/settings");
+      <div className="page-head">
+        <div>
+          <h1>
+            Routines
+            {room &&
+              ` · ${room.kind === "dm" ? `DM with ${room.name}` : room.name}`}
+          </h1>
+          <p>
+            A routine wakes one agent in one conversation on a schedule. Each
+            run starts fresh with only the prompt and what its last run saved.
+            {roomId && (
+              <>
+                {" "}
+                <a
+                  href={routinesUrl()}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(routinesUrl());
+                  }}
+                >
+                  Show all routines
+                </a>
+              </>
+            )}
+          </p>
+        </div>
+        {!creating && (
+          <button
+            onClick={() => {
+              setCreating(true);
+              setEditing(null);
             }}
           >
-            change in Settings
-          </a>
-        </p>
-      )}
+            <Icon name="plus" size={14} />
+            New routine
+          </button>
+        )}
+      </div>
+
+      {list && <Summary list={list} running={running} />}
       {error && <p className="error">{error}</p>}
-      {editing && (
+
+      {creating && (
         <RoutineForm
-          routine={editing === "new" ? null : editing}
+          key="new"
+          routine={null}
           roomId={roomId}
-          defaultTz={list?.settings.timezone ?? "UTC"}
+          defaultTz={defaultTz}
           onDone={() => {
-            setEditing(null);
+            setCreating(false);
             void load();
           }}
         />
       )}
-      {list && list.routines.length === 0 && !editing && (
-        <p className="muted">
-          No routines yet. Create one here, or ask an agent: &ldquo;every
-          weekday at 8, check … and tell me what changed&rdquo;.
-        </p>
+
+      {list && routines.length === 0 && !creating && (
+        <div className="routine-empty">
+          <span className="routine-glyph" aria-hidden>
+            <Icon name="clock" size={18} />
+          </span>
+          <p>
+            <strong>No routines yet</strong>
+            <span>
+              Create one here, or ask an agent: &ldquo;every weekday at 8, check
+              … and tell me what changed&rdquo;.
+            </span>
+          </p>
+        </div>
       )}
-      <ul className="routine-list">
-        {list?.routines.map((r) => (
-          <li
-            key={r.id}
-            className={`card routine ${r.enabled ? "" : "paused"}`}
-          >
-            <div className="routine-head">
-              <strong>{r.name}</strong>
-              <span className="muted small">
-                {agentName(r.agent_id)} in{" "}
-                {conversationName(rooms.find((x) => x.id === r.room_id))} ·{" "}
-                {routineSchedule(r)} ({r.tz}){r.browser && " · browser"}
-                {r.connections && " · connections"}
-                {r.remember && " · remembered"}
-                {r.created_by !== "owner" &&
-                  ` · created by ${agentName(r.created_by)}`}
-              </span>
-            </div>
-            <p className="small">
-              {r.enabled
-                ? r.next_runs.length > 0
-                  ? `Next: ${r.next_runs.map((t) => inZone(t, r.tz)).join(" · ")}`
-                  : "No more runs."
-                : r.failures >= 3
-                  ? `Paused after ${r.failures} failed runs.`
-                  : "Paused."}
-            </p>
-            <p className="muted small">
-              7 days: {runsSummary(r.week)}, {tokens(r.week)} tokens · 30 days:{" "}
-              {runsSummary(r.month)}, {tokens(r.month)} tokens
-            </p>
-            <div className="actions">
-              <button
-                className="link small"
-                onClick={() => void act(() => api.runRoutine(r.id))}
-              >
-                Run now
-              </button>
-              <button
-                className="link small"
-                onClick={() =>
-                  void act(() =>
-                    api.updateRoutine(r.id, { enabled: !r.enabled }),
-                  )
-                }
-              >
-                {r.enabled ? "Pause" : "Resume"}
-              </button>
-              <button className="link small" onClick={() => setEditing(r)}>
-                Edit
-              </button>
-              <button
-                className="link small"
-                onClick={() => setHistory(history === r.id ? null : r.id)}
-              >
-                {history === r.id ? "Hide runs" : "Runs"}
-              </button>
-              <button
-                className="link small danger"
-                onClick={() =>
-                  void (async () => {
-                    if (
-                      await confirmDialog(
-                        `Delete the routine ${r.name} and its run history?`,
-                      )
-                    )
-                      await act(() => api.deleteRoutine(r.id));
-                  })()
-                }
-              >
-                Delete
-              </button>
-            </div>
-            {history === r.id && <RunHistory routine={r} />}
-          </li>
-        ))}
-      </ul>
+
+      {running.length > 0 && (
+        <section className="routine-group">
+          <h3>
+            Scheduled <span className="routine-count">{running.length}</span>
+          </h3>
+          <ul className="routine-rows">{running.map(row)}</ul>
+        </section>
+      )}
+      {idle.length > 0 && (
+        <section className="routine-group">
+          <h3>
+            Paused and finished{" "}
+            <span className="routine-count">{idle.length}</span>
+          </h3>
+          <ul className="routine-rows">{idle.map(row)}</ul>
+        </section>
+      )}
     </div>
+  );
+}
+
+/** Today's tokens against the budget, how many routines run, and what is next. */
+function Summary({ list, running }: { list: RoutineList; running: Routine[] }) {
+  const { today, settings } = list;
+  const budget = settings.budget;
+  const share = budget > 0 ? Math.min(1, today / budget) : 0;
+  const level = share >= 1 ? "over" : share >= 0.8 ? "high" : "";
+  const next = running[0];
+  return (
+    <div className="routine-summary">
+      <div className="routine-stats">
+        <div className="routine-stat">
+          <span className="stat-label">Tokens today</span>
+          <span className="stat-value">
+            {compact.format(today)}
+            <small>
+              {budget > 0 ? ` of ${compact.format(budget)}` : " · no budget"}
+            </small>
+          </span>
+          {budget > 0 && (
+            <span
+              className={`routine-meter ${level}`}
+              role="meter"
+              aria-label="Daily token budget used"
+              aria-valuemin={0}
+              aria-valuemax={budget}
+              aria-valuenow={today}
+            >
+              <span style={{ width: `${share * 100}%` }} />
+            </span>
+          )}
+        </div>
+        <div className="routine-stat">
+          <span className="stat-label">Scheduled</span>
+          <span className="stat-value">
+            {running.length}
+            <small> of {list.routines.length}</small>
+          </span>
+        </div>
+        <div className="routine-stat">
+          <span className="stat-label">Next run</span>
+          {next ? (
+            <>
+              <span className="stat-value">
+                {untilRun(next.next_runs[0], next.tz)}
+              </span>
+              <span className="stat-sub" title={next.name}>
+                {next.name}
+              </span>
+            </>
+          ) : (
+            <span className="stat-value">
+              <small>None</small>
+            </span>
+          )}
+        </div>
+      </div>
+      <p className="routine-summary-foot">
+        <Icon name="globe" size={13} />
+        Times in {settings.timezone} unless a routine says otherwise
+        <a href={`#${ROUTINE_SETTINGS_ID}`} onClick={goSettings}>
+          Change
+        </a>
+      </p>
+    </div>
+  );
+}
+
+function RoutineRow({
+  routine: r,
+  where,
+  creator,
+  defaultTz,
+  open,
+  editing,
+  onToggle,
+  onEdit,
+  onDoneEditing,
+  onAct,
+}: {
+  routine: Routine;
+  where: string;
+  creator: string;
+  defaultTz: string;
+  open: boolean;
+  editing: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onDoneEditing: () => void;
+  onAct: (f: () => Promise<unknown>) => Promise<void>;
+}) {
+  const state = routineState(r);
+  const next = state === "scheduled" ? r.next_runs[0] : undefined;
+  const tags = [
+    r.browser && { icon: "globe" as const, label: "Browser" },
+    r.connections && { icon: "mail" as const, label: "Mail & calendar" },
+    r.remember && { icon: "book" as const, label: "Wiki" },
+  ].filter((t): t is { icon: "globe" | "mail" | "book"; label: string } =>
+    Boolean(t),
+  );
+  const detailId = `routine-${r.id}`;
+
+  return (
+    <li className={`routine-row state-${state}${open ? " open" : ""}`}>
+      <button
+        className="routine-row-head"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={detailId}
+      >
+        <span className="routine-glyph" aria-hidden>
+          <Icon name={r.at ? "clock" : "refresh"} size={15} />
+        </span>
+        <span className="routine-row-text">
+          <span className="routine-row-title">{r.name}</span>
+          <span className="routine-row-meta">
+            {capitalize(routineSchedule(r))}
+            {r.tz !== defaultTz && ` (${r.tz})`}
+            <span className="sep" aria-hidden>
+              ·
+            </span>
+            {where}
+          </span>
+          {(tags.length > 0 || creator) && (
+            <span className="routine-tags">
+              {tags.map((t) => (
+                <span key={t.label} className="routine-tag">
+                  <Icon name={t.icon} size={12} />
+                  {t.label}
+                </span>
+              ))}
+              {creator && (
+                <span className="routine-tag">Made by {creator}</span>
+              )}
+            </span>
+          )}
+        </span>
+        <span className="routine-row-when">
+          {next ? (
+            <>
+              <span className="when-label">Next</span>
+              <span className="when-value">{untilRun(next, r.tz)}</span>
+            </>
+          ) : state === "failed" ? (
+            <span className="badge warn">Failed {r.failures}×</span>
+          ) : state === "done" ? (
+            <span className="badge">
+              <Icon name="check" size={12} />
+              Done
+            </span>
+          ) : (
+            <span className="badge">Paused</span>
+          )}
+        </span>
+        <Icon name="chevronDown" size={16} className="routine-chevron" />
+      </button>
+
+      {open && (
+        <div className="routine-detail" id={detailId}>
+          {editing ? (
+            <RoutineForm
+              key={r.id}
+              routine={r}
+              roomId={r.room_id}
+              defaultTz={defaultTz}
+              onDone={onDoneEditing}
+              inline
+            />
+          ) : (
+            <>
+              {state === "failed" && (
+                <p className="routine-alert">
+                  Paused after {r.failures} failed runs in a row. Check the
+                  latest error below, then resume.
+                </p>
+              )}
+              <div className="routine-detail-grid">
+                <div>
+                  <span className="detail-label">Prompt</span>
+                  <p className="routine-prompt">{r.prompt}</p>
+                </div>
+                <div>
+                  <span className="detail-label">Upcoming</span>
+                  {r.enabled && r.next_runs.length > 0 ? (
+                    <ul className="routine-upcoming">
+                      {r.next_runs.map((t) => (
+                        <li key={t}>{inZone(t, r.tz)}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted">
+                      {state === "done" ? "No more runs." : "Paused."}
+                    </p>
+                  )}
+                  <span className="detail-label">Usage</span>
+                  <p className="routine-usage">
+                    <span>7 days</span> {usageLine(r.week)}
+                    <br />
+                    <span>30 days</span> {usageLine(r.month)}
+                  </p>
+                </div>
+              </div>
+              <RunHistory routine={r} />
+              <div className="routine-actions">
+                <button onClick={() => void onAct(() => api.runRoutine(r.id))}>
+                  <Icon name="play" size={14} />
+                  Run now
+                </button>
+                {state !== "done" || r.enabled ? (
+                  <button
+                    onClick={() =>
+                      void onAct(() =>
+                        api.updateRoutine(r.id, { enabled: !r.enabled }),
+                      )
+                    }
+                  >
+                    <Icon name={r.enabled ? "pause" : "play"} size={14} />
+                    {r.enabled ? "Pause" : "Resume"}
+                  </button>
+                ) : null}
+                <button onClick={onEdit}>
+                  <Icon name="pencil" size={14} />
+                  Edit
+                </button>
+                <span className="spacer" />
+                <button
+                  className="ghost danger"
+                  onClick={() =>
+                    void (async () => {
+                      if (
+                        await confirmDialog(
+                          `Delete the routine ${r.name} and its run history?`,
+                          { danger: true },
+                        )
+                      )
+                        await onAct(() => api.deleteRoutine(r.id));
+                    })()
+                  }
+                >
+                  <Icon name="trash" size={14} />
+                  Delete
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -280,33 +544,31 @@ function RunHistory({ routine }: { routine: Routine }) {
       if (e.type === "routines.changed") void load();
     });
   }, [routine.id]);
-  if (!runs) return <p className="muted small">Loading…</p>;
-  if (runs.length === 0) return <p className="muted small">No runs yet.</p>;
   return (
-    <table className="runs small">
-      <thead>
-        <tr>
-          <th>Scheduled</th>
-          <th>Status</th>
-          <th>Tokens in / out</th>
-        </tr>
-      </thead>
-      <tbody>
-        {runs.map((run) => (
-          <tr key={run.id} className={`run-${run.status}`}>
-            <td>{inZone(run.scheduled_at, routine.tz)}</td>
-            <td title={run.error}>
-              {run.status}
-              {run.error && <span className="muted"> · {run.error}</span>}
-            </td>
-            <td>
-              {run.input_tokens.toLocaleString()} /{" "}
-              {run.output_tokens.toLocaleString()}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div>
+      <span className="detail-label">Recent runs</span>
+      {!runs ? (
+        <p className="muted small">Loading…</p>
+      ) : runs.length === 0 ? (
+        <p className="muted small">No runs yet.</p>
+      ) : (
+        <ul className="routine-runs">
+          {runs.slice(0, 10).map((run) => (
+            <li key={run.id} className={`run-${run.status}`}>
+              <span className="run-dot" aria-hidden />
+              <span className="run-time">
+                {inZone(run.scheduled_at, routine.tz)}
+              </span>
+              <span className="run-status">{run.status}</span>
+              <span className="run-tokens">
+                {compact.format(run.input_tokens + run.output_tokens)} tokens
+              </span>
+              {run.error && <span className="run-error">{run.error}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -324,11 +586,14 @@ function RoutineForm({
   roomId,
   defaultTz,
   onDone,
+  inline = false,
 }: {
   routine: Routine | null;
   roomId: string;
   defaultTz: string;
   onDone: () => void;
+  /** Inside an expanded row rather than a card of its own. */
+  inline?: boolean;
 }) {
   const { rooms, agents, refresh } = useData();
   // Rooms by ID; every agent's DM as "dm:<agent>", opened on save if it
@@ -436,13 +701,25 @@ function RoutineForm({
   const set = (p: Partial<ScheduleForm>) => setSched((s) => ({ ...s, ...p }));
   return (
     <form
-      className="group routine-form"
+      className={`routine-form${inline ? " inline" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         void save();
       }}
     >
-      <h3>{routine ? `Edit ${routine.name}` : "New routine"}</h3>
+      {!inline && (
+        <div className="routine-form-head">
+          <h2>New routine</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Cancel"
+            onClick={onDone}
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+      )}
       {!routine && (
         <div className="row">
           <label>
@@ -590,50 +867,48 @@ function RoutineForm({
           </datalist>
         </label>
       </div>
-      <p className={`small ${previewError ? "error" : "muted"}`}>
-        {previewError ||
-          (preview.length > 0
-            ? `Next runs: ${preview.map((t) => inZone(t, tz)).join(" · ")}`
-            : "")}
-      </p>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={browser}
-          onChange={(e) => setBrowser(e.target.checked)}
-        />
-        Browser: give runs the browser tools (costs tokens on every model call;
-        only when the job needs a web page)
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={connections}
-          onChange={(e) => setConnections(e.target.checked)}
-        />
-        Connections: give runs the Gmail and Calendar tools the agent is allowed
-        (costs tokens on every model call; only when the job uses mail or the
-        calendar, such as a daily recap or tomorrow&apos;s agenda)
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={remember}
-          onChange={(e) => setRemember(e.target.checked)}
-        />
-        Remember: let the librarian file the reports in the wiki
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={missedOnce}
-          onChange={(e) => setMissedOnce(e.target.checked)}
-        />
-        If the computer was offline, run once when it is back (within 12 hours)
-      </label>
+      {(previewError || preview.length > 0) && (
+        <p className={`routine-preview${previewError ? " error" : ""}`}>
+          <Icon name="clock" size={13} />
+          {previewError ||
+            `Next: ${preview.map((t) => inZone(t, tz)).join(" · ")}`}
+        </p>
+      )}
+      <div className="routine-options">
+        <span className="detail-label">Options</span>
+        <div className="group">
+          <Option
+            title="Browser"
+            sub="Browser tools for every run. Costs tokens on each model call, so only when the job needs a web page."
+            checked={browser}
+            onChange={setBrowser}
+          />
+          <Option
+            title="Mail and calendar"
+            sub="The Gmail and Calendar tools the agent is allowed, such as for a daily recap or tomorrow's agenda. Costs tokens on each model call."
+            checked={connections}
+            onChange={setConnections}
+          />
+          <Option
+            title="Remember"
+            sub="Let the librarian file the reports in the wiki."
+            checked={remember}
+            onChange={setRemember}
+          />
+          <Option
+            title="Catch up after downtime"
+            sub="If the computer was offline, run once when it is back (within 12 hours)."
+            checked={missedOnce}
+            onChange={setMissedOnce}
+          />
+        </div>
+      </div>
       {routine && (
         <label>
-          State (what the last run saved for the next one)
+          Saved state
+          <span className="field-hint">
+            What the last run left for the next one
+          </span>
           <textarea
             value={state}
             onChange={(e) => setState(e.target.value)}
@@ -643,14 +918,44 @@ function RoutineForm({
         </label>
       )}
       {error && <p className="error">{error}</p>}
-      <div className="actions">
-        <button type="submit" disabled={!routine && (!conv || !agentId)}>
-          {routine ? "Save" : "Create"}
-        </button>
-        <button type="button" className="link" onClick={onDone}>
+      <div className="routine-form-foot">
+        <button type="button" className="ghost" onClick={onDone}>
           Cancel
+        </button>
+        <button
+          type="submit"
+          className="primary"
+          disabled={!routine && (!conv || !agentId)}
+        >
+          {routine ? "Save changes" : "Create routine"}
         </button>
       </div>
     </form>
+  );
+}
+
+function Option({
+  title,
+  sub,
+  checked,
+  onChange,
+}: {
+  title: string;
+  sub: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="group-row">
+      <span className="row-text">
+        <span className="row-title">{title}</span>
+        <span className="row-sub">{sub}</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+    </label>
   );
 }

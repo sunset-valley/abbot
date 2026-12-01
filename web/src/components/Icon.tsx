@@ -43,6 +43,8 @@ import {
   Trash2,
   Upload,
   Wallet,
+  Play,
+  Pause,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -91,6 +93,8 @@ const icons = {
   calendar: CalendarDays,
   question: MessageCircleQuestionMark,
   wallet: Wallet,
+  play: Play,
+  pause: Pause,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.
