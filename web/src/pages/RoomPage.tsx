@@ -19,7 +19,8 @@ import { RoomTasks } from "../components/RoomTasks";
 import { RoomRoutines } from "../components/RoomRoutines";
 import { useData } from "../data";
 import { subscribe } from "../events";
-import { promptDialog } from "../components/Dialog";
+import { confirmDialog, promptDialog } from "../components/Dialog";
+import { navigate } from "../router";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
@@ -66,7 +67,7 @@ function readPanel(saved?: boolean): boolean {
 }
 
 export function RoomPage({ roomId }: { roomId: string }) {
-  const { rooms, setRooms, agents, computers, loaded } = useData();
+  const { rooms, setRooms, agents, computers, loaded, refresh } = useData();
   const room = rooms.find((r) => r.id === roomId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -165,6 +166,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
       switch (e.type) {
         case "ready":
           void load();
+          break;
+        case "room.deleted":
+          if (e.data.room_id === roomId) navigate("/", { replace: true });
           break;
         case "message.created":
           if (e.data.room_id !== roomId) return;
@@ -382,6 +386,31 @@ export function RoomPage({ roomId }: { roomId: string }) {
     );
   }
 
+  async function remove() {
+    setMenu(false);
+    if (!room) return;
+    const yes = await confirmDialog(
+      `Delete ${room.name}? Its conversation, files, notes, tasks and routines are deleted for good. What the wiki already remembered from it stays.`,
+      { danger: true },
+    );
+    if (!yes) return;
+    await api.deleteRoom(room.id);
+    setRooms((rs) => rs.filter((r) => r.id !== room.id));
+    navigate("/", { replace: true });
+  }
+
+  async function removeAgent(agent: Agent) {
+    setMenu(false);
+    const yes = await confirmDialog(
+      `Delete ${agent.name}? Its messages in rooms stay, but its direct messages, their files and its memory are deleted.`,
+      { danger: true },
+    );
+    if (!yes) return;
+    await api.deleteAgent(agent.id);
+    navigate("/", { replace: true });
+    await refresh();
+  }
+
   async function attach(list: FileList) {
     const names = Array.from(list).map((f) => f.name);
     for (const f of Array.from(list)) await api.uploadFile(roomId, f.name, f);
@@ -484,6 +513,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       ? "Agent, routines, context and files"
                       : "Agents, work, context and files"}
                   </button>
+                  {dmAgent && (
+                    <button
+                      role="menuitem"
+                      className="danger"
+                      onClick={() => void removeAgent(dmAgent)}
+                    >
+                      <Icon name="trash" />
+                      Delete agent
+                    </button>
+                  )}
                   {!dm && (
                     <>
                       <button role="menuitem" onClick={() => void rename()}>
@@ -496,6 +535,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       >
                         <Icon name="archive" />
                         {room.archived ? "Unarchive" : "Archive"}
+                      </button>
+                      <button
+                        role="menuitem"
+                        className="danger"
+                        onClick={() => void remove()}
+                      >
+                        <Icon name="trash" />
+                        Delete
                       </button>
                     </>
                   )}

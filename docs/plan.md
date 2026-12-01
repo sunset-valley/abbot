@@ -306,14 +306,34 @@ the pages changed since the last one.
   text as untrusted.
 - A routine's `connections` option gives its runs the Gmail tools.
 - Refused refresh tokens mark the connection "reconnect".
-- Later: attachments, HTML mail, more services (Calendar, Drive).
+- Later: attachments, HTML mail, more services (Drive).
 
 **Done when:** the owner connects Gmail, gives an agent write access, asks
 in its DM "what unread mail do I have from Ann?" and "reply that Friday
 works", and the reply lands in Ann's thread from the owner's address; a
 weekday-morning routine with connections on posts a short inbox summary.
 
-## M16 Mail cache and mail cards
+## M16 Connections: Google Calendar
+
+- Settings → Calendar: link a Google account's calendar through the same
+  OAuth client and callback URL (`calendar.events`,
+  `calendar.calendarlist.readonly`); its own connection and grants, beside
+  Gmail's for the same address.
+- Tools: `calendar_list`, `calendar_events` (a range, today by default,
+  every shown calendar), `calendar_event`; with write access
+  `calendar_create`, `calendar_update`, `calendar_delete`. Guests are emailed
+  only with `notify_guests`. Results mark event text as untrusted.
+- Disconnecting one of two connections on an account does not revoke the
+  shared Google grant.
+- The agent connections panel and Settings name each kind with its own icon
+  and access labels.
+
+**Done when:** the owner connects Calendar, gives an agent write access,
+asks in its DM "what's on tomorrow?" and "put lunch with Ann on Friday at
+noon", and the event appears in Google Calendar; an evening routine with
+connections on posts a recap of today and a preview of tomorrow.
+
+## M17 Mail cache and mail cards
 
 - `gmail_messages` cache per (connection, message): headers, snippet, body
   once read, labels, and the agent's `important` and `summary` (the owner's

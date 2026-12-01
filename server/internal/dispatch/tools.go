@@ -95,14 +95,14 @@ func (d *Dispatcher) toolTurn(ctx context.Context, computerID, turnID string) (*
 // definitions are sent with every model call.
 func toolsFor(t *turn, room store.Room, conns []store.AgentConnection) []Tool {
 	if t.routine != "" {
-		return append([]Tool{routineUpdateTool}, gmailTools(conns)...)
+		return append([]Tool{routineUpdateTool}, connectionTools(conns)...)
 	}
 	var out []Tool
 	if !room.IsDM() {
 		out = append(out, noteTool, taskListTool, taskCreateTool, taskUpdateTool)
 	}
 	out = append(out, routineListTool, routineCreateTool, routineUpdateTool, routineDeleteTool)
-	return append(out, gmailTools(conns)...)
+	return append(out, connectionTools(conns)...)
 }
 
 // TurnTools lists the bot tools of a running turn.
@@ -124,6 +124,9 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 	t, room, err := d.toolTurn(ctx, computerID, turnID)
 	if err != nil {
 		return "", err
+	}
+	if t.compact {
+		return "", errors.New("tools are off while your context is compacted; reply with the summary")
 	}
 	conns, err := d.turnConnections(ctx, t)
 	if err != nil {
@@ -212,7 +215,10 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return d.routineTool(ctx, t, room, agent, name, args)
 	}
 	if strings.HasPrefix(name, "gmail_") {
-		return d.gmailTool(ctx, t, agent.Name, conns, name, args)
+		return d.gmailTool(ctx, t, agent.Name, ofKind(conns, store.ConnGmail), name, args)
+	}
+	if strings.HasPrefix(name, "calendar_") {
+		return d.calendarTool(ctx, ofKind(conns, store.ConnCalendar), name, args)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }

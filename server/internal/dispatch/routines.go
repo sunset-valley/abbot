@@ -128,7 +128,7 @@ type RoutineInput struct {
 	TZ      *string `json:"tz"`
 	State   *string `json:"state"`
 	Browser *bool   `json:"browser"`
-	// Connections gives runs the agent's connection tools (Gmail).
+	// Connections gives runs the agent's connection tools (Gmail, Calendar).
 	Connections *bool   `json:"connections"`
 	Remember    *bool   `json:"remember"`
 	Missed      *string `json:"missed"`

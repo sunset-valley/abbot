@@ -870,10 +870,17 @@ func TestContextSettingsRotateSessions(t *testing.T) {
 	if s := turn("two", "", 25000); s.Session != "s1" {
 		t.Fatalf("under the limit the session resumes: %q", s.Session)
 	}
-	// The last reply passed 20000 tokens: a new session with 2 recent messages.
+	// The last reply passed 20000 tokens: the session is compacted into a
+	// summary, written in that session and never shown in the conversation.
+	compact := daemon.expectStart()
+	if compact.Session != "s1" || !strings.Contains(compact.Prompt, "<summary>") {
+		t.Fatalf("compaction: %+v", compact)
+	}
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: compact.TurnID, Session: "s1", Text: "<summary>Said one and two.</summary>"})
+	// Then a new session from the summary and the recent messages.
 	s := turn("three", "s2", 5000)
-	if s.Session != "" || strings.Contains(s.Prompt, "owner: one") || !strings.Contains(s.Prompt, "ok two") || !strings.Contains(s.Prompt, "three") {
-		t.Fatalf("rotated start: session %q prompt %q", s.Session, s.Prompt)
+	if s.Session != "" || !strings.Contains(s.Prompt, "Said one and two.") || !strings.Contains(s.Prompt, "ok two") || !strings.Contains(s.Prompt, "three") {
+		t.Fatalf("compacted start: session %q prompt %q", s.Session, s.Prompt)
 	}
 	if s := turn("four", "", 5000); s.Session != "s2" {
 		t.Fatalf("the new session resumes: %q", s.Session)
@@ -1065,5 +1072,125 @@ func TestValidAgentName(t *testing.T) {
 		if got := validAgentName(name); got != want {
 			t.Errorf("validAgentName(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestDeleteRoom(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	ctx := context.Background()
+	computerID, daemon := e.pairAndConnect()
+	var agent store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &agent)
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Doomed"}, &room)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+agent.ID, nil, nil)
+
+	if res := e.raw("PUT", "/api/rooms/"+room.ID+"/files/content?path=a.md", "", "hi"); res.StatusCode != 200 {
+		t.Fatalf("upload: %d", res.StatusCode)
+	}
+	if _, err := e.store.AddNote(ctx, store.Note{RoomID: room.ID, AuthorKind: "owner", AuthorName: "owner", Body: "remember"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.store.SaveWikiPage(ctx, store.WikiRevision{
+		Path: "people/ada.md", Body: "# Ada", Author: "librarian",
+		Sources: []store.WikiSource{{RoomID: room.ID, FromSeq: 1, ToSeq: 2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A reply is running in the room when it is deleted.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada go"}, nil)
+	start := daemon.expectStart()
+
+	if code := e.do("DELETE", "/api/rooms/"+room.ID, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("delete: %d", code)
+	}
+
+	// botd is told to stop the turn and to drop its copy of the room.
+	var got []string
+	for len(got) < 2 {
+		rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_, data, err := daemon.conn.Read(rctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("frames %v: %v", got, err)
+		}
+		var env protocol.Envelope
+		json.Unmarshal(data, &env)
+		switch env.Type {
+		case protocol.TypeTurnCancel:
+			var m protocol.TurnCancel
+			json.Unmarshal(env.Data, &m)
+			if m.TurnID != start.TurnID {
+				t.Fatalf("cancelled %s, want %s", m.TurnID, start.TurnID)
+			}
+		case protocol.TypeRoomDeleted:
+			var m protocol.RoomDeleted
+			json.Unmarshal(env.Data, &m)
+			if m.RoomID != room.ID {
+				t.Fatalf("room.deleted for %s", m.RoomID)
+			}
+		}
+		got = append(got, env.Type)
+	}
+	// The turn's late answer is ignored.
+	daemon.send(protocol.TypeTurnFailed, protocol.TurnFailed{TurnID: start.TurnID, Code: protocol.CodeCancelled})
+
+	if code := e.do("GET", "/api/rooms/"+room.ID+"/messages", nil, nil); code != http.StatusNotFound {
+		t.Fatalf("messages after delete: %d", code)
+	}
+	if notes, err := e.store.RoomNotes(ctx, room.ID); err != nil || len(notes) != 0 {
+		t.Fatalf("notes after delete: %v %v", notes, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.filesDir, "rooms", room.ID)); !os.IsNotExist(err) {
+		t.Fatalf("room folder still there: %v", err)
+	}
+	if res := e.raw("PUT", "/api/daemon/rooms/"+room.ID+"/files/content?path=late.md", e.lastToken, "late"); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("late daemon write: %d", res.StatusCode)
+	}
+	if rev, err := e.store.WikiPageRevision(ctx, "", "people/ada.md"); err != nil || rev.Body != "# Ada" {
+		t.Fatalf("wiki page lost: %+v %v", rev, err)
+	}
+
+	// A DM cannot be deleted on its own.
+	var dm store.Room
+	e.do("GET", "/api/agents/"+agent.ID+"/dm", nil, &dm)
+	if code := e.do("DELETE", "/api/rooms/"+dm.ID, nil, nil); code != http.StatusConflict {
+		t.Fatalf("delete dm: %d", code)
+	}
+}
+
+// TestDeleteAgentDropsDM: deleting an agent tells botd to drop its DM's
+// local copy, like a deleted room.
+func TestDeleteAgentDropsDM(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var agent store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode"}, &agent)
+	var dm store.Room
+	e.do("GET", "/api/agents/"+agent.ID+"/dm", nil, &dm)
+	if code := e.do("DELETE", "/api/agents/"+agent.ID, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("delete agent: %d", code)
+	}
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, data, err := daemon.conn.Read(ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("no room.deleted: %v", err)
+		}
+		var env protocol.Envelope
+		json.Unmarshal(data, &env)
+		if env.Type != protocol.TypeRoomDeleted {
+			continue
+		}
+		var m protocol.RoomDeleted
+		json.Unmarshal(env.Data, &m)
+		if m.RoomID != dm.ID {
+			t.Fatalf("room.deleted for %s, want %s", m.RoomID, dm.ID)
+		}
+		return
 	}
 }

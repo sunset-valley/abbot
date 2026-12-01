@@ -418,7 +418,7 @@ func (d *Dispatcher) ownerGmail(ctx context.Context, c store.Connection, fn func
 	if c.Status == store.ConnReconnect {
 		return ErrReconnect
 	}
-	err := d.withGmail(ctx, c.ID, fn)
+	err := d.withToken(ctx, c.ID, fn)
 	if errors.Is(err, ErrReconnect) {
 		return ErrReconnect
 	}

@@ -284,7 +284,7 @@ function PageView({
 
   const roomName = (id: string) => {
     const r = rooms.find((x) => x.id === id);
-    if (!r) return id;
+    if (!r) return "a deleted room";
     return r.kind === "dm" ? `DM with ${r.name}` : r.name;
   };
   const shown = viewing ?? page;
@@ -357,15 +357,19 @@ function PageView({
             <span key={`${s.room_id}${s.from_seq}`}>
               {" "}
               · from{" "}
-              <a
-                href={`/rooms/${s.room_id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate(`/rooms/${s.room_id}`);
-                }}
-              >
-                {roomName(s.room_id)}
-              </a>{" "}
+              {rooms.some((r) => r.id === s.room_id) ? (
+                <a
+                  href={`/rooms/${s.room_id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(`/rooms/${s.room_id}`);
+                  }}
+                >
+                  {roomName(s.room_id)}
+                </a>
+              ) : (
+                roomName(s.room_id)
+              )}{" "}
               #{s.from_seq}–{s.to_seq}
             </span>
           ))}

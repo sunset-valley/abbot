@@ -22,10 +22,11 @@ var routineFields = map[string]any{
 		"for example \"0 8 * * *\" (every day 08:00), \"0 8 * * 1-5\" (weekdays 08:00), \"0 */4 * * *\" (every 4 hours)"),
 	"at": strProp("instead of cron, a single run at this local time in tz: YYYY-MM-DD HH:MM, or after a delay from now: " +
 		"\"in 5m\", \"in 2h30m\"; the routine turns itself off after it"),
-	"tz":          strProp("IANA time zone such as Asia/Shanghai; leave out for the owner's"),
-	"browser":     boolProp("give runs the browser tools; turn on only when the job needs a web page, since tools cost tokens on every call"),
-	"connections": boolProp("give runs your connection tools (such as Gmail); turn on only when the job reads or sends mail, since tools cost tokens on every call"),
-	"remember":    boolProp("let the librarian file the reports in the wiki; off by default"),
+	"tz":      strProp("IANA time zone such as Asia/Shanghai; leave out for the owner's"),
+	"browser": boolProp("give runs the browser tools; turn on only when the job needs a web page, since tools cost tokens on every call"),
+	"connections": boolProp("give runs your connection tools (Gmail, Google Calendar); turn on only when the job uses mail or the calendar, " +
+		"such as a daily summary of the owner's day or tomorrow's agenda, since tools cost tokens on every call"),
+	"remember": boolProp("let the librarian file the reports in the wiki; off by default"),
 	"missed": map[string]any{"type": "string", "enum": []string{store.MissedSkip, store.MissedOnce},
 		"description": "when your computer was offline at a run time: skip it (default), or run once on reconnect if under 12 hours late"},
 }

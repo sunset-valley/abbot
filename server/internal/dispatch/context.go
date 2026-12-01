@@ -20,9 +20,10 @@ const (
 //
 // Messages is how many recent messages a new session is given. TokenLimit
 // caps the input tokens of one reply: once a reply's input reaches it, the
-// session is not resumed and the agent's next turn starts a new session with
-// the recent messages, so a long conversation does not resend its whole
-// history on every reply. A reply's input is the sum over every model call
+// session is compacted (see compact.go): the agent organizes its memory and
+// summarizes the session, and its next turn starts a new session with that
+// summary and the last CompactKeep messages, so a long conversation does not
+// resend its whole history on every reply. A reply's input is the sum over every model call
 // it made (one per tool step), so it is larger than the context itself; the
 // provider CLIs also compact their own sessions. Zero turns the limit off.
 type ContextConfig struct {
@@ -109,6 +110,10 @@ type AgentContext struct {
 	AgentID string `json:"agent_id"`
 	// Session reports whether the agent's next reply resumes a session.
 	Session bool `json:"session"`
+	// Summary reports whether a new session starts from the summary of a
+	// compacted one, and Compacting whether that summary is being written.
+	Summary    bool `json:"summary"`
+	Compacting bool `json:"compacting"`
 	// Unseen is how many messages the agent has not been given yet.
 	Unseen int `json:"unseen"`
 	// LastInput is the input tokens of its latest reply here (all model
@@ -140,10 +145,12 @@ func (d *Dispatcher) ConversationContext(ctx context.Context, roomID string) ([]
 			return nil, err
 		}
 		d.mu.Lock()
-		_, running := d.running[key(a.ID, roomID)]
+		t, running := d.running[key(a.ID, roomID)]
+		compacting := running && t.compact
 		d.mu.Unlock()
 		out = append(out, AgentContext{
-			AgentID: a.ID, Session: st.ProviderSession != "", Unseen: unseen,
+			AgentID: a.ID, Session: st.ProviderSession != "" && !compacting, Unseen: unseen,
+			Summary: st.Summary != "", Compacting: compacting,
 			LastInput: ContextTokens(usage), Last: Breakdown(usage), LastAt: at, Running: running,
 		})
 	}
@@ -151,18 +158,26 @@ func (d *Dispatcher) ConversationContext(ctx context.Context, roomID string) ([]
 }
 
 // ResetSession makes the agent's next reply in the room start a new session
-// with the recent messages. A reply running now finishes in its old session,
-// which is then dropped.
+// with the recent messages, without the summary of an earlier compacted one.
+// A reply running now finishes in its old session, which is then dropped.
 func (d *Dispatcher) ResetSession(ctx context.Context, agentID, roomID string) error {
 	d.mu.Lock()
-	if t := d.running[key(agentID, roomID)]; t != nil {
+	t := d.running[key(agentID, roomID)]
+	if t != nil {
 		t.reset = true
 	}
 	d.mu.Unlock()
+	if t != nil && t.compact {
+		// Its summary is not wanted: stop it so the next reply need not wait.
+		defer d.stopCompact(t, "the owner started a new session")
+	}
 	st, err := d.store.GetAgentRoomState(ctx, agentID, roomID)
 	if err != nil {
 		return err
 	}
 	st.ProviderSession = ""
-	return d.store.SaveAgentRoomState(ctx, agentID, roomID, st)
+	if err := d.store.SaveAgentRoomState(ctx, agentID, roomID, st); err != nil {
+		return err
+	}
+	return d.store.SetAgentRoomSummary(ctx, agentID, roomID, "")
 }

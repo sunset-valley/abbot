@@ -8,6 +8,7 @@ import {
   Bell,
   Book,
   BookX,
+  CalendarDays,
   ChartLine,
   Check,
   ChevronDown,
@@ -85,6 +86,7 @@ const icons = {
   starFilled: Star,
   external: ExternalLink,
   image: Image,
+  calendar: CalendarDays,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.

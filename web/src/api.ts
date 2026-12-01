@@ -206,7 +206,7 @@ export interface RoutineInput {
   tz?: string;
   state?: string;
   browser?: boolean;
-  /** Give runs the agent's connection tools (Gmail). */
+  /** Give runs the agent's connection tools (Gmail, Calendar). */
   connections?: boolean;
   remember?: boolean;
   missed?: "skip" | "once";
@@ -352,7 +352,7 @@ export interface WikiStatus {
 export interface ContextSettings {
   /** Recent messages a new session is given. */
   messages: number;
-  /** Context size in tokens after which a session is not resumed; 0 is off. */
+  /** Reply input in tokens at which a session is compacted; 0 is off. */
   token_limit: number;
 }
 
@@ -370,6 +370,10 @@ export interface AgentContext {
   agent_id: string;
   /** Whether its next reply resumes a session. */
   session: boolean;
+  /** Whether a new session starts from the summary of a compacted one. */
+  summary: boolean;
+  /** Whether that summary is being written now. */
+  compacting: boolean;
   /** Messages it has not been given yet. */
   unseen: number;
   /** Input tokens of its latest reply here, all model calls summed. */
@@ -440,6 +444,9 @@ export interface SlackStatus {
 
 export type ConnectionAccess = "read" | "write";
 
+/** Gmail, or Google Calendar. */
+export type ConnectionKind = "gmail" | "gcal";
+
 export interface ConnectionGrant {
   agent_id: string;
   access: ConnectionAccess;
@@ -448,8 +455,8 @@ export interface ConnectionGrant {
 /** One of the owner's accounts on an outside service; tokens stay on the server. */
 export interface Connection {
   id: string;
-  kind: "gmail";
-  /** The email address. */
+  kind: ConnectionKind;
+  /** The Google account's email address. */
   account: string;
   scope: string;
   /** "reconnect" once Google refused the refresh token. */
@@ -461,7 +468,9 @@ export interface Connection {
 
 export interface Connections {
   google_configured: boolean;
-  /** The redirect URI to register with Google, when configured. */
+  /** Whether Calendar connections can be made. */
+  calendar_configured: boolean;
+  /** The redirect URI to register with Google (one for every kind), when configured. */
   redirect_uri?: string;
   connections: Connection[];
 }
@@ -534,6 +543,8 @@ export const api = {
     id: string,
     patch: { name?: string; archived?: boolean; brief?: string },
   ) => request<Room>("PATCH", `/api/rooms/${id}`, patch),
+  /** Deletes a room with its conversation, files and memory. */
+  deleteRoom: (id: string) => request<void>("DELETE", `/api/rooms/${id}`),
   notes: (roomId: string) =>
     request<Note[]>("GET", `/api/rooms/${roomId}/notes`),
   addNote: (roomId: string, body: string) =>
@@ -616,9 +627,9 @@ export const api = {
   rotateToken: (computerId: string) =>
     request<void>("POST", `/api/computers/${computerId}/token`),
   connections: () => request<Connections>("GET", "/api/connections"),
-  /** Where the browser goes to connect a Gmail account. */
-  gmailConnectUrl: (account = "") =>
-    "/api/connections/gmail/start" +
+  /** Where the browser goes to connect a Google account for a kind. */
+  connectUrl: (kind: ConnectionKind, account = "") =>
+    `/api/connections/${kind}/start` +
     (account ? `?account=${encodeURIComponent(account)}` : ""),
   setConnectionAgents: (id: string, agents: ConnectionGrant[]) =>
     request<void>("PUT", `/api/connections/${id}/agents`, { agents }),

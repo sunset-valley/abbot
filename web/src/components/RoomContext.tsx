@@ -98,7 +98,9 @@ export function useRoomContext(roomId: string, memberCount: number) {
     const off = subscribe((e) => {
       if (e.type === "ready") later();
       if (
-        (e.type === "message.created" || e.type === "message.updated") &&
+        (e.type === "message.created" ||
+          e.type === "message.updated" ||
+          e.type === "context.changed") &&
         e.data.room_id === roomId
       )
         later();
@@ -148,18 +150,22 @@ export function AgentContextBlock({
           <span className="row-sub">
             {!c
               ? "Loading…"
-              : c.running
-                ? "Replying…"
-                : c.session
-                  ? "Resumes its session"
-                  : `New session, last ${messages ?? "?"} messages`}
+              : c.compacting
+                ? "Organizing memory and compacting…"
+                : c.running
+                  ? "Replying…"
+                  : c.session
+                    ? "Resumes its session"
+                    : c.summary
+                      ? "New session from its summary and the last 10 messages"
+                      : `New session, last ${messages ?? "?"} messages`}
           </span>
         </span>
         {c?.session && (
           <button
             className="small"
             onClick={onReset}
-            title="Its next reply starts a new session with the recent messages"
+            title="Its next reply starts a new session with the recent messages, without a summary"
           >
             <Icon name="refresh" size={14} />
             New session

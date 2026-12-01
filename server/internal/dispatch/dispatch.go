@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sunset-valley/abbot/server/internal/gcal"
 	"github.com/sunset-valley/abbot/server/internal/gmail"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/ids"
@@ -58,6 +59,9 @@ type Dispatcher struct {
 	// Gmail is Google's API for Gmail connections, or nil when no Google
 	// OAuth client is configured (then agents get no Gmail tools).
 	Gmail *gmail.Client
+	// Calendar is the Google Calendar API for Calendar connections, or nil
+	// (then agents get no calendar tools). Its tokens refresh through Gmail.
+	Calendar *gcal.Client
 
 	mu      sync.Mutex
 	conns   map[string]Conn  // computer ID -> daemon connection
@@ -92,6 +96,7 @@ type turn struct {
 	upToSeq    int64  // last message the prompt included
 	session    string // provider session, once known
 	reset      bool   // the owner asked for a new session; do not save this one
+	compact    bool   // compacting a full session into a summary, not a reply
 	hop        int    // position in a chain of mentions; 1 for the owner's
 	auto       bool   // the room started it (an agent's mention, a task), not the owner
 	mention    bool   // a message asked for it (not only tasks)
@@ -388,7 +393,7 @@ func (d *Dispatcher) start(t *turn) {
 	fresh := state.ProviderSession == ""
 	var history []store.Message
 	if fresh {
-		history, err = d.store.MessagesAfter(ctx, room.ID, 0, LoadContext(ctx, d.store).Messages)
+		history, err = d.freshHistory(ctx, room.ID, agent.ID, state)
 	} else {
 		history, err = d.store.MessagesAfter(ctx, room.ID, state.LastSeenSeq, resumeHistory)
 	}
@@ -422,7 +427,11 @@ func (d *Dispatcher) start(t *turn) {
 		d.fail(t, store.StatusFailed, "This agent's computer is offline.")
 		return
 	}
-	prompt := BuildPrompt(agent, room, history, fresh)
+	summary := ""
+	if fresh {
+		summary = state.Summary
+	}
+	prompt := BuildPrompt(agent, room, history, fresh, summary)
 	prompt += nowNote(time.Now(), LoadRoutineSettings(ctx, d.store).TimeZone)
 	if !room.IsDM() {
 		prompt += d.taskPrompt(ctx, t, room, agent, fresh)
@@ -454,8 +463,9 @@ func nowNote(now time.Time, tz string) string {
 }
 
 // BuildPrompt formats the room messages an agent has not seen. A fresh
-// session also gets its role and the agent's own instructions.
-func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fresh bool) string {
+// session also gets its role, the agent's own instructions and the summary
+// its last session wrote when it was compacted, if any.
+func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fresh bool, summary string) string {
 	var b strings.Builder
 	where := "the room"
 	if fresh {
@@ -485,6 +495,10 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 		}
 		if brief := strings.TrimSpace(room.Brief); brief != "" && !room.IsDM() {
 			b.WriteString("\nThe room's brief, from the owner:\n" + brief + "\n")
+		}
+		if s := strings.TrimSpace(summary); s != "" {
+			b.WriteString("\nYour context filled up, so your earlier session in " + where + " was compacted. This is the summary you wrote of it; ")
+			b.WriteString("continue from it, and from the messages below:\n<summary>\n" + s + "\n</summary>\n")
 		}
 		b.WriteString("\nRecent messages in " + where + ":\n")
 	} else {
@@ -628,6 +642,10 @@ func (d *Dispatcher) turnFor(computerID, turnID string) *turn {
 }
 
 func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
+	if t.compact {
+		d.compactDone(t, m)
+		return
+	}
 	if t.wikiJob != "" {
 		d.wikiComplete(t, m)
 		return
@@ -658,11 +676,12 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 		session = ""
 	}
 	d.mu.Unlock()
-	// A session past the context limit is not resumed: the next turn starts
-	// a new one with the recent messages.
-	if limit, used := LoadContext(ctx, d.store).TokenLimit, ContextTokens(m.Usage); limit > 0 && used >= limit && session != "" {
-		d.logger.Info("dispatch.session_rotated", "turn_id", t.id, "agent_id", t.agentID, "room_id", t.roomID, "context_tokens", used, "limit", limit)
-		session = ""
+	// A session past the context limit is compacted before the next reply
+	// (see compact.go), and the librarian organizes the room's memory.
+	limit, used := LoadContext(ctx, d.store).TokenLimit, ContextTokens(m.Usage)
+	full := limit > 0 && used >= limit && session != ""
+	if full {
+		d.logger.Info("dispatch.context_full", "turn_id", t.id, "agent_id", t.agentID, "room_id", t.roomID, "context_tokens", used, "limit", limit)
 	}
 	if err := d.store.SaveAgentRoomState(ctx, t.agentID, t.roomID, store.AgentRoomState{ProviderSession: session, LastSeenSeq: t.upToSeq}); err != nil {
 		d.logger.Error("dispatch.state_failed", "turn_id", t.id, "error", err)
@@ -676,7 +695,16 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 	if err == nil {
 		d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: msg})
 	}
-	d.release(t)
+	if full {
+		go d.organizeMemory(t.roomID)
+	}
+	if !full || !d.compact(t, session) {
+		if full {
+			// Compaction could not start: drop the session as before.
+			d.dropSession(ctx, t.agentID, t.roomID)
+		}
+		d.release(t)
+	}
 	d.tasksAfterTurn(ctx, t, "")
 	if err == nil {
 		d.routeAgentMentions(t, msg.Body)
@@ -711,6 +739,10 @@ func (d *Dispatcher) NotifyFilesChanged(roomID string) {
 // is kept so the conversation can continue; the unseen messages are resent
 // next time.
 func (d *Dispatcher) fail(t *turn, status, reason string) {
+	if t.compact {
+		d.compactFail(t, reason)
+		return
+	}
 	if t.wikiJob != "" {
 		d.wikiFail(t, status, reason)
 		return

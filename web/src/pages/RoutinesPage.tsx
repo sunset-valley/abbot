@@ -203,7 +203,7 @@ export function RoutinesPage({ roomId }: { roomId: string }) {
                 {agentName(r.agent_id)} in{" "}
                 {conversationName(rooms.find((x) => x.id === r.room_id))} ·{" "}
                 {routineSchedule(r)} ({r.tz}){r.browser && " · browser"}
-                {r.connections && " · Gmail"}
+                {r.connections && " · connections"}
                 {r.remember && " · remembered"}
                 {r.created_by !== "owner" &&
                   ` · created by ${agentName(r.created_by)}`}
@@ -613,8 +613,9 @@ function RoutineForm({
           checked={connections}
           onChange={(e) => setConnections(e.target.checked)}
         />
-        Connections: give runs the Gmail tools the agent is allowed (costs
-        tokens on every model call; only when the job reads or sends mail)
+        Connections: give runs the Gmail and Calendar tools the agent is allowed
+        (costs tokens on every model call; only when the job uses mail or the
+        calendar, such as a daily recap or tomorrow&apos;s agenda)
       </label>
       <label className="check">
         <input

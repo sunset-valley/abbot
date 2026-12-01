@@ -19,6 +19,7 @@ import (
 	"github.com/sunset-valley/abbot/server/internal/config"
 	"github.com/sunset-valley/abbot/server/internal/dispatch"
 	"github.com/sunset-valley/abbot/server/internal/files"
+	"github.com/sunset-valley/abbot/server/internal/gcal"
 	"github.com/sunset-valley/abbot/server/internal/gmail"
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/slack"
@@ -139,9 +140,12 @@ func run(logger *slog.Logger) error {
 	dispatcher := dispatch.New(db, events, logger)
 	dispatcher.AutoTurns = cfg.RoomAutoTurns
 	var google *gmail.Client
+	var calendar *gcal.Client
 	if cfg.GoogleEnabled() {
 		google = gmail.New(cfg.GoogleClientID, cfg.GoogleClientSecret)
+		calendar = gcal.New()
 		dispatcher.Gmail = google
+		dispatcher.Calendar = calendar
 	}
 	wikiCfg := dispatch.DefaultWikiConfig
 	wikiCfg.Idle = cfg.WikiIdle
@@ -152,7 +156,7 @@ func run(logger *slog.Logger) error {
 	opts := api.Options{
 		Store: db, Hub: events, Dispatcher: dispatcher, Files: roomFiles,
 		OwnerPassword: cfg.OwnerPassword, WebDir: cfg.WebDir, Logger: logger,
-		Gmail: google, PublicURL: cfg.PublicURL,
+		Gmail: google, Calendar: calendar, PublicURL: cfg.PublicURL,
 	}
 	if cfg.SlackEnabled() {
 		bridge := &slack.Bridge{
