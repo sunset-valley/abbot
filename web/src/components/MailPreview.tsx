@@ -68,8 +68,26 @@ function MailFrame({
       if (body)
         setHeight(Math.max(Math.ceil(body.getBoundingClientRect().height), 60));
     };
+    // The frame is as tall as its mail, so it never scrolls vertically, yet
+    // a wheel over it lands in the frame's document first and the browser
+    // chains it out unreliably: a quick swipe scrolls the page, not the
+    // pane. The pane scrolls itself instead. Sideways wheels stay with the
+    // frame, for mail wider than the pane.
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const scroller = frame.closest<HTMLElement>(".scroll");
+      if (!scroller) return;
+      e.preventDefault();
+      const unit =
+        e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? scroller.clientHeight : 1;
+      scroller.scrollTop += e.deltaY * unit;
+    };
+    let frameDoc: Document | null = null;
     const onLoad = () => {
       fit();
+      frameDoc?.removeEventListener("wheel", onWheel);
+      frameDoc = frame.contentDocument;
+      frameDoc?.addEventListener("wheel", onWheel, { passive: false });
       const body = frame.contentDocument?.body;
       if (body && typeof ResizeObserver !== "undefined") {
         ro = new ResizeObserver(fit);
@@ -79,6 +97,7 @@ function MailFrame({
     frame.addEventListener("load", onLoad);
     return () => {
       frame.removeEventListener("load", onLoad);
+      frameDoc?.removeEventListener("wheel", onWheel);
       ro?.disconnect();
     };
   }, [doc]);

@@ -2553,6 +2553,8 @@ a.preview-action:hover {
   flex: 1;
   min-height: 0;
   padding: 14px 16px 24px;
+  /* Reaching the end of the email does not scroll the page behind it. */
+  overscroll-behavior: contain;
 }
 
 .mail-headers {
