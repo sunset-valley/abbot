@@ -19,6 +19,7 @@ func (s *server) registerRoutineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/routines/{id}/runs", s.owner(s.routineRuns))
 	mux.HandleFunc("GET /api/settings/routines", s.owner(s.getRoutineSettings))
 	mux.HandleFunc("PUT /api/settings/routines", s.owner(s.putRoutineSettings))
+	mux.HandleFunc("PUT /api/settings/browser-timezone", s.owner(s.putBrowserTimeZone))
 }
 
 type routineView struct {
@@ -190,5 +191,21 @@ func (s *server) putRoutineSettings(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, c)
+	writeJSON(w, http.StatusOK, dispatch.LoadRoutineSettings(r.Context(), s.Store))
+}
+
+// putBrowserTimeZone records the zone the owner's browser is in; the web app
+// reports it when it opens.
+func (s *server) putBrowserTimeZone(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		TimeZone string `json:"timezone"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := dispatch.SaveBrowserTimeZone(r.Context(), s.Store, in.TimeZone); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_SETTING", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, dispatch.LoadRoutineSettings(r.Context(), s.Store))
 }

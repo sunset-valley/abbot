@@ -1,3 +1,12 @@
+/** The browser's IANA time zone, such as "Asia/Shanghai"; empty if unknown. */
+export function browserZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
 // Short times for lists: the time today, the weekday this week, else a date.
 
 export function shortTime(iso: string, now = new Date()): string {
