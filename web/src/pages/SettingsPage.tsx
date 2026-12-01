@@ -28,6 +28,7 @@ import { WikiPage } from "./WikiPage";
 import { MemoryPage, memoryUrl } from "./MemoryPage";
 import { ROUTINE_SETTINGS_ID, RoutinesPage } from "./RoutinesPage";
 import { UsagePage } from "./UsagePage";
+import { AppsPage } from "./AppsPage";
 import { browserZone, clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
 import {
@@ -70,6 +71,13 @@ const SECTIONS: {
     icon: "clock",
     group: "Workspace",
     path: "/routines",
+  },
+  {
+    key: "apps",
+    label: "Apps",
+    icon: "apps",
+    group: "Workspace",
+    path: "/apps",
   },
   {
     key: "usage",
@@ -207,6 +215,7 @@ export function SettingsPage({
                 <RoutinesSection />
               </>
             )}
+            {section === "apps" && <AppsPage />}
             {section === "usage" && <UsagePage />}
             {section === "gmail" && <GoogleSection key="gmail" kind="gmail" />}
             {section === "calendar" && <GoogleSection key="gcal" kind="gcal" />}

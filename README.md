@@ -50,6 +50,18 @@ connections are off (see
 The three Slack settings go together; with none set, Slack is off. The app
 manifest is [slack/manifest.yaml](slack/manifest.yaml).
 
+## Apps
+
+Apps are small built-in services that agents use through tools; the owner
+turns each one on for chosen agents in the Apps page.
+
+- **RSS**: feeds that agents publish entries to with `rss_publish`
+  (markdown, one entry per `source_id`, so a retry replaces instead of
+  duplicating). Each feed is served as RSS 2.0 at
+  `/rss/<slug>.xml?token=<token>`; without the token the URL answers 404.
+  Paste the URL from the Apps page into FreshRSS. Regenerating the token
+  retires every old URL.
+
 ## botd
 
 `botd` runs on each computer that hosts agents. It keeps its pairing and room

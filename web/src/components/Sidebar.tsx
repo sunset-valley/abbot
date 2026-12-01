@@ -360,6 +360,25 @@ export function Sidebar({
           <Icon name="clock" />
         </a>
         <a
+          href="/apps"
+          className="icon-btn"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 8,
+            color: route.name === "apps" ? "var(--fg)" : undefined,
+          }}
+          aria-label="Apps"
+          title="Apps"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/apps");
+          }}
+        >
+          <Icon name="apps" />
+        </a>
+        <a
           href="/settings"
           className="icon-btn"
           style={{
