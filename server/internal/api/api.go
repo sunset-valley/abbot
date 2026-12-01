@@ -69,6 +69,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/rooms", s.owner(s.listRooms))
 	mux.HandleFunc("POST /api/rooms", s.owner(s.createRoom))
 	mux.HandleFunc("PATCH /api/rooms/{id}", s.owner(s.updateRoom))
+	mux.HandleFunc("DELETE /api/rooms/{id}", s.owner(s.deleteRoom))
 	mux.HandleFunc("GET /api/rooms/{id}/messages", s.owner(s.listMessages))
 	mux.HandleFunc("POST /api/rooms/{id}/messages", s.owner(s.postMessage))
 	mux.HandleFunc("GET /api/rooms/{id}/agents", s.owner(s.roomAgents))
@@ -310,6 +311,31 @@ func (s *server) updateRoom(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, room)
+}
+
+// deleteRoom removes a room for good: its conversation, notes, tasks,
+// routines and files, here and in each botd's local copy. Wiki pages the
+// librarian already filed from it stay.
+func (s *server) deleteRoom(w http.ResponseWriter, r *http.Request) {
+	room, ok := s.room(w, r)
+	if !ok {
+		return
+	}
+	if room.IsDM() {
+		writeError(w, http.StatusConflict, "DM_FIXED", "a direct message goes away with its agent")
+		return
+	}
+	// The row goes first, so late writes from a stopping turn are refused
+	// instead of recreating the room's folder.
+	if err := s.Store.DeleteRoom(r.Context(), room.ID); err != nil {
+		s.writeStoreResult(w, err, "ROOM_NOT_FOUND")
+		return
+	}
+	s.Dispatcher.RoomDeleted(room.ID)
+	if err := s.Files.RemoveRoom(room.ID); err != nil {
+		s.Logger.Warn("room.files_remove_failed", "room_id", room.ID, "error", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) room(w http.ResponseWriter, r *http.Request) (store.Room, bool) {

@@ -25,7 +25,8 @@ export type ServerEvent =
   | { type: "memory.changed"; data: { agent_id: string; path: string } }
   | { type: "notes.changed"; data: { room_id: string } }
   | { type: "tasks.changed"; data: { room_id: string } }
-  | { type: "routines.changed"; data: { room_id: string } };
+  | { type: "routines.changed"; data: { room_id: string } }
+  | { type: "room.deleted"; data: { room_id: string } };
 
 type Listener = (e: ServerEvent) => void;
 
@@ -44,6 +45,7 @@ const types = [
   "memory.changed",
   "notes.changed",
   "tasks.changed",
+  "room.deleted",
 ] as const;
 
 function connect() {

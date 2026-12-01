@@ -253,6 +253,12 @@ these files. File changes made by an agent show as a chip on its message.
   label them "DM with <agent>". A DM cannot be archived or renamed.
 - Deleting an agent deletes its DM (messages and files) and its agent
   memory; the web app says so before deleting.
+- Deleting a room (`DELETE /api/rooms/{id}`, not for DMs) deletes its
+  messages, files and their revisions, notes, brief, tasks and routines,
+  stops replies running there, and tells each connected botd
+  (`room.deleted`) to remove `~/.bot/rooms/<room>/`. Wiki pages the
+  librarian already filed from it stay; a botd offline at the time keeps its
+  stale local copy.
 - DMs feed the shared wiki like rooms do: memory is always on for every
   conversation; only a message's "Forget" keeps one message out. Anything said in a DM can therefore reach every
   agent through the wiki. The agent's own memory is separate (see Memory).
@@ -470,8 +476,8 @@ updates aside) posts a system message ("@Scout created Morning brief: every
 day 08:00 Asia/Shanghai") and notifies the owner; agent-created routines are
 on at once. The owner can edit, pause or delete any routine.
 
-**Lifecycle.** Deleting an agent deletes its routines; archiving a room
-pauses its routines; removing an agent from a room pauses that agent's
+**Lifecycle.** Deleting an agent or a room deletes its routines; archiving
+a room pauses its routines; removing an agent from a room pauses that agent's
 routines there.
 
 **Task board (later).** After tasks land, a routine may create a task on a

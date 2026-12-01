@@ -246,6 +246,13 @@ func (s *Store) UpdateRoom(ctx context.Context, r Room) error {
 	return affected(s.DB.ExecContext(ctx, `UPDATE rooms SET name = ?, archived = ?, memory = ?, brief = ? WHERE id = ?`, r.Name, r.Archived, r.Memory, r.Brief, r.ID))
 }
 
+// DeleteRoom removes a room. Its messages, turns, notes, tasks, routines and
+// wiki checkpoints go with it by cascade; wiki revisions do not reference
+// rooms, so what the librarian already filed stays.
+func (s *Store) DeleteRoom(ctx context.Context, id string) error {
+	return affected(s.DB.ExecContext(ctx, `DELETE FROM rooms WHERE id = ?`, id))
+}
+
 // ---- Computers ----
 
 // ProviderStatus is what botd reports about one provider CLI.
