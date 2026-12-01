@@ -731,8 +731,10 @@ func RoutinePrompt(agent store.Agent, room store.Room, r store.Routine, schedule
 	var b strings.Builder
 	b.WriteString("You are " + agent.Name + ", an AI agent. This is a scheduled run of your routine \"" + r.Name + "\" in " + where +
 		", for " + scheduled.In(loc).Format("Monday 2006-01-02 15:04") + " " + r.TZ + ". Do the job below on your own; nobody is waiting to answer questions.\n")
-	b.WriteString("Reply with a short report for the owner, in the language of the job. If there is nothing worth reporting, reply with exactly " +
-		NothingNew + " and nothing else.\n")
+	b.WriteString("Reply with a short report for the owner, in the language of the job: what you found or did, in plain sentences. " +
+		"Only your text after your last tool call is posted, so do not narrate the steps as you go. " +
+		"If you found nothing new and changed nothing, reply with exactly " + NothingNew + " and nothing else. " +
+		"If you did something (sent, published, filed or removed items), say so in a sentence instead of " + NothingNew + ".\n")
 	b.WriteString("Your working directory holds the conversation's shared files; refer to files by their relative path.\n")
 	b.WriteString("Before you reply, save what the next run needs to tell what is new (what you reported, item IDs, a date; at most 2000 characters) " +
 		"in the state field of the routine_update tool.\n")
@@ -748,15 +750,28 @@ func RoutinePrompt(agent store.Agent, room store.Room, r store.Routine, schedule
 	return b.String()
 }
 
-// isNothingNew reports a reply that is only NOTHING_NEW, allowing for
-// markdown or a full stop around it.
+// isNothingNew reports a reply that ends with a NOTHING_NEW line, allowing
+// for markdown or a full stop around it. Models often write a line of
+// commentary before it ("checked the inbox, no new mail"), and that still
+// means there is nothing to report.
 func isNothingNew(text string) bool {
-	return strings.Trim(text, " \t\r\n`*_.\"'") == NothingNew
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.Trim(lines[len(lines)-1], " \t\r`*_.\"'") == NothingNew
+}
+
+// routineReply is what a run posts: the text after its last tool call when
+// botd sent it, since the text before is commentary on the work in progress
+// ("opening the bookmarks page now"), not a report.
+func routineReply(m protocol.TurnDone) string {
+	if f := strings.TrimSpace(m.Final); f != "" {
+		return f
+	}
+	return strings.TrimSpace(m.Text)
 }
 
 func (d *Dispatcher) routineComplete(t *turn, m protocol.TurnDone) {
 	ctx := context.Background()
-	text := strings.TrimSpace(m.Text)
+	text := routineReply(m)
 	quiet := isNothingNew(text)
 	if quiet {
 		for _, id := range []string{t.triggerID, t.messageID} {

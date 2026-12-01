@@ -162,11 +162,15 @@ type TurnTool struct {
 // reply and replaces the streamed text. Files lists room files the turn
 // created, changed or deleted, already uploaded to the server.
 type TurnDone struct {
-	TurnID  string          `json:"turn_id"`
-	Session string          `json:"session,omitempty"`
-	Text    string          `json:"text,omitempty"`
-	Usage   json.RawMessage `json:"usage,omitempty"`
-	Files   []string        `json:"files,omitempty"`
+	TurnID  string `json:"turn_id"`
+	Session string `json:"session,omitempty"`
+	Text    string `json:"text,omitempty"`
+	// Final is the part of Text written after the last tool call, when
+	// Text also holds commentary from before it. Routine runs post only
+	// this. Older botd versions leave it empty.
+	Final string          `json:"final,omitempty"`
+	Usage json.RawMessage `json:"usage,omitempty"`
+	Files []string        `json:"files,omitempty"`
 }
 
 // TurnFailed reports a failed or cancelled turn.

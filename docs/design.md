@@ -431,7 +431,10 @@ so every default is the cheapest one that still does the job:
    `routine_update` for the run's own routine, plus the Gmail and calendar
    tools when the routine's connections option is on (see Connections).
 4. **Short replies.** The prompt asks for a short report, and for exactly
-   `NOTHING_NEW` when there is nothing worth reporting. Such a run is
+   `NOTHING_NEW` when the run found nothing and changed nothing. Only the
+   text after the run's last tool call is posted (botd sends it as `final`),
+   so commentary written between steps does not reach the chat. A reply
+   whose last line is `NOTHING_NEW` is
    `quiet`: the web app folds its trigger and reply into one line ("⏰
    Morning brief · nothing new · 08:00"); it sends no notification and
    posts nothing to Slack.

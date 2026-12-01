@@ -90,7 +90,11 @@ type Tool struct {
 type Result struct {
 	Session string
 	Text    string
-	Usage   json.RawMessage
+	// Final is the text written after the reply's last tool call, when
+	// there was text before it too: the answer without the running
+	// commentary. Empty when the whole text is the answer.
+	Final string
+	Usage json.RawMessage
 }
 
 // Provider is one agent CLI.
