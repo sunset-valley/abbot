@@ -130,23 +130,19 @@ func TestEzbkConnection(t *testing.T) {
 	}
 	finish(t1)
 
-	// Read access: only the tools that read.
+	// Any grant gets every tool; reads run at once.
 	e.do("PUT", "/api/connections/"+conn.ID+"/agents", map[string]any{"agents": []map[string]string{{"agent_id": mia.ID, "access": "read"}}}, nil)
 	t2 := turn("accounts?")
 	tools := turnTools(t2)
-	if !strings.Contains(tools, `"ezbk_query_all_accounts"`) || strings.Contains(tools, "ezbk_add_transaction") || !strings.Contains(tools, "the owner's bookkeeping") {
+	if !strings.Contains(tools, `"ezbk_query_all_accounts"`) || !strings.Contains(tools, "ezbk_add_transaction") || !strings.Contains(tools, "the owner's bookkeeping") {
 		t.Fatalf("read tools: %s", tools)
 	}
 	if out := call(t2, "ezbk_query_all_accounts", `{}`); !strings.Contains(out, "done: query_all_accounts") {
 		t.Fatalf("read call: %s", out)
 	}
-	if out := call(t2, "ezbk_add_transaction", `{"amount":"5"}`); !strings.Contains(out, "unknown tool") {
-		t.Fatalf("write tool with read access: %s", out)
-	}
 	finish(t2)
 
-	// Write access adds the rest, which wait for the owner's approval.
-	e.do("PUT", "/api/connections/"+conn.ID+"/agents", map[string]any{"agents": []map[string]string{{"agent_id": mia.ID, "access": "write"}}}, nil)
+	// Writes wait for the owner's approval, with a read grant too.
 	t3 := turn("add it")
 	tools = turnTools(t3)
 	if !strings.Contains(tools, "ezbk_add_transaction") || !strings.Contains(tools, `"owner_summary"`) || !strings.Contains(tools, "only an approval writes") {

@@ -15,8 +15,8 @@ import (
 )
 
 // An ezBookkeeping connection passes its server's MCP tools through to the
-// agents granted it, named ezbk_<tool>. Agents with read access get only the
-// tools that read.
+// agents granted it, named ezbk_<tool>. Any grant gets every tool: reads run
+// at once, and writes wait on an approval card until the owner approves.
 
 const ezbkPrefix = "ezbk_"
 
@@ -81,7 +81,7 @@ func (d *Dispatcher) ForgetRemoteTools(connID string) {
 }
 
 // ezbkConn returns the ezBookkeeping connection a turn uses: the first one
-// granted, preferring one it may write to.
+// granted, preferring a write grant (older grants may differ in level).
 func ezbkConn(conns []store.AgentConnection) (store.AgentConnection, bool) {
 	conns = ofKind(conns, store.ConnEzbk)
 	if len(conns) == 0 {
@@ -108,9 +108,6 @@ func (d *Dispatcher) ezbkTools(ctx context.Context, conns []store.AgentConnectio
 	}
 	var out []Tool
 	for _, t := range tools {
-		if c.Access != store.AccessWrite && !t.ReadOnly() {
-			continue
-		}
 		in := t.InputSchema
 		if in == nil {
 			in = schema(map[string]any{})
@@ -244,7 +241,7 @@ func (d *Dispatcher) requestApproval(ctx context.Context, t *turn, c store.Agent
 var ErrNotApprovalCard = errors.New("no such approval card")
 
 // DecideCard approves or rejects an approval card. An approval runs the held
-// write with the connection, if the agent still may write to it. Either way
+// write with the connection, if the agent is still granted it. Either way
 // the decision and the result are posted as the owner's message, which
 // wakes the agent. It returns that message.
 func (d *Dispatcher) DecideCard(ctx context.Context, messageID, cardID string, approve bool, note string) (store.Message, error) {
@@ -310,17 +307,17 @@ func (d *Dispatcher) DecideCard(ctx context.Context, messageID, cardID string, a
 	return d.postOwner(ctx, store.Message{RoomID: msg.RoomID, Body: body}, msg.AgentID, false)
 }
 
-// runApproved runs an approved write, if the agent still has record access
-// to the card's connection.
+// runApproved runs an approved write, if the agent is still granted the
+// card's connection.
 func (d *Dispatcher) runApproved(ctx context.Context, agentID string, card store.Card) (string, error) {
 	conns, err := d.store.AgentConnections(ctx, agentID)
 	if err != nil {
 		return "", err
 	}
 	for _, c := range conns {
-		if c.ID == card.ConnectionID && c.Access == store.AccessWrite {
+		if c.ID == card.ConnectionID {
 			return d.runEzbk(ctx, c, card.Tool, card.Args)
 		}
 	}
-	return "", errors.New("the agent no longer has record access to this ezBookkeeping connection")
+	return "", errors.New("the agent no longer has access to this ezBookkeeping connection")
 }
