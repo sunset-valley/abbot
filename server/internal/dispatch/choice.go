@@ -158,7 +158,7 @@ func (d *Dispatcher) AnswerCard(ctx context.Context, messageID, cardID string, a
 		return store.Message{}, err
 	}
 	d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: updated})
-	return d.postOwner(ctx, store.Message{RoomID: msg.RoomID, Body: AnswersText(card.Questions, clean)}, msg.AgentID)
+	return d.postOwner(ctx, store.Message{RoomID: msg.RoomID, Body: AnswersText(card.Questions, clean)}, msg.AgentID, false)
 }
 
 // AnswersText is the owner's answers as their message: each question quoted,

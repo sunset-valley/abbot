@@ -360,9 +360,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setMessages((ms) => [...older, ...ms]);
   }
 
-  async function send(body: string) {
+  async function send(body: string, interrupt: boolean) {
     stickToBottom.current = true;
-    const m = await api.postMessage(roomId, body);
+    const m = await api.postMessage(roomId, body, interrupt);
     setMessages((ms) => (ms.some((x) => x.id === m.id) ? ms : [...ms, m]));
   }
 
@@ -679,6 +679,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
               <Composer
                 agents={members}
                 onSend={send}
+                busy={messages.some(
+                  (m) => m.status === "streaming" && !!m.agent_id,
+                )}
                 onAttach={attach}
                 dm={dm}
                 roomName={room.name}

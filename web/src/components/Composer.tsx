@@ -41,15 +41,27 @@ export function mentionsAny(body: string, agents: Agent[]): boolean {
   return false;
 }
 
+const mac =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.platform);
+const queueKey = mac ? "⌘Enter" : "Ctrl+Enter";
+
 export function Composer({
   agents,
   onSend,
+  busy,
   onAttach,
   dm,
   roomName,
 }: {
   agents: Agent[];
-  onSend: (body: string) => Promise<void>;
+  /**
+   * Sends the message. interrupt asks to stop the replies in progress of
+   * the agents it wakes instead of queueing it behind them.
+   */
+  onSend: (body: string, interrupt: boolean) => Promise<void>;
+  /** An agent is replying in the room right now. */
+  busy?: boolean;
   /** Uploads files into the room; returns a note to show. */
   onAttach?: (files: FileList) => Promise<string>;
   /** In a DM the agent answers every message, so no mentions are needed. */
@@ -114,13 +126,13 @@ export function Composer({
     });
   }
 
-  async function submit() {
+  async function submit(interrupt: boolean) {
     const body = text.trim();
     if (!body || sending) return;
     setSending(true);
     setError("");
     try {
-      await onSend(body);
+      await onSend(body, interrupt && !!busy);
       setText("");
       setCaret(0);
     } catch (err) {
@@ -147,8 +159,9 @@ export function Composer({
       }
     }
     if (e.key === "Enter" && !e.shiftKey) {
+      // Enter interrupts a reply in progress; Cmd/Ctrl+Enter queues behind it.
       e.preventDefault();
-      void submit();
+      void submit(!(e.metaKey || e.ctrlKey));
     }
   }
 
@@ -210,10 +223,14 @@ export function Composer({
         <button
           type="button"
           className="send"
-          onClick={() => void submit()}
+          onClick={() => void submit(true)}
           disabled={sending || !text.trim()}
           aria-label="Send"
-          title="Send (Enter)"
+          title={
+            busy
+              ? `Interrupt and send (Enter); queue with ${queueKey}`
+              : "Send (Enter)"
+          }
         >
           <Icon name="arrowUp" />
         </button>
@@ -228,7 +245,9 @@ export function Composer({
             ? "No @mention: no agent will reply to this."
             : note ||
               (text
-                ? "Enter to send, Shift+Enter for a new line"
+                ? busy
+                  ? `Enter to interrupt the reply and send, ${queueKey} to queue`
+                  : "Enter to send, Shift+Enter for a new line"
                 : !dm && agents.length
                   ? `@${agents[0].name} to ask an agent`
                   : "")}

@@ -15,11 +15,17 @@ import (
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
 
-type recordConn struct{ starts []protocol.TurnStart }
+type recordConn struct {
+	starts  []protocol.TurnStart
+	cancels []string
+}
 
 func (c *recordConn) Send(typ string, data any) error {
-	if s, ok := data.(protocol.TurnStart); ok {
+	switch s := data.(type) {
+	case protocol.TurnStart:
 		c.starts = append(c.starts, s)
+	case protocol.TurnCancel:
+		c.cancels = append(c.cancels, s.TurnID)
 	}
 	return nil
 }

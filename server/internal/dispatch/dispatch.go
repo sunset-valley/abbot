@@ -255,12 +255,20 @@ func (d *Dispatcher) PostOwnerMessage(ctx context.Context, roomID, body string) 
 // PostOwner saves an owner message with its source and files (from Slack)
 // and wakes who should reply (see PostOwnerMessage).
 func (d *Dispatcher) PostOwner(ctx context.Context, in store.Message) (store.Message, error) {
-	return d.postOwner(ctx, in, "")
+	return d.postOwner(ctx, in, "", false)
+}
+
+// PostOwnerInterrupting is PostOwnerMessage that first stops the replies
+// in progress of the agents it wakes, so they answer it now instead of
+// after finishing. Without it the message waits for those replies.
+func (d *Dispatcher) PostOwnerInterrupting(ctx context.Context, roomID, body string) (store.Message, error) {
+	return d.postOwner(ctx, store.Message{RoomID: roomID, Body: body}, "", true)
 }
 
 // postOwner is PostOwner that also wakes agentID in a room, as if the
-// message mentioned it: the agent whose question card it answers.
-func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID string) (store.Message, error) {
+// message mentioned it: the agent whose question card it answers. With
+// interrupt it stops the woken agents' running replies first.
+func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID string, interrupt bool) (store.Message, error) {
 	roomID, body := in.RoomID, in.Body
 	room, err := d.store.GetRoom(ctx, roomID)
 	if err != nil {
@@ -284,7 +292,7 @@ func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID st
 	if room.IsDM() {
 		// The librarian only does system work; its DM never wakes it.
 		if lib, _ := d.store.GetMeta(ctx, MetaLibrarian); lib != room.AgentID {
-			d.request(room.AgentID, roomID, 1)
+			d.ownerWake(room.AgentID, roomID, interrupt)
 		}
 		return m, nil
 	}
@@ -294,17 +302,33 @@ func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID st
 	}
 	woken := false
 	for _, a := range Mentions(body, agents) {
-		d.request(a.ID, roomID, 1)
+		d.ownerWake(a.ID, roomID, interrupt)
 		woken = woken || a.ID == agentID
 	}
 	if agentID != "" && !woken {
 		for _, a := range agents {
 			if a.ID == agentID {
-				d.request(a.ID, roomID, 1)
+				d.ownerWake(a.ID, roomID, interrupt)
 			}
 		}
 	}
 	return m, nil
+}
+
+// ownerWake asks the agent to answer the owner in the room. With interrupt
+// its running reply there is stopped first; the request waits for that
+// reply to end, so the new turn starts as soon as the daemon confirms.
+// Routine runs and compaction are never interrupted.
+func (d *Dispatcher) ownerWake(agentID, roomID string, interrupt bool) {
+	if interrupt {
+		d.mu.Lock()
+		t := d.running[key(agentID, roomID)]
+		d.mu.Unlock()
+		if t != nil && t.routine == "" && !t.compact && t.wikiJob == "" {
+			d.Cancel(t.id)
+		}
+	}
+	d.request(agentID, roomID, 1)
 }
 
 // wake is a reason to run an agent's turn: a message mentioning it, or

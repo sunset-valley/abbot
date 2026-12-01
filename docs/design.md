@@ -224,6 +224,11 @@ are a later option if needed.
 3. Each selected agent gets one turn. At most one turn per agent per
    conversation runs at a time, and at most one waits behind it: a mention
    and a task wake that arrive while one is waiting are merged into it.
+   In the web composer, Enter while an agent is replying stops the replies
+   of the agents the message wakes, so they answer it at once (their
+   provider session is kept); Cmd/Ctrl+Enter queues it behind them
+   instead. Routine runs and compaction are never interrupted, and Slack
+   messages always queue.
 4. Agent output streams into a new message over SSE (web) and is edited in
    place on Slack.
 5. Agents can `@mention` each other in a room; a per-room hop limit stops
