@@ -49,6 +49,13 @@ func TestBuildPrompt(t *testing.T) {
 	if !strings.Contains(fresh, "You are Ada") || !strings.Contains(fresh, "Be brief.") || !strings.Contains(fresh, "Ada: hello") {
 		t.Fatalf("fresh prompt: %q", fresh)
 	}
+	attached := BuildPrompt(agent, room, []store.Message{
+		{AuthorKind: "owner", AuthorName: "owner", Body: "@ada look", Files: []string{"uploads/a.png"}},
+		{AuthorKind: "agent", AgentID: "a2", AuthorName: "Bo", Body: "done", Files: []string{"out.md"}},
+	}, true, "")
+	if !strings.Contains(attached, "owner: @ada look\n(Attached, in your working directory: uploads/a.png)") || strings.Contains(attached, "out.md") {
+		t.Fatalf("attached prompt: %q", attached)
+	}
 	resumed := BuildPrompt(agent, room, history, false, "")
 	if strings.Contains(resumed, "You are Ada") || strings.Contains(resumed, "Ada: hello") || !strings.Contains(resumed, "owner: @ada hi") {
 		t.Fatalf("resumed prompt: %q", resumed)

@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { api, errorMessage, type Agent, type Message } from "../api";
-import { Composer } from "../components/Composer";
+import { Composer, attachmentPath } from "../components/Composer";
 import { MailPreview } from "../components/MailPreview";
 import { FilePreview, type PreviewTarget } from "../components/PreviewPane";
 import { MessageView } from "../components/MessageView";
@@ -366,9 +366,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setMessages((ms) => [...older, ...ms]);
   }
 
-  async function send(body: string, interrupt: boolean) {
+  async function send(body: string, interrupt: boolean, files: File[]) {
+    const paths = files.length ? await uploadAttachments(files) : [];
     stickToBottom.current = true;
-    const m = await api.postMessage(roomId, body, interrupt);
+    const m = await api.postMessage(roomId, body, interrupt, paths);
     setMessages((ms) => (ms.some((x) => x.id === m.id) ? ms : [...ms, m]));
   }
 
@@ -417,10 +418,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
     await refresh();
   }
 
-  async function attach(list: FileList) {
-    const names = Array.from(list).map((f) => f.name);
-    for (const f of Array.from(list)) await api.uploadFile(roomId, f.name, f);
-    return `Added ${names.join(", ")} to the room files.`;
+  // uploadAttachments puts files sent with a message under uploads/ in the
+  // room files, never over an existing file, and returns their paths.
+  async function uploadAttachments(files: File[]): Promise<string[]> {
+    const taken = new Set((await api.files(roomId)).map((f) => f.path));
+    const paths: string[] = [];
+    for (const f of files) {
+      const p = attachmentPath(f.name, taken);
+      taken.add(p);
+      await api.uploadFile(roomId, p, f);
+      paths.push(p);
+    }
+    return paths;
   }
 
   function togglePanel(next = !panelOpen) {
@@ -701,7 +710,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 busy={messages.some(
                   (m) => m.status === "streaming" && !!m.agent_id,
                 )}
-                onAttach={attach}
                 comments={comments}
                 onRemoveComment={(id) =>
                   setComments((cs) => cs.filter((c) => c.id !== id))

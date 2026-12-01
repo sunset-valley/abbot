@@ -229,7 +229,7 @@ func TestBridge(t *testing.T) {
 		t.Fatal("no turn started")
 	}
 	msgs, _ := st.ListMessages(ctx, room.ID, 0, 10)
-	if len(msgs) != 2 || msgs[0].Source != "slack" || msgs[0].Body != "<hi> @ada read this (https://example.com)\n\nAttached: slack/notes.txt" {
+	if len(msgs) != 2 || msgs[0].Source != "slack" || msgs[0].Body != "<hi> @ada read this (https://example.com)" {
 		t.Fatalf("room messages %+v", msgs)
 	}
 	if rc, _, err := fs.Open(room.ID, "slack/notes.txt"); err != nil {

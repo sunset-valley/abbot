@@ -244,6 +244,25 @@ func (e *env) waitMessage(roomID string, ok func([]store.Message) bool) []store.
 	}
 }
 
+func TestPostMessageFiles(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Plans"}, &room)
+
+	// Files sent with a message must be room files; a message may be only files.
+	if code := e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]any{"files": []string{"uploads/nope.png"}}, nil); code != http.StatusBadRequest {
+		t.Fatalf("missing file: %d", code)
+	}
+	if _, err := files.New(e.filesDir).Write(room.ID, "uploads/pic.png", strings.NewReader("png")); err != nil {
+		t.Fatal(err)
+	}
+	var withFile store.Message
+	if code := e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]any{"files": []string{"uploads/pic.png"}}, &withFile); code != http.StatusCreated || len(withFile.Files) != 1 || withFile.Body != "" {
+		t.Fatalf("files only: %d %+v", code, withFile)
+	}
+}
+
 func TestTurnLoop(t *testing.T) {
 	e := newEnv(t, "")
 	e.login()

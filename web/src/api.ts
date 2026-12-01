@@ -715,10 +715,16 @@ export const api = {
       `/api/rooms/${roomId}/messages${beforeSeq ? `?before_seq=${beforeSeq}` : ""}`,
     ),
   /** interrupt stops the woken agents' replies in progress instead of queueing. */
-  postMessage: (roomId: string, body: string, interrupt = false) =>
+  postMessage: (
+    roomId: string,
+    body: string,
+    interrupt = false,
+    files: string[] = [],
+  ) =>
     request<Message>("POST", `/api/rooms/${roomId}/messages`, {
       body,
       interrupt,
+      ...(files.length ? { files } : {}),
     }),
   roomAgents: (roomId: string) =>
     request<Agent[]>("GET", `/api/rooms/${roomId}/agents`),
