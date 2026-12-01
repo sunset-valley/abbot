@@ -259,6 +259,8 @@ export interface RoutineRun {
 
 export interface RoutineSettings {
   timezone: string;
+  /** The zone is the one the owner's browser last reported (the default). */
+  follow_browser: boolean;
   /** Daily input plus output tokens across all routines; 0 for none. */
   budget: number;
 }
@@ -585,6 +587,10 @@ export const api = {
     request<RoutineSettings>("GET", "/api/settings/routines"),
   saveRoutineSettings: (s: RoutineSettings) =>
     request<RoutineSettings>("PUT", "/api/settings/routines", s),
+  reportBrowserZone: (timezone: string) =>
+    request<RoutineSettings>("PUT", "/api/settings/browser-timezone", {
+      timezone,
+    }),
   messages: (roomId: string, beforeSeq?: number) =>
     request<Message[]>(
       "GET",

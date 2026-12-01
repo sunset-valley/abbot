@@ -58,19 +58,27 @@ var ErrBudgetUsed = errors.New("today's routine token budget is used up; raise i
 
 // RoutineSettings are the owner's time zone (the default for new routines,
 // and what "today" means for the budget) and the daily token budget across
-// all routines (0: no budget).
+// all routines (0: no budget). With FollowBrowser the time zone is the one the
+// owner's browser last reported, so it moves with them; otherwise it is fixed.
 type RoutineSettings struct {
-	TimeZone string `json:"timezone"`
-	Budget   int64  `json:"budget"`
+	TimeZone      string `json:"timezone"`
+	FollowBrowser bool   `json:"follow_browser"`
+	Budget        int64  `json:"budget"`
 }
 
-// LoadRoutineSettings reads the routine settings, with defaults.
+const (
+	metaRoutineTimeZone = "routine_timezone" // a fixed zone; empty to follow the browser
+	metaBrowserTimeZone = "browser_timezone" // the zone the owner's browser last reported
+)
+
+// LoadRoutineSettings reads the routine settings, with defaults: follow the
+// browser, and UTC until a browser has reported its zone.
 func LoadRoutineSettings(ctx context.Context, st *store.Store) RoutineSettings {
-	s := RoutineSettings{TimeZone: "UTC", Budget: DefaultRoutineBudget}
-	if v, _ := st.GetMeta(ctx, "routine_timezone"); v != "" {
-		if _, err := time.LoadLocation(v); err == nil {
-			s.TimeZone = v
-		}
+	s := RoutineSettings{TimeZone: "UTC", FollowBrowser: true, Budget: DefaultRoutineBudget}
+	if v, _ := st.GetMeta(ctx, metaRoutineTimeZone); validZone(v) {
+		s.TimeZone, s.FollowBrowser = v, false
+	} else if v, _ := st.GetMeta(ctx, metaBrowserTimeZone); validZone(v) {
+		s.TimeZone = v
 	}
 	if v, _ := st.GetMeta(ctx, "routine_budget"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
@@ -80,9 +88,18 @@ func LoadRoutineSettings(ctx context.Context, st *store.Store) RoutineSettings {
 	return s
 }
 
-// Validate checks the settings.
+func validZone(tz string) bool {
+	if tz == "" || tz == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(tz)
+	return err == nil
+}
+
+// Validate checks the settings. With FollowBrowser the time zone is the
+// browser's current one.
 func (s RoutineSettings) Validate() error {
-	if _, err := time.LoadLocation(s.TimeZone); err != nil || s.TimeZone == "" || s.TimeZone == "Local" {
+	if !validZone(s.TimeZone) {
 		return fmt.Errorf("unknown time zone %q", s.TimeZone)
 	}
 	if s.Budget < 0 {
@@ -93,10 +110,26 @@ func (s RoutineSettings) Validate() error {
 
 // SaveRoutineSettings stores the settings.
 func SaveRoutineSettings(ctx context.Context, st *store.Store, s RoutineSettings) error {
-	if err := st.SetMeta(ctx, "routine_timezone", s.TimeZone); err != nil {
+	fixed := s.TimeZone
+	if s.FollowBrowser {
+		fixed = ""
+		if err := SaveBrowserTimeZone(ctx, st, s.TimeZone); err != nil {
+			return err
+		}
+	}
+	if err := st.SetMeta(ctx, metaRoutineTimeZone, fixed); err != nil {
 		return err
 	}
 	return st.SetMeta(ctx, "routine_budget", strconv.FormatInt(s.Budget, 10))
+}
+
+// SaveBrowserTimeZone records the zone the owner's browser is in, which the
+// settings use while they follow the browser.
+func SaveBrowserTimeZone(ctx context.Context, st *store.Store, tz string) error {
+	if !validZone(tz) {
+		return fmt.Errorf("unknown time zone %q", tz)
+	}
+	return st.SetMeta(ctx, metaBrowserTimeZone, tz)
 }
 
 // dayStart is the start of today in the owner's time zone.

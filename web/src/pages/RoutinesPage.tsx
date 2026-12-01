@@ -37,8 +37,6 @@ const timeZones = (): string[] => {
   }
 };
 
-const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
 /** Formats a time in a zone, such as "Mon 1 Dec 08:00". */
 export function inZone(iso: string, tz: string) {
   try {
@@ -656,5 +654,3 @@ function RoutineForm({
     </form>
   );
 }
-
-export { browserZone };

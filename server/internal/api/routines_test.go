@@ -308,3 +308,42 @@ func TestDMRoutine(t *testing.T) {
 	te.waitRun(l.Routines[0].ID, store.RunQuiet)
 	te.daemon.expectNothing()
 }
+
+func TestRoutineTimeZoneFollowsBrowser(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	type settings struct {
+		TimeZone      string `json:"timezone"`
+		FollowBrowser bool   `json:"follow_browser"`
+	}
+	get := func() settings {
+		var s settings
+		e.do("GET", "/api/settings/routines", nil, &s)
+		return s
+	}
+
+	// By default the zone follows the browser, UTC until one reports in.
+	if s := get(); s.TimeZone != "UTC" || !s.FollowBrowser {
+		t.Fatalf("default: %+v", s)
+	}
+	if code := e.do("PUT", "/api/settings/browser-timezone", map[string]string{"timezone": "Nowhere/City"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("bad zone: %d", code)
+	}
+	e.do("PUT", "/api/settings/browser-timezone", map[string]string{"timezone": "Asia/Shanghai"}, nil)
+	if s := get(); s.TimeZone != "Asia/Shanghai" || !s.FollowBrowser {
+		t.Fatalf("after report: %+v", s)
+	}
+
+	// A fixed zone wins over what the browser reports.
+	e.do("PUT", "/api/settings/routines", map[string]any{"timezone": "Europe/Paris", "budget": 0}, nil)
+	e.do("PUT", "/api/settings/browser-timezone", map[string]string{"timezone": "America/New_York"}, nil)
+	if s := get(); s.TimeZone != "Europe/Paris" || s.FollowBrowser {
+		t.Fatalf("fixed: %+v", s)
+	}
+
+	// Following the browser again takes the zone it sends.
+	e.do("PUT", "/api/settings/routines", map[string]any{"timezone": "Asia/Tokyo", "follow_browser": true, "budget": 0}, nil)
+	if s := get(); s.TimeZone != "Asia/Tokyo" || !s.FollowBrowser {
+		t.Fatalf("follow again: %+v", s)
+	}
+}

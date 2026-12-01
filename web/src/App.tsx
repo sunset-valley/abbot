@@ -12,6 +12,7 @@ import { navigate, useRoute } from "./router";
 import { Icon } from "./components/Icon";
 import { Palette } from "./components/Palette";
 import { DialogHost } from "./components/Dialog";
+import { browserZone } from "./time";
 
 type Auth = "checking" | "signed_out" | "signed_in" | { error: string };
 
@@ -50,6 +51,11 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const [palette, setPalette] = useState(false);
   const { rooms, loaded } = useData();
   useReplyNotifications();
+  // Routine times follow the browser's zone unless the owner fixed one.
+  useEffect(() => {
+    const tz = browserZone();
+    if (tz) api.reportBrowserZone(tz).catch(() => {});
+  }, []);
   // Opening the app on its home screen resumes the last conversation.
   const resumed = useRef(false);
   const resumeId = resumed.current ? null : lastRoomId();

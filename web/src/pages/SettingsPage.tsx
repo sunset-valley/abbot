@@ -28,8 +28,8 @@ import { AGENT_COLORS, AgentAvatar, agentColor } from "../components/Avatar";
 import { Icon, type IconName } from "../components/Icon";
 import { WikiPage } from "./WikiPage";
 import { MemoryPage, memoryUrl } from "./MemoryPage";
-import { RoutinesPage, browserZone } from "./RoutinesPage";
-import { clock, shortTime } from "../time";
+import { RoutinesPage } from "./RoutinesPage";
+import { browserZone, clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
 import {
   ACCESS_LEVELS,
@@ -574,12 +574,15 @@ function ContextSection() {
 
 function RoutinesSection() {
   const [saved, setSaved] = useState<RoutineSettings | null>(null);
+  const [follow, setFollow] = useState(true);
   const [tz, setTz] = useState("");
   const [budget, setBudget] = useState("");
   const [note, setNote] = useState("");
+  const here = browserZone();
 
   const show = (r: RoutineSettings) => {
     setSaved(r);
+    setFollow(r.follow_browser);
     setTz(r.timezone);
     setBudget(String(r.budget));
   };
@@ -593,7 +596,11 @@ function RoutinesSection() {
     setNote("");
     try {
       show(
-        await api.saveRoutineSettings({ timezone: tz, budget: Number(budget) }),
+        await api.saveRoutineSettings({
+          timezone: follow ? here || tz : tz,
+          follow_browser: follow,
+          budget: Number(budget),
+        }),
       );
       setNote("Saved.");
     } catch (err) {
@@ -601,10 +608,11 @@ function RoutinesSection() {
     }
   }
 
-  const here = browserZone();
   const changed =
     saved !== null &&
-    (saved.timezone !== tz || String(saved.budget) !== budget);
+    (saved.follow_browser !== follow ||
+      (!follow && saved.timezone !== tz) ||
+      String(saved.budget) !== budget);
   return (
     <section className="settings-section">
       <h3>Schedule and budget</h3>
@@ -617,26 +625,33 @@ function RoutinesSection() {
       >
         <label className="group-row wrap">
           <span className="row-text">
+            <span className="row-title">
+              Follow this browser&rsquo;s time zone
+            </span>
+            <span className="row-sub">
+              Updates whenever you open Bot{here ? ` (here: ${here})` : ""}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={follow}
+            onChange={(e) => {
+              setFollow(e.target.checked);
+              if (e.target.checked && here) setTz(here);
+            }}
+          />
+        </label>
+        <label className="group-row wrap">
+          <span className="row-text">
             <span className="row-title">Time zone</span>
             <span className="row-sub">
               The default for new routines; also when &ldquo;today&rdquo; starts
               for the budget
-              {here && here !== tz && (
-                <>
-                  {" · "}
-                  <button
-                    type="button"
-                    className="link small"
-                    onClick={() => setTz(here)}
-                  >
-                    Use {here}
-                  </button>
-                </>
-              )}
             </span>
           </span>
           <input
-            value={tz}
+            value={follow ? here || tz : tz}
+            disabled={follow}
             onChange={(e) => setTz(e.target.value)}
             style={{ width: 200 }}
           />
