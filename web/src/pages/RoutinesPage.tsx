@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   api,
   errorMessage,
@@ -68,6 +75,40 @@ export function routineSchedule(r: Routine) {
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** "in 23 min" or "now" while the run is close, otherwise its day. */
+function soonLabel(iso: string, tz: string, day: string) {
+  const rel = untilRun(iso, tz);
+  return rel === "now" || rel.startsWith("in ") ? rel : day;
+}
+
+/** "Today" / "Tomorrow" / "Wed 2 Dec", and "21:30", in the routine's zone. */
+function dayAndTime(iso: string, tz: string, now = new Date()) {
+  const t = new Date(iso);
+  const key = (d: Date) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
+  const time = t.toLocaleTimeString([], {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const k = key(t);
+  const day =
+    k === key(now)
+      ? "Today"
+      : k === key(new Date(now.getTime() + 864e5))
+        ? "Tomorrow"
+        : k === key(new Date(now.getTime() - 864e5))
+          ? "Yesterday"
+          : t.toLocaleDateString([], {
+              timeZone: tz,
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+            });
+  return { day, time };
+}
+
 const compact = new Intl.NumberFormat("en", {
   notation: "compact",
   maximumFractionDigits: 1,
@@ -79,20 +120,6 @@ function tokenCount(u: RoutineUsage) {
 
 function runCount(u: RoutineUsage) {
   return Object.values(u.runs).reduce((a, n) => a + (n ?? 0), 0);
-}
-
-/** "4 runs · 2 failed · 18k tokens", or "No runs". */
-function usageLine(u: RoutineUsage) {
-  const n = runCount(u);
-  if (n === 0) return "No runs";
-  const failed = u.runs.failed ?? 0;
-  return [
-    `${n} run${n === 1 ? "" : "s"}`,
-    failed ? `${failed} failed` : "",
-    `${compact.format(tokenCount(u))} tokens`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 /** "Secretary" for the agent's own DM, otherwise "Secretary in Room". */
@@ -455,44 +482,108 @@ function RoutineRow({
             <>
               {state === "failed" && (
                 <p className="routine-alert">
+                  <Icon name="pause" size={14} />
                   Paused after {r.failures} failed runs in a row. Check the
                   latest error below, then resume.
                 </p>
               )}
-              <div className="routine-detail-grid">
-                <div>
-                  <span className="detail-label">Prompt</span>
-                  <p className="routine-prompt">{r.prompt}</p>
-                </div>
-                <div>
-                  <span className="detail-label">Upcoming</span>
-                  {r.enabled && r.next_runs.length > 0 ? (
-                    <ul className="routine-upcoming">
-                      {r.next_runs.map((t) => (
-                        <li key={t}>{inZone(t, r.tz)}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="muted">
-                      {state === "done" ? "No more runs." : "Paused."}
-                    </p>
+              <div className="rd-body">
+                <div className="rd-main">
+                  <section className="rd-section">
+                    <span className="detail-label">Prompt</span>
+                    <ClampedText text={r.prompt} />
+                  </section>
+                  {r.state.trim() && (
+                    <section className="rd-section">
+                      <span className="detail-label">
+                        Saved for the next run
+                      </span>
+                      <ClampedText text={r.state} lines={4} mono />
+                    </section>
                   )}
-                  <span className="detail-label">Usage</span>
-                  <p className="routine-usage">
-                    <span>7 days</span> {usageLine(r.week)}
-                    <br />
-                    <span>30 days</span> {usageLine(r.month)}
-                  </p>
+                  <RunHistory routine={r} next={next} />
                 </div>
+                <aside className="rd-side">
+                  <section className="rd-section">
+                    <span className="detail-label">Upcoming</span>
+                    {r.enabled && r.next_runs.length > 0 ? (
+                      <ol className="rd-upcoming">
+                        {r.next_runs.map((t, i) => {
+                          const { day, time } = dayAndTime(t, r.tz);
+                          const prev =
+                            i > 0 && dayAndTime(r.next_runs[i - 1], r.tz).day;
+                          return (
+                            <li key={t} className={i === 0 ? "first" : ""}>
+                              <span className="rd-tick" aria-hidden />
+                              <span className="rd-time">{time}</span>
+                              <span className="rd-day">
+                                {i === 0
+                                  ? soonLabel(t, r.tz, day)
+                                  : day !== prev
+                                    ? day
+                                    : ""}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    ) : (
+                      <p className="rd-empty">
+                        {state === "done" ? "No more runs." : "Paused."}
+                      </p>
+                    )}
+                  </section>
+                  <section className="rd-section">
+                    <span className="detail-label">Usage</span>
+                    {runCount(r.month) === 0 ? (
+                      <p className="rd-empty">No runs in the last 30 days.</p>
+                    ) : (
+                      <table className="rd-usage">
+                        <thead>
+                          <tr>
+                            <th />
+                            <th>Runs</th>
+                            <th>Tokens</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(
+                            [
+                              ["7 days", r.week],
+                              ["30 days", r.month],
+                            ] as const
+                          ).map(([label, u]) => (
+                            <tr key={label}>
+                              <th>{label}</th>
+                              <td>
+                                {runCount(u)}
+                                {(u.runs.failed ?? 0) > 0 && (
+                                  <span className="danger">
+                                    {" "}
+                                    · {u.runs.failed} failed
+                                  </span>
+                                )}
+                              </td>
+                              <td>{compact.format(tokenCount(u))}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </section>
+                </aside>
               </div>
-              <RunHistory routine={r} />
               <div className="routine-actions">
-                <button onClick={() => void onAct(() => api.runRoutine(r.id))}>
+                <button
+                  className={r.enabled ? "primary" : undefined}
+                  onClick={() => void onAct(() => api.runRoutine(r.id))}
+                >
                   <Icon name="play" size={14} />
                   Run now
                 </button>
                 {state !== "done" || r.enabled ? (
                   <button
+                    className={r.enabled ? undefined : "primary"}
                     onClick={() =>
                       void onAct(() =>
                         api.updateRoutine(r.id, { enabled: !r.enabled }),
@@ -534,7 +625,13 @@ function RoutineRow({
   );
 }
 
-function RunHistory({ routine }: { routine: Routine }) {
+function RunHistory({
+  routine,
+  next,
+}: {
+  routine: Routine;
+  next: string | undefined;
+}) {
   const [runs, setRuns] = useState<RoutineRun[] | null>(null);
   useEffect(() => {
     const load = () =>
@@ -545,28 +642,72 @@ function RunHistory({ routine }: { routine: Routine }) {
     });
   }, [routine.id]);
   return (
-    <div>
+    <section className="rd-section">
       <span className="detail-label">Recent runs</span>
       {!runs ? (
-        <p className="muted small">Loading…</p>
+        <p className="rd-empty">Loading…</p>
       ) : runs.length === 0 ? (
-        <p className="muted small">No runs yet.</p>
+        <p className="rd-empty">
+          No runs yet
+          {next ? ` · the first one is ${untilRun(next, routine.tz)}` : "."}
+        </p>
       ) : (
         <ul className="routine-runs">
-          {runs.slice(0, 10).map((run) => (
-            <li key={run.id} className={`run-${run.status}`}>
-              <span className="run-dot" aria-hidden />
-              <span className="run-time">
-                {inZone(run.scheduled_at, routine.tz)}
-              </span>
-              <span className="run-status">{run.status}</span>
-              <span className="run-tokens">
-                {compact.format(run.input_tokens + run.output_tokens)} tokens
-              </span>
-              {run.error && <span className="run-error">{run.error}</span>}
-            </li>
-          ))}
+          {runs.slice(0, 10).map((run) => {
+            const { day, time } = dayAndTime(run.scheduled_at, routine.tz);
+            return (
+              <li key={run.id} className={`run-${run.status}`}>
+                <span className="run-dot" aria-hidden />
+                <span className="run-time">
+                  {day} {time}
+                </span>
+                <span className="run-status">{capitalize(run.status)}</span>
+                <span className="run-tokens">
+                  {compact.format(run.input_tokens + run.output_tokens)}
+                </span>
+                {run.error && <span className="run-error">{run.error}</span>}
+              </li>
+            );
+          })}
         </ul>
+      )}
+    </section>
+  );
+}
+
+/** Long text cut to a few lines, with a toggle when it overflows. */
+function ClampedText({
+  text,
+  lines = 6,
+  mono = false,
+}: {
+  text: string;
+  lines?: number;
+  mono?: boolean;
+}) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [full, setFull] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !full) setOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [text, full]);
+  return (
+    <div
+      className={`rd-text${full ? " full" : ""}${overflows ? " clamped" : ""}`}
+    >
+      <p
+        ref={ref}
+        className={mono ? "mono" : undefined}
+        style={{ WebkitLineClamp: full ? "unset" : lines }}
+      >
+        {text}
+      </p>
+      {(overflows || full) && (
+        <button className="link small" onClick={() => setFull(!full)}>
+          {full ? "Show less" : "Show all"}
+          <Icon name="chevronDown" size={13} className="rd-more" />
+        </button>
       )}
     </div>
   );
