@@ -308,7 +308,7 @@ func (d *Dispatcher) startWikiJob(ctx context.Context, agent store.Agent, conn C
 	toSeq := batch[len(batch)-1].Seq
 	var msgs []store.Message
 	for _, m := range batch {
-		if m.Memory && strings.TrimSpace(m.Body) != "" {
+		if m.Memory && !m.Quiet && strings.TrimSpace(m.Body) != "" { // quiet: a pass or an empty routine run
 			msgs = append(msgs, m)
 		}
 	}

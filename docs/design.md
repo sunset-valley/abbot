@@ -227,9 +227,18 @@ are a later option if needed.
 1. The owner posts a message (web or Slack). It is saved and broadcast.
 2. The router picks who replies:
    - In a DM, the DM's agent, for every owner message.
-   - In a room, the agents `@mentioned` in the message. A room message with
-     no mention is saved and shown but wakes no agent, and the composer says
-     so before it is sent.
+   - In a room, the agents `@mentioned` in the message, and only them.
+     `@all` (also `@everyone`, `@所有人`) asks every agent in the room to
+     reply. A room message with no mention wakes every agent, but each is
+     told answering is optional: it replies only if the message concerns it,
+     and otherwise answers exactly `NO_REPLY`. Such a reply is quiet: hidden
+     in the room, never posted to Slack, left out of other agents' history
+     and the wiki. While an optional reply's text could still be `NO_REPLY`
+     it stays hidden, so a pass never flashes on screen. An agent whose
+     running turn already read the message (a task the same message
+     resumed) is not woken again for it, and such a message never
+     interrupts replies in progress: it waits for them. `@all` is the
+     owner's alone; an agent writing it wakes no one.
    - The task board can also wake an agent (see Tasks and coordination),
      and so can a routine (see Routines).
 3. Each selected agent gets one turn. At most one turn per agent per
@@ -932,8 +941,9 @@ Makefile           dev, build, test, check
 
 ## Decisions
 
-- In a room, a message with no `@mention` wakes no agent. In a DM every owner
-  message does.
+- In a room, `@name` wakes only the named agents and `@all` wakes every agent
+  to reply; a message with no `@mention` wakes every agent, each free to pass
+  with a hidden `NO_REPLY`. In a DM every owner message wakes the agent.
 - Memory has three layers: the shared wiki (librarian), agent memory (the
   agent writes it), room memory (owner brief, notes and tasks written
   through tools).

@@ -258,6 +258,34 @@ func TestBridge(t *testing.T) {
 		t.Fatalf("Slack message echoed back %d times", n)
 	}
 
+	// It mentions no one, so Ada may answer; she passes, and the pass never
+	// reaches Slack.
+	adaPosts := func() int {
+		return slack.count("chat.postMessage", func(p map[string]string) bool { return p["username"] == "🦊 Ada" })
+	}
+	before := adaPosts()
+	select {
+	case start = <-daemon.starts:
+	case <-time.After(5 * time.Second):
+		t.Fatal("an unaddressed room message started no turn")
+	}
+	d.HandleFrame(computer.ID, envelope(protocol.TypeTurnText, protocol.TurnText{TurnID: start.TurnID, Delta: "NO_REP"}))
+	d.HandleFrame(computer.ID, envelope(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "NO_REPLY"}))
+	time.Sleep(200 * time.Millisecond)
+	if n := adaPosts(); n != before {
+		t.Fatalf("a pass was posted to Slack: %d -> %d", before, n)
+	}
+	// One she answers is posted once it is done.
+	d.PostOwnerMessage(ctx, room.ID, "lunch anyone?")
+	select {
+	case start = <-daemon.starts:
+	case <-time.After(5 * time.Second):
+		t.Fatal("an unaddressed room message started no turn")
+	}
+	d.HandleFrame(computer.ID, envelope(protocol.TypeTurnText, protocol.TurnText{TurnID: start.TurnID, Delta: "Me!"}))
+	d.HandleFrame(computer.ID, envelope(protocol.TypeTurnDone, protocol.TurnDone{TurnID: start.TurnID, Text: "Me!"}))
+	slack.waitCall("chat.postMessage", func(p map[string]string) bool { return p["username"] == "🦊 Ada" && p["text"] == "Me!" })
+
 	// An unlinked DM goes to the default room, and says so once.
 	dm := func(ts string) map[string]any {
 		return map[string]any{"event": map[string]any{"type": "message", "channel": "D1", "channel_type": "im", "user": owner, "ts": ts, "text": "hello"}}
