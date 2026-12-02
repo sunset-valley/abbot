@@ -64,6 +64,18 @@ function readDiscuss(): boolean {
   }
 }
 
+const FILTER_KEY = "bot.mail.filter";
+
+type Filter = "all" | "unread";
+
+function readFilter(): Filter {
+  try {
+    return localStorage.getItem(FILTER_KEY) === "unread" ? "unread" : "all";
+  } catch {
+    return "all";
+  }
+}
+
 const key = (m: { connection_id: string; id: string }) =>
   `${m.connection_id}/${m.id}`;
 
@@ -101,6 +113,18 @@ export function MailPage({ account, open }: { account: string; open: string }) {
       // The choice just won't stick.
     }
   }
+  // All mail or only unread; it stays as left.
+  const [filter, setFilterState] = useState<Filter>(readFilter);
+  const unreadOnly = filter === "unread";
+  function setFilter(next: Filter) {
+    if (next === filter) return;
+    setFilterState(next);
+    try {
+      localStorage.setItem(FILTER_KEY, next);
+    } catch {
+      // The choice just won't stick.
+    }
+  }
   // Checked messages, by connection/id.
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -113,6 +137,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
       const data = await api.mailInbox({
         connection: account || undefined,
         limit: Math.min(MAX_RELOAD, Math.max(PAGE, shown.current)),
+        unread: unreadOnly,
       });
       setInbox(data);
       setError("");
@@ -123,7 +148,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
           : errorMessage(e),
       );
     }
-  }, [account]);
+  }, [account, unreadOnly]);
 
   useEffect(() => {
     shown.current = PAGE;
@@ -187,6 +212,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
         connection: account || undefined,
         before: last.received_at,
         limit: PAGE,
+        unread: unreadOnly,
       });
       shown.current = inbox.messages.length + page.messages.length;
       setInbox({
@@ -265,11 +291,22 @@ export function MailPage({ account, open }: { account: string; open: string }) {
     }
   }
 
-  const sel = selected
+  const found = selected
     ? messages.find(
         (m) => m.id === selected.id && m.connection_id === selected.conn,
       )
     : undefined;
+  // Under "Unread", reading the open email drops it from the list on the
+  // next reload; the preview keeps what it last knew of it.
+  const lastSel = useRef<InboxMessage | undefined>(undefined);
+  if (found) lastSel.current = found;
+  const sel =
+    found ??
+    (selected &&
+    lastSel.current?.id === selected.id &&
+    lastSel.current.connection_id === selected.conn
+      ? lastSel.current
+      : undefined);
 
   // The preview shows a message through a one-item mail card.
   const card: Card | null = (() => {
@@ -422,6 +459,18 @@ export function MailPage({ account, open }: { account: string; open: string }) {
                 ` · next check in ${Math.max(1, Math.round((new Date(inbox.next_poll_at).getTime() - now) / 60000))} min`}
             </span>
           </div>
+          <div className="seg mail-filter" role="tablist" aria-label="Show">
+            {(["all", "unread"] as const).map((f) => (
+              <button
+                key={f}
+                role="tab"
+                aria-selected={filter === f}
+                onClick={() => setFilter(f)}
+              >
+                {f === "all" ? "All" : "Unread"}
+              </button>
+            ))}
+          </div>
           <button
             className="ghost"
             onClick={() => void refresh()}
@@ -537,9 +586,11 @@ export function MailPage({ account, open }: { account: string; open: string }) {
           )}
           {inbox && accounts.length > 0 && messages.length === 0 && (
             <p className="meta small mail-msg">
-              {polled
-                ? "The inbox is empty."
-                : "Mail shows here after the first check."}
+              {unreadOnly
+                ? "No unread mail."
+                : polled
+                  ? "The inbox is empty."
+                  : "Mail shows here after the first check."}
             </p>
           )}
           {!inbox && !error && <p className="meta small mail-msg">Loading…</p>}
@@ -625,7 +676,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
 
       {selected && card && (
         <MailPreview
-          key={`${selected.conn}/${selected.id}`}
+          key={`preview:${selected.conn}/${selected.id}`}
           card={card}
           id={selected.id}
           onClose={() => setSelected(null)}
@@ -666,7 +717,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
       )}
       {selected && discuss && (
         <MailDiscussion
-          key={`${selected.conn}/${selected.id}`}
+          key={`discuss:${selected.conn}/${selected.id}`}
           conn={selected.conn}
           messageId={selected.id}
           account={card?.account ?? ""}

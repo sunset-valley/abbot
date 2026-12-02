@@ -17,6 +17,7 @@ import { Composer } from "./Composer";
 import { confirmDialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { MessageView } from "./MessageView";
+import { useResizablePane } from "./ResizablePane";
 
 // The mail app's discussion column: a conversation with the mail agent (set
 // in Apps → Email) about the open email's thread, one per thread; the first
@@ -58,7 +59,12 @@ export function MailDiscussion({
   const [tools, setTools] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
-  const columnRef = useRef<HTMLElement>(null);
+  // The column is as wide as the owner last dragged it, in this browser.
+  const pane = useResizablePane({
+    storageKey: "bot.mail.discuss.ratio",
+    minPx: 320,
+    label: "Resize discussion",
+  });
   const stick = useRef(true);
 
   // Agents are matched at render, so a refresh of the agent list does not
@@ -205,16 +211,17 @@ export function MailDiscussion({
 
   return (
     <aside
-      ref={columnRef}
-      className="mail-discuss"
+      ref={pane.paneRef}
+      className={pane.dragging ? "mail-discuss resizing" : "mail-discuss"}
       aria-label="Discuss this email"
-      style={style}
+      style={{ ...style, ...pane.style }}
       // Escape stays here: the email's pane closes on it, which would
       // take the draft with it.
       onKeyDown={(e) => {
         if (e.key === "Escape") e.stopPropagation();
       }}
     >
+      {pane.handle}
       <header className="mail-discuss-head">
         {agent ? (
           <AgentAvatar agent={agent} size={24} />
