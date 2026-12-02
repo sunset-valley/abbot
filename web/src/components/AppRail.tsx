@@ -8,7 +8,6 @@ const ITEMS: { key: Section; label: string; icon: IconName }[] = [
   { key: "chat", label: "Chat", icon: "message" },
   { key: "mail", label: "Mail", icon: "mail" },
   { key: "routines", label: "Routines", icon: "clock" },
-  { key: "apps", label: "Apps", icon: "apps" },
 ];
 
 /** The far-left column of sections; a tab bar along the bottom on phones. */
