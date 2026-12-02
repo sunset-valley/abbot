@@ -38,11 +38,45 @@ type remoteFile struct {
 	SHA256 string `json:"sha256"`
 }
 
+// retryDelays spaces the retries of a request that failed on the way to the
+// server (a TLS handshake timeout, a reset connection, a 502 from the proxy
+// while the server restarts): such blips are common on a home network and
+// pass in seconds, and failing the whole turn for one is worse than waiting.
+var retryDelays = []time.Duration{time.Second, 3 * time.Second, 8 * time.Second}
+
 func (c *Client) do(ctx context.Context, method, base, suffix string, body io.Reader) (*http.Response, error) {
+	// Every file API call is idempotent (GET, PUT of a whole file, DELETE),
+	// so it can be sent again as long as its body can be rewound.
+	seeker, _ := body.(io.Seeker)
+	start := int64(0)
+	if seeker != nil {
+		start, _ = seeker.Seek(0, io.SeekCurrent)
+	}
+	for attempt := 0; ; attempt++ {
+		res, transient, err := c.once(ctx, method, base, suffix, body)
+		if err == nil || !transient || attempt >= len(retryDelays) || (body != nil && seeker == nil) {
+			return res, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(retryDelays[attempt]):
+		}
+		if seeker != nil {
+			if _, serr := seeker.Seek(start, io.SeekStart); serr != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
+// once sends one request; transient reports whether the failure is worth
+// another try.
+func (c *Client) once(ctx context.Context, method, base, suffix string, body io.Reader) (*http.Response, bool, error) {
 	u := strings.TrimRight(c.ServerURL, "/") + base + suffix
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	hc := c.HTTP
@@ -51,14 +85,15 @@ func (c *Client) do(ctx context.Context, method, base, suffix string, body io.Re
 	}
 	res, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, ctx.Err() == nil, err
 	}
 	if res.StatusCode >= 300 && !(method == http.MethodDelete && res.StatusCode == http.StatusNotFound) {
 		defer res.Body.Close()
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
-		return nil, fmt.Errorf("%s %s: %s %s", method, suffix, res.Status, strings.TrimSpace(string(msg)))
+		transient := res.StatusCode == http.StatusBadGateway || res.StatusCode == http.StatusServiceUnavailable || res.StatusCode == http.StatusGatewayTimeout
+		return nil, transient, fmt.Errorf("%s %s: %s %s", method, suffix, res.Status, strings.TrimSpace(string(msg)))
 	}
-	return res, nil
+	return res, false, nil
 }
 
 // GetJSON reads a JSON document from the daemon API.
