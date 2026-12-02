@@ -893,7 +893,11 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 		}
 		d.release(t)
 	}
-	d.tasksAfterTurn(ctx, t, "")
+	reply := msg.Body
+	if passed {
+		reply = "" // a pass is no result
+	}
+	d.tasksAfterTurn(ctx, t, "", reply)
 	if err == nil && !passed {
 		d.routeAgentMentions(t, msg.Body)
 	}
@@ -961,7 +965,7 @@ func (d *Dispatcher) fail(t *turn, status, reason string) {
 	if reason == "" {
 		reason = "The reply was stopped."
 	}
-	d.tasksAfterTurn(ctx, t, reason)
+	d.tasksAfterTurn(ctx, t, reason, "")
 }
 
 // release forgets a finished turn and starts the next one if a mention

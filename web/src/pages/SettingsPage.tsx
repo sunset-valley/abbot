@@ -291,10 +291,11 @@ function lastSeen(iso: string): string {
 /** Where each provider's CLI is installed from. */
 const INSTALL_URLS: Record<string, string> = {
   opencode: "https://opencode.ai/docs/",
+  agy: "https://antigravity.google/",
 };
 
 /** The agent CLIs the server accepts. */
-const PROVIDERS = ["opencode"];
+const PROVIDERS = ["opencode", "agy"];
 
 /** A CLI's version line without terminal color codes. */
 function cleanVersion(v: string): string {
@@ -688,11 +689,14 @@ function MemorySection() {
             style={{ width: 240 }}
           >
             <option value="">No librarian (memory off)</option>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({a.provider})
-              </option>
-            ))}
+            {/* The librarian runs unattended, which agy's terms rule out. */}
+            {agents
+              .filter((a) => a.provider !== "agy")
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({a.provider})
+                </option>
+              ))}
           </select>
         </div>
         <div className="group-row wrap">
@@ -1630,6 +1634,13 @@ function AgentForm({
           </select>
         </label>
       </div>
+      {provider === "agy" && (
+        <p className="muted">
+          agy agents can read and write files and search the web, but have no
+          Abbot tools: no room notes, task updates, routine state, browser or
+          connections. A task's result is the agent's reply.
+        </p>
+      )}
       <label className="field">
         Instructions
         <textarea

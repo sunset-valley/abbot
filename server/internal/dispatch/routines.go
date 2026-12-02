@@ -736,8 +736,10 @@ func RoutinePrompt(agent store.Agent, room store.Room, r store.Routine, schedule
 		"If you found nothing new and changed nothing, reply with exactly " + NothingNew + " and nothing else. " +
 		"If you did something (sent, published, filed or removed items), say so in a sentence instead of " + NothingNew + ".\n")
 	b.WriteString("Your working directory holds the conversation's shared files; refer to files by their relative path.\n")
-	b.WriteString("Before you reply, save what the next run needs to tell what is new (what you reported, item IDs, a date; at most 2000 characters) " +
-		"in the state field of the routine_update tool.\n")
+	if BotTools(agent.Provider) {
+		b.WriteString("Before you reply, save what the next run needs to tell what is new (what you reported, item IDs, a date; at most 2000 characters) " +
+			"in the state field of the routine_update tool.\n")
+	}
 	if p := strings.TrimSpace(agent.SystemPrompt); p != "" {
 		b.WriteString("\nYour instructions:\n" + p + "\n")
 	}

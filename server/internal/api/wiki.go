@@ -406,6 +406,10 @@ func (s *server) wikiSetLibrarian(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "AGENT_NOT_FOUND", "no such agent")
 			return
 		}
+		if !dispatch.LibrarianProvider(agent.Provider) {
+			writeError(w, http.StatusBadRequest, "INVALID_PROVIDER", "the librarian runs unattended, which agy's terms forbid; choose an OpenCode agent")
+			return
+		}
 		// The librarian only does system work, so it must not be anyone's
 		// room member.
 		if n, err := s.Store.AgentRoomCount(r.Context(), agent.ID); err != nil {
