@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { InboxMessage, MailInbox } from "../api";
+import type { InboxMessage, MailInbox, MailSearch } from "../api";
 import { senderName } from "../components/MailPreview";
 import { ago, MailPage } from "./MailPage";
 
@@ -114,21 +114,70 @@ test("shows every inbox together, then one account", async () => {
   );
 });
 
-test("the search box filters the loaded mail locally", async () => {
-  const calls = mockFetch();
+test("the search box asks Gmail, filtering the loaded mail meanwhile", async () => {
+  const calls: string[] = [];
+  const fn = vi.fn(async (url: string) => {
+    calls.push(url);
+    if (url.includes("cursor=next")) {
+      const res: MailSearch = {
+        messages: [
+          msg("a2", "c1", "me@example.com", {
+            subject: "Older quarterly",
+            in_inbox: false,
+          }),
+        ],
+        more: false,
+        failed: [],
+      };
+      return new Response(JSON.stringify(res), { status: 200 });
+    }
+    if (url.startsWith("/api/mail/search")) {
+      const res: MailSearch = {
+        messages: [
+          msg("a1", "c2", "work@example.com", {
+            subject: "Old quarterly report",
+            in_inbox: false,
+          }),
+          msg("s1", "c1", "me@example.com", {
+            subject: "Quarterly reply",
+            in_inbox: false,
+            sent: true,
+          }),
+        ],
+        cursor: "next",
+        more: true,
+        failed: [],
+      };
+      return new Response(JSON.stringify(res), { status: 200 });
+    }
+    if (url.startsWith("/api/mail"))
+      return new Response(JSON.stringify(inbox()), { status: 200 });
+    return new Response("{}", { status: 200 });
+  });
+  vi.stubGlobal("fetch", fn);
   render(<MailPage account="" open="" />);
   await screen.findByText("Subject m1");
-  const before = calls.length;
-  const box = screen.getByRole("searchbox", { name: "Search loaded mail" });
-  // Every word must match, in any field, ignoring case.
+  const box = screen.getByRole("searchbox", { name: "Search all mail" });
+  // Every word must match, in any field, ignoring case, until Gmail answers.
   fireEvent.change(box, { target: { value: "quarterly WORK" } });
   expect(screen.queryByText("Subject m1")).toBeNull();
   expect(screen.getByText("Quarterly")).toBeTruthy();
-  fireEvent.change(box, { target: { value: "nothing like this" } });
-  expect(screen.getByText(/No loaded mail matches/)).toBeTruthy();
+  // Then Gmail's results, with where each one is.
+  await screen.findByText("Old quarterly report");
+  expect(screen.queryByText("Quarterly")).toBeNull();
+  expect(screen.getByText("Archived")).toBeTruthy();
+  expect(screen.getByText("Sent")).toBeTruthy();
+  const searches = calls.filter((c) => c.startsWith("/api/mail/search"));
+  expect(searches).toEqual(["/api/mail/search?q=quarterly+WORK"]);
+  // The next page follows the cursor.
+  fireEvent.click(screen.getByRole("button", { name: "More results" }));
+  await screen.findByText("Older quarterly");
+  expect(screen.queryByRole("button", { name: "More results" })).toBeNull();
+  // Esc goes back to the inbox.
   fireEvent.keyDown(box, { key: "Escape" });
   expect(screen.getByText("Subject m1")).toBeTruthy();
-  expect(calls.length).toBe(before);
+  expect(screen.queryByText("Old quarterly report")).toBeNull();
+  expect(screen.queryByText("Older quarterly")).toBeNull();
 });
 
 test("a refresh the server refuses says when to try again", async () => {
