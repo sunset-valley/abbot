@@ -676,7 +676,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
 
       {selected && card && (
         <MailPreview
-          key={`${selected.conn}/${selected.id}`}
+          key={`preview:${selected.conn}/${selected.id}`}
           card={card}
           id={selected.id}
           onClose={() => setSelected(null)}
@@ -717,7 +717,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
       )}
       {selected && discuss && (
         <MailDiscussion
-          key={`${selected.conn}/${selected.id}`}
+          key={`discuss:${selected.conn}/${selected.id}`}
           conn={selected.conn}
           messageId={selected.id}
           account={card?.account ?? ""}
