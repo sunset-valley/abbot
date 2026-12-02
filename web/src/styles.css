@@ -5323,6 +5323,14 @@ button.mail-box.on .mail-count {
   display: none;
 }
 
+.mail-filter {
+  flex: none;
+}
+
+.mail-filter button {
+  padding: 0 10px;
+}
+
 .mail-msg {
   margin: 10px 14px;
 }

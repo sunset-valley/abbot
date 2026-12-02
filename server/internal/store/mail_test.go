@@ -91,12 +91,15 @@ func TestInboxMail(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	all, err := s.InboxMail(ctx, "", time.Time{}, 10)
+	all, err := s.InboxMail(ctx, "", time.Time{}, 10, false)
 	if err != nil || ids(all) != "a1,b1,b2" || all[1].BodyText != "" {
 		t.Fatalf("all: %s %v", ids(all), err)
 	}
-	if got, _ := s.InboxMail(ctx, b.ID, all[1].ReceivedAt, 10); ids(got) != "b2" {
+	if got, _ := s.InboxMail(ctx, b.ID, all[1].ReceivedAt, 10, false); ids(got) != "b2" {
 		t.Fatalf("b before b1: %s", ids(got))
+	}
+	if got, _ := s.InboxMail(ctx, "", time.Time{}, 10, true); ids(got) != "a1,b2" {
+		t.Fatalf("unread only: %s", ids(got))
 	}
 	if n, _ := s.InboxUnread(ctx); n[a.ID] != 1 || n[b.ID] != 1 {
 		t.Fatalf("unread %v", n)

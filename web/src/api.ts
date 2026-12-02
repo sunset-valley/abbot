@@ -905,10 +905,16 @@ export const api = {
       message_ids: ids,
     }),
   mailInbox: (
-    opts: { connection?: string; before?: string; limit?: number } = {},
+    opts: {
+      connection?: string;
+      before?: string;
+      limit?: number;
+      unread?: boolean;
+    } = {},
   ) => {
     const q = new URLSearchParams();
     if (opts.connection) q.set("connection", opts.connection);
+    if (opts.unread) q.set("unread", "1");
     if (opts.before) q.set("before", opts.before);
     if (opts.limit) q.set("limit", String(opts.limit));
     const qs = q.toString();

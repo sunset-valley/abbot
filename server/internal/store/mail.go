@@ -363,11 +363,17 @@ const inboxColumns = `connection_id, id, thread_id, received_at, sender, recipie
 // inboxWhere matches cached messages labeled INBOX (labels is a JSON array).
 const inboxWhere = `labels LIKE '%"INBOX"%'`
 
+// unreadWhere matches cached messages labeled UNREAD.
+const unreadWhere = `labels LIKE '%"UNREAD"%'`
+
 // InboxMail returns cached inbox messages received before a time (any
 // time when zero), newest first, at most limit, without their bodies. An
-// empty connID means every connection.
-func (s *Store) InboxMail(ctx context.Context, connID string, before time.Time, limit int) ([]MailMessage, error) {
+// empty connID means every connection; unreadOnly keeps only unread ones.
+func (s *Store) InboxMail(ctx context.Context, connID string, before time.Time, limit int, unreadOnly bool) ([]MailMessage, error) {
 	q := `SELECT ` + inboxColumns + ` FROM gmail_messages WHERE ` + inboxWhere
+	if unreadOnly {
+		q += ` AND ` + unreadWhere
+	}
 	var args []any
 	if connID != "" {
 		q += ` AND connection_id = ?`
@@ -398,7 +404,7 @@ func (s *Store) InboxMail(ctx context.Context, connID string, before time.Time, 
 // InboxUnread counts unread cached inbox messages by connection.
 func (s *Store) InboxUnread(ctx context.Context) (map[string]int, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT connection_id, COUNT(*) FROM gmail_messages WHERE `+inboxWhere+
-		` AND labels LIKE '%"UNREAD"%' GROUP BY connection_id`)
+		` AND `+unreadWhere+` GROUP BY connection_id`)
 	if err != nil {
 		return nil, err
 	}
