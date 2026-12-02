@@ -136,6 +136,7 @@ export function Composer({
   comments = [],
   onRemoveComment,
   onSent,
+  dropZone,
 }: {
   agents: Agent[];
   /**
@@ -156,6 +157,11 @@ export function Composer({
   onRemoveComment?: (id: string) => void;
   /** Called after a send succeeds. */
   onSent?: () => void;
+  /**
+   * The element that takes dropped files for this composer, such as the
+   * whole conversation column. Defaults to the composer box alone.
+   */
+  dropZone?: React.RefObject<HTMLElement | null>;
 }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -233,20 +239,45 @@ export function Composer({
   }
 
   const [dragging, setDragging] = useState(false);
-  const hasFiles = (e: React.DragEvent) =>
-    canAttach && Array.from(e.dataTransfer.types).includes("Files");
-  function onDragOver(e: React.DragEvent<HTMLDivElement>) {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-    setDragging(true);
-  }
-  function onDrop(e: React.DragEvent<HTMLDivElement>) {
-    setDragging(false);
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    stage(e.dataTransfer.files);
-  }
+  const box = useRef<HTMLDivElement>(null);
+  // The listeners are attached once; they read the latest stage and canAttach.
+  const dropState = useRef({ stage, canAttach });
+  dropState.current = { stage, canAttach };
+  useEffect(() => {
+    const zone = dropZone?.current ?? box.current;
+    if (!zone) return;
+    const hasFiles = (e: DragEvent) =>
+      dropState.current.canAttach && !!e.dataTransfer?.types.includes("Files");
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!zone.contains(e.relatedTarget as Node | null)) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      setDragging(false);
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dropState.current.stage(e.dataTransfer!.files);
+    };
+    // A drag that ends anywhere else (or is cancelled) clears the highlight.
+    const end = () => setDragging(false);
+    zone.addEventListener("dragover", over);
+    zone.addEventListener("dragleave", leave);
+    zone.addEventListener("drop", drop);
+    window.addEventListener("drop", end);
+    window.addEventListener("dragend", end);
+    return () => {
+      zone.removeEventListener("dragover", over);
+      zone.removeEventListener("dragleave", leave);
+      zone.removeEventListener("drop", drop);
+      window.removeEventListener("drop", end);
+      window.removeEventListener("dragend", end);
+    };
+  }, [dropZone]);
 
   const query = dm ? null : mentionQuery(text, caret);
   const body = compose(text, comments, agents, dm);
@@ -379,13 +410,8 @@ export function Composer({
         </ul>
       )}
       <div
+        ref={box}
         className={dragging ? "composer-box dropping" : "composer-box"}
-        onDragOver={onDragOver}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-            setDragging(false);
-        }}
-        onDrop={onDrop}
       >
         {staged.length > 0 && (
           <ul className="attach-tray" aria-label="Files to send">
