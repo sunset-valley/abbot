@@ -105,13 +105,30 @@ test("shows every inbox together, then one account", async () => {
   const { rerender } = render(<MailPage account="" open="" />);
   await screen.findByText("Subject m1");
   expect(screen.getByText("Quarterly")).toBeTruthy();
-  expect(screen.getByText(/Checked 2 min ago/)).toBeTruthy();
+  expect(screen.getByText(/Synced 2m ago/)).toBeTruthy();
   // Each account's short name tags its mail in the combined view.
   expect(screen.getAllByText("work").length).toBeGreaterThan(0);
   rerender(<MailPage account="c2" open="" />);
   await waitFor(() =>
     expect(calls.some((c) => c.includes("connection=c2"))).toBe(true),
   );
+});
+
+test("the search box filters the loaded mail locally", async () => {
+  const calls = mockFetch();
+  render(<MailPage account="" open="" />);
+  await screen.findByText("Subject m1");
+  const before = calls.length;
+  const box = screen.getByRole("searchbox", { name: "Search loaded mail" });
+  // Every word must match, in any field, ignoring case.
+  fireEvent.change(box, { target: { value: "quarterly WORK" } });
+  expect(screen.queryByText("Subject m1")).toBeNull();
+  expect(screen.getByText("Quarterly")).toBeTruthy();
+  fireEvent.change(box, { target: { value: "nothing like this" } });
+  expect(screen.getByText(/No loaded mail matches/)).toBeTruthy();
+  fireEvent.keyDown(box, { key: "Escape" });
+  expect(screen.getByText("Subject m1")).toBeTruthy();
+  expect(calls.length).toBe(before);
 });
 
 test("a refresh the server refuses says when to try again", async () => {
@@ -149,8 +166,8 @@ test("helpers", () => {
   expect(senderName("dee@example.com")).toBe("dee@example.com");
   const now = Date.parse("2026-12-02T10:00:00Z");
   expect(ago("2026-12-02T09:59:50Z", now)).toBe("just now");
-  expect(ago("2026-12-02T09:55:00Z", now)).toBe("5 min ago");
-  expect(ago("2026-12-02T07:00:00Z", now)).toBe("3 h ago");
+  expect(ago("2026-12-02T09:55:00Z", now)).toBe("5m ago");
+  expect(ago("2026-12-02T07:00:00Z", now)).toBe("3h ago");
 });
 
 test("select all, then mark read and flag across accounts", async () => {
