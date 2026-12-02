@@ -115,6 +115,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [menu]);
+  /** The conversation column, where dropped files go to the composer. */
+  const conversationRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const restoring = useRef(true);
@@ -503,7 +505,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   return (
     <div className="room">
       <div className="room-body">
-        <div className="conversation" style={tintStyle}>
+        <div className="conversation" style={tintStyle} ref={conversationRef}>
           <header className="room-head">
             <span className="head-left" />
             <div className="title-wrap" ref={menuRef}>
@@ -735,6 +737,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 onSent={() => setComments([])}
                 dm={dm}
                 roomName={room.name}
+                dropZone={conversationRef}
               />
             )}
           </div>
