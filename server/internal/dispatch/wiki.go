@@ -16,6 +16,13 @@ import (
 // MetaLibrarian is the meta key holding the librarian agent's ID.
 const MetaLibrarian = "librarian_agent_id"
 
+// LibrarianProvider reports whether an agent on this provider may be the
+// librarian. The librarian runs unattended in the background, which agy's
+// terms forbid outright on consumer plans (docs/antigravity-limits.md).
+func LibrarianProvider(provider string) bool { return provider != "agy" }
+
+const errLibrarianProvider = "The librarian can't run on agy; choose an OpenCode agent."
+
 // EventWikiChanged tells clients to refresh the wiki and its job list.
 const EventWikiChanged = "wiki.changed"
 
@@ -137,6 +144,9 @@ func (d *Dispatcher) wikiTick(ctx context.Context, running *turn, cfg WikiConfig
 	if err != nil {
 		return "The librarian agent no longer exists."
 	}
+	if !LibrarianProvider(agent.Provider) {
+		return errLibrarianProvider
+	}
 	d.mu.Lock()
 	conn := d.conns[agent.ComputerID]
 	d.mu.Unlock()
@@ -210,6 +220,9 @@ func (d *Dispatcher) WikiTidy(ctx context.Context) string {
 	agent, err := d.store.GetAgent(ctx, librarian)
 	if err != nil {
 		return "The librarian agent no longer exists."
+	}
+	if !LibrarianProvider(agent.Provider) {
+		return errLibrarianProvider
 	}
 	d.mu.Lock()
 	conn := d.conns[agent.ComputerID]

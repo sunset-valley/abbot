@@ -562,6 +562,24 @@ func TestRoomBrowsers(t *testing.T) {
 	}
 }
 
+// TestAgyAgent: agents may run on agy, but the librarian, which runs
+// unattended, may not.
+func TestAgyAgent(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, _ := e.pairAndConnect()
+	var a store.Agent
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Gem", "provider": "agy"}, &a); code != 201 || a.Provider != "agy" {
+		t.Fatalf("create agy agent: %d %+v", code, a)
+	}
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Cx", "provider": "codex"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("unknown provider: %d", code)
+	}
+	if code := e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": a.ID}, nil); code != http.StatusBadRequest {
+		t.Fatalf("agy librarian: %d", code)
+	}
+}
+
 func TestWikiIngest(t *testing.T) {
 	e := newEnv(t, "")
 	e.login()

@@ -658,7 +658,7 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			if !m.DM {
 				if roomDir, ok := d.syncRoomMemory(turnCtx, client, m.RoomID); ok {
 					req.ExtraDirs = append(req.ExtraDirs, roomDir)
-					req.Prompt += roomMemoryLine(roomDir, m.Tools)
+					req.Prompt += roomMemoryLine(roomDir, m.Tools && provider.HasMCP(p.Name()))
 				}
 			}
 			if m.Tools {

@@ -23,7 +23,7 @@ execution, local models, voice, desktop app.
 | Direct message (DM) | The owner and one agent. Every owner message gets a reply; no `@` needed. One per agent. |
 | Room | The owner and several agents working on one thing. Agents reply when `@mentioned` or woken by a task. Has room memory and a task board. |
 | Computer | A machine that runs agents: the Mac mini, a laptop, a VPS. Runs the `botd` daemon, which reports which providers are installed and logged in. |
-| Provider | An agent CLI on a computer: `opencode` (the only one since 2026-11-30, see Providers). Detected by the daemon (installed, version, logged in, models). |
+| Provider | An agent CLI on a computer: `opencode`, or `agy` (Antigravity, re-added 2026-12-02 at the owner's risk, see Providers). Detected by the daemon (installed, version, logged in, models). |
 | Agent | Belongs to one computer and always runs there. Name, avatar, system prompt, one provider of that computer, model. Has one DM and can join any room. Independent: own CLI sessions, own process, own memory; shares the computer's agent Chrome. |
 | Message | Author (owner, agent or system), text, attachments, timestamp, source (web/slack). |
 | Turn | One agent run triggered by a message or a task; streams output into one message. |
@@ -131,13 +131,15 @@ Events: `text_delta`, `tool_use` (name + short summary), `file_changed`,
 | Provider | Invocation (to verify while building) | Tool limits |
 | --- | --- | --- |
 | OpenCode | `opencode run --standalone --format json --agent abbot -m <provider/model>[#variant] -s <id>`, the agent and the browser and `bot` MCP servers given per run in `OPENCODE_CONFIG_CONTENT` (checked with opencode 2.4.3) | the per-run `abbot` agent denies every tool (`*`) and then allows only file reads/edits, web fetch/search, reads outside the room folder (`external_directory`), the turn's own MCP servers' tools (`<server>_*`) and `execute` (code mode, which calls them) when it has any; edits to `../*` and `/*` and `shell` stay denied, so writes stay in the room folder and subagents, skills, image/video generation and OpenCode's session and worktree tools are off (except `worktree_remove`, which OpenCode gates by the edit rules); `.env` reads keep OpenCode's default ask, which a run refuses. `mcp.use` policies block every MCP server but the turn's own. `--standalone` gives each run a private server so the per-run config applies; the owner's own OpenCode providers and models still load, but not their MCP servers. New sessions are created `--archived`. Usage is summed over `step_finish` events |
+| agy | `agy acp --disable-telemetry --agent abbot`, one process per turn, over the Agent Client Protocol: `session/new` or `session/resume` (`session/load` on older agy), `session/set_model`, the `thought_level` option, `session/prompt` (checked with agy 1.5.22) | botd writes the `abbot` agent to `~/.bot/agy/.agents/agents/abbot/agent.md` (botd's home) (`inheritCustomizations: false`, `tools: [read_file, write_file, edit_file, search_web]`) and adds that folder to the session. agy 1.5.22 gives a custom agent with a tool list no MCP tools, and naming servers in it makes agy silently run its default agent with every tool, so **agy turns get no MCP servers**: no room notes, tasks, routine state or browser, and the prompts leave those tools out. botd answers every permission request: reads and web search, writes inside the room folder and the agent's memory, nothing else. agy also always adds `manage_task`, which runs without asking but can only list, inspect or stop background tasks, and the agent has no tool that starts one. A task assigned to an agy agent is settled by its reply (`BLOCKED:` blocks it). A session whose slash commands are the default agent's (`goal`, `compact`, `browser`), or that lists none, is refused before the prompt. Turns run one at a time with 15–45 s between them; a Terms of Service 403 stops agy turns for an hour. agy agents cannot be the librarian |
 
 Each CLI uses the owner's own login on that computer; the server stores no API
 keys. The Antigravity (agy), Claude Code and Codex providers were removed on
 2026-11-30: their consumer subscriptions do not allow being driven by
 another app, and an Antigravity account can be suspended for it (see
 [antigravity-limits.md](antigravity-limits.md)). The owner uses an OpenCode
-Go subscription instead.
+Go subscription. On 2026-12-02 the owner asked for agy back over ACP and
+accepted that risk; botd paces agy turns and the librarian stays on OpenCode.
 
 ## Agent independence
 

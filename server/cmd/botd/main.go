@@ -241,7 +241,7 @@ func run() error {
 		Pairing:    pairing,
 		Home:       home,
 		Version:    version.Version,
-		Providers:  []provider.Provider{provider.OpenCode{}},
+		Providers:  []provider.Provider{provider.OpenCode{}, provider.Agy{Home: home}},
 		Logger:     logger,
 		Executable: exe,
 	}

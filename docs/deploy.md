@@ -95,7 +95,9 @@ The refresh token is kept in the database, so treat backups as secrets.
 1. Build it: `make build` (or copy `bin/botd` from another Mac with the same
    CPU type). Put it somewhere stable, for example `~/.local/bin/botd`.
 2. Install OpenCode and sign in (`opencode auth login`, OpenCode Go) as the
-   same macOS user.
+   same macOS user. For agy agents, also install Antigravity's `agy` and sign in by
+   running `agy` once. agy updates itself; run `agy mcp remove bot-browser`
+   if an old botd registered that server globally.
 3. In the web app, Settings → Generate pairing code, then run the command it
    shows: `botd pair https://bot.ihugo.cc <code>`.
 4. `botd install` registers a launchd user agent: it starts at login, restarts

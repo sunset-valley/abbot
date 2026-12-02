@@ -233,8 +233,13 @@ func (d *Dispatcher) taskPrompt(ctx context.Context, t *turn, room store.Room, a
 			fmt.Fprintf(&b, "Result of #%d %s (by %s): %s\n", n, dep.Title, assigneeLabel(dep, names), strings.TrimSpace(dep.Result))
 		}
 	}
-	b.WriteString("When you finish a task, call task_update with status done and a short result naming any files you made; " +
-		"if you cannot do it, set status blocked and say why in the result.\n")
+	if BotTools(agent.Provider) {
+		b.WriteString("When you finish a task, call task_update with status done and a short result naming any files you made; " +
+			"if you cannot do it, set status blocked and say why in the result.\n")
+	} else {
+		b.WriteString("Your reply is the task's result: say briefly what you did and name any files you made. " +
+			"If you cannot do it, start your reply with " + blockedPrefix + " and say why.\n")
+	}
 	return b.String()
 }
 
@@ -258,9 +263,21 @@ func (d *Dispatcher) agentNames(ctx context.Context) map[string]string {
 	return out
 }
 
+// BotTools reports whether agents on the provider get Abbot's tools (room
+// notes, tasks, routines, connections, the browser). botd gives agy turns
+// none, so their prompts leave those tools out and their reply settles
+// their tasks.
+func BotTools(provider string) bool { return provider != "agy" }
+
+// blockedPrefix starts the reply of an agent without task tools that cannot
+// do its task.
+const blockedPrefix = "BLOCKED:"
+
 // tasksAfterTurn handles the turn's tasks still marked doing: a failed turn
-// blocks them; a finished one says the agent did not update them.
-func (d *Dispatcher) tasksAfterTurn(ctx context.Context, t *turn, failure string) {
+// blocks them. After a finished one, an agent without task tools has its
+// reply taken as the result; any other agent is said not to have updated
+// them.
+func (d *Dispatcher) tasksAfterTurn(ctx context.Context, t *turn, failure, reply string) {
 	tasks, err := d.store.TurnTasks(ctx, t.id)
 	if err != nil {
 		return
@@ -280,11 +297,40 @@ func (d *Dispatcher) tasksAfterTurn(ctx context.Context, t *turn, failure string
 			}
 			continue
 		}
+		if !BotTools(agent.Provider) && d.settleByReply(ctx, t, task, reply) {
+			continue
+		}
 		d.postSystem(ctx, t.roomID, fmt.Sprintf("@%s finished without updating #%d.", agent.Name, task.Num))
 	}
 	if changed {
 		d.publishTasks(t.roomID)
 	}
+}
+
+// settleByReply marks the task done with the reply as its result, or
+// blocked when the reply starts with blockedPrefix. It reports whether the
+// task changed.
+func (d *Dispatcher) settleByReply(ctx context.Context, t *turn, task store.Task, reply string) bool {
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		return false
+	}
+	room, err := d.store.GetRoom(ctx, t.roomID)
+	if err != nil {
+		return false
+	}
+	status := store.TaskDone
+	if rest, ok := strings.CutPrefix(reply, blockedPrefix); ok {
+		status, reply = store.TaskBlocked, strings.TrimSpace(rest)
+	}
+	if r := []rune(reply); len(r) > maxTaskResult {
+		reply = string(r[:maxTaskResult-1]) + "…"
+	}
+	_, err = d.updateTask(ctx, room, task.Num, TaskPatch{Status: &status, Result: &reply}, t)
+	if err != nil {
+		d.logger.Warn("dispatch.task_settle_failed", "turn_id", t.id, "task", task.Num, "error", err)
+	}
+	return err == nil
 }
 
 // ---- Creating and updating tasks ----

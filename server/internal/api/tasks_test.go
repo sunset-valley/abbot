@@ -15,17 +15,18 @@ import (
 // taskEnv is a room with agents on one fake computer.
 type taskEnv struct {
 	*env
-	daemon *fakeDaemon
-	token  string
-	room   store.Room
-	agents map[string]store.Agent
+	daemon   *fakeDaemon
+	computer string
+	token    string
+	room     store.Room
+	agents   map[string]store.Agent
 }
 
 func newTaskEnv(t *testing.T, names ...string) *taskEnv {
 	e := newEnv(t, "")
 	e.login()
 	computerID, daemon := e.pairAndConnect()
-	te := &taskEnv{env: e, daemon: daemon, token: e.lastToken, agents: map[string]store.Agent{}}
+	te := &taskEnv{env: e, daemon: daemon, computer: computerID, token: e.lastToken, agents: map[string]store.Agent{}}
 	e.do("POST", "/api/rooms", map[string]string{"name": "Report"}, &te.room)
 	for _, n := range names {
 		var a store.Agent
@@ -179,6 +180,31 @@ func TestTaskTurnOutcomes(t *testing.T) {
 		t.Fatalf("blocked %+v", blocked)
 	}
 	te.waitBody("#1 is blocked")
+}
+
+// TestAgyTaskSettledByReply: an agy agent has no task tools, so its prompt
+// says its reply is the result, and the reply settles the task.
+func TestAgyTaskSettledByReply(t *testing.T) {
+	te := newTaskEnv(t)
+	var bea store.Agent
+	te.do("POST", "/api/agents", map[string]string{"computer_id": te.computer, "name": "Bea", "provider": "agy"}, &bea)
+	te.do("PUT", "/api/rooms/"+te.room.ID+"/agents/"+bea.ID, nil, nil)
+	te.do("POST", "/api/rooms/"+te.room.ID+"/tasks", map[string]any{"title": "Summarize", "assignee_id": bea.ID}, nil)
+	start := te.daemon.expectStart()
+	if strings.Contains(start.Prompt, "task_update") || !strings.Contains(start.Prompt, "Your reply is the task's result") {
+		t.Fatalf("prompt:\n%s", start.Prompt)
+	}
+	te.done(start.TurnID, "Wrote summary.md.")
+	if done := te.waitTask(1, store.TaskDone); done.Result != "Wrote summary.md." {
+		t.Fatalf("done %+v", done)
+	}
+
+	te.do("PATCH", "/api/rooms/"+te.room.ID+"/tasks/1", map[string]any{"status": "todo"}, nil)
+	start = te.daemon.expectStart()
+	te.done(start.TurnID, "BLOCKED: the source file is missing.")
+	if blocked := te.waitTask(1, store.TaskBlocked); blocked.Result != "the source file is missing." {
+		t.Fatalf("blocked %+v", blocked)
+	}
 }
 
 // TestRoomBudget: self-started turns pause at the cap until the owner

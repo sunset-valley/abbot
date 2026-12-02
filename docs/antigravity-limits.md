@@ -85,7 +85,9 @@
 
 ## 5. 对照 Abbot
 
-Abbot 的 agy provider(`server/internal/botd/provider/agy.go`)由 botd 接收服务器派发的 turn,然后 spawn 下面的命令:
+> 2026-12-02 更新:agy provider 在主人知情并接受风险后重新加入,改走 ACP。下面的表格是 11 月旧实现(`agy -p`)时的分析,保留作参考。现状:每个 turn 启动一次 `agy acp --disable-telemetry --agent abbot`;botd 自己的 `abbot` agent 只开放 read_file、write_file、edit_file、search_web,不接任何 MCP;agy turn 一次只跑一个,间隔 15–45 秒;收到 ToS 403 后暂停全部 agy turn 一小时;librarian 不能用 agy agent;routine 最短间隔 1 分钟,连续出错 3 次自动暂停。agent 之间 `@` 仍然可以唤醒 agy agent(红线 4、6 依旧存在)。
+
+旧实现中,Abbot 的 agy provider(`server/internal/botd/provider/agy.go`)由 botd 接收服务器派发的 turn,然后 spawn 下面的命令:
 
 ```
 agy -p --output-format stream-json --mode accept-edits --conversation … --settings …

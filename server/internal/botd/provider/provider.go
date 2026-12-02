@@ -1,4 +1,4 @@
-// Package provider runs the OpenCode CLI for botd and turns
+// Package provider runs the agent CLIs (OpenCode and agy) for botd and turns
 // their output into protocol events.
 package provider
 
