@@ -16,13 +16,16 @@ export function mentionQuery(text: string, caret: number): string | null {
 
 const nameChar = /[A-Za-z0-9_-]/;
 
+/** The @mentions that ask every agent in the room to reply. */
+const allNames = ["all", "everyone", "所有人"];
+
 /**
- * Whether body @mentions one of the agents, matched like the server does:
- * at each "@" the longest agent name that follows, ignoring case.
+ * Whether body @mentions one of the agents, or everyone with @all, matched
+ * like the server does: at each "@" the longest agent name that follows,
+ * ignoring case.
  */
 export function mentionsAny(body: string, agents: Agent[]): boolean {
-  const names = agents
-    .map((a) => a.name.toLowerCase())
+  const names = [...agents.map((a) => a.name.toLowerCase()), ...allNames]
     .filter(Boolean)
     .sort((a, b) => b.length - a.length);
   const lower = body.toLowerCase();
@@ -250,19 +253,20 @@ export function Composer({
   const canSend = body !== "" || staged.length > 0;
   const unaddressed =
     !dm && agents.length > 0 && canSend && !mentionsAny(body, agents);
-  const suggestions = useMemo(
-    () =>
-      query === null
-        ? []
-        : agents.filter((a) =>
-            a.name.toLowerCase().startsWith(query.toLowerCase()),
-          ),
-    [agents, query],
-  );
+  // Suggestions for the @mention at the caret: "all" (every agent must
+  // reply) when the room has more than one agent, then matching agents.
+  const suggestions = useMemo((): (Agent | null)[] => {
+    if (query === null) return [];
+    const q = query.toLowerCase();
+    const matching = agents.filter((a) => a.name.toLowerCase().startsWith(q));
+    return agents.length > 1 && "all".startsWith(q)
+      ? [null, ...matching]
+      : matching;
+  }, [agents, query]);
 
-  function pick(agent: Agent) {
+  function pick(agent: Agent | null) {
     const start = caret - (query?.length ?? 0) - 1;
-    const before = `${text.slice(0, start)}@${agent.name} `;
+    const before = `${text.slice(0, start)}@${agent ? agent.name : "all"} `;
     const next = before + text.slice(caret);
     setText(next);
     setActive(0);
@@ -323,7 +327,11 @@ export function Composer({
       {suggestions.length > 0 && (
         <ul className="mentions" role="listbox">
           {suggestions.map((a, i) => (
-            <li key={a.id} role="option" aria-selected={i === active}>
+            <li
+              key={a?.id ?? "@all"}
+              role="option"
+              aria-selected={i === active}
+            >
               <button
                 type="button"
                 onMouseDown={(e) => {
@@ -331,9 +339,17 @@ export function Composer({
                   pick(a);
                 }}
               >
-                <AgentAvatar agent={a} size={26} />
-                <span>@{a.name}</span>
-                <span className="meta">{a.provider}</span>
+                {a ? (
+                  <AgentAvatar agent={a} size={26} />
+                ) : (
+                  <span className="mention-all" aria-hidden="true">
+                    @
+                  </span>
+                )}
+                <span>@{a ? a.name : "all"}</span>
+                <span className="meta">
+                  {a ? a.provider : "every agent replies"}
+                </span>
               </button>
             </li>
           ))}
@@ -461,13 +477,13 @@ export function Composer({
         </button>
       </div>
       <div
-        className={`composer-note${error ? " error" : unaddressed ? " warn" : ""}`}
+        className={`composer-note${error ? " error" : ""}`}
         aria-live="polite"
       >
         {error
           ? error
           : unaddressed
-            ? "No @mention: no agent will reply to this."
+            ? "No @mention: agents reply only if it concerns them. @all asks everyone."
             : sending && staged.length
               ? `Uploading ${staged.length === 1 ? "1 file" : `${staged.length} files`}…`
               : canSend

@@ -174,6 +174,28 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   useEffect(() => {
     void load();
+    // The first reply shown while the page is hidden moves the divider to
+    // where the reader stopped.
+    const markReply = (m: Message) => {
+      if (
+        document.hidden &&
+        markOnReply.current &&
+        m.author_kind !== "owner" &&
+        readRef.current !== undefined
+      ) {
+        markOnReply.current = false;
+        revealOnShow.current = true;
+        setDividerAt(
+          unreadAfter(
+            visibleMessages([
+              ...messagesRef.current.filter((x) => x.id !== m.id),
+              m,
+            ]),
+            readRef.current,
+          ),
+        );
+      }
+    };
     return subscribe((e) => {
       switch (e.type) {
         case "ready":
@@ -184,35 +206,24 @@ export function RoomPage({ roomId }: { roomId: string }) {
           break;
         case "message.created":
           if (e.data.room_id !== roomId) return;
-          // The first reply while the page is hidden moves the divider to
-          // where the reader stopped.
-          if (
-            document.hidden &&
-            markOnReply.current &&
-            e.data.author_kind !== "owner" &&
-            readRef.current !== undefined
-          ) {
-            markOnReply.current = false;
-            revealOnShow.current = true;
-            setDividerAt(
-              unreadAfter(
-                visibleMessages([...messagesRef.current, e.data]),
-                readRef.current,
-              ),
-            );
-          }
+          if (!e.data.quiet) markReply(e.data);
           setMessages((ms) =>
             ms.some((m) => m.id === e.data.id) ? ms : [...ms, e.data],
           );
           break;
-        case "message.updated":
+        case "message.updated": {
           if (e.data.room_id !== roomId) return;
+          // A reply held back while the agent decided whether to answer
+          // a message that @mentioned no one is shown now.
+          const was = messagesRef.current.find((m) => m.id === e.data.id);
+          if (was?.quiet && !e.data.quiet) markReply(e.data);
           setMessages((ms) => ms.map((m) => (m.id === e.data.id ? e.data : m)));
           setTools((t) => {
             const { [e.data.id]: _, ...rest } = t;
             return rest;
           });
           break;
+        }
         case "message.delta":
           if (e.data.room_id !== roomId) return;
           setMessages((ms) =>

@@ -43,6 +43,7 @@ type Bridge struct {
 	dirty     map[string]bool      // message IDs whose Slack copy is stale
 	seen      map[string]time.Time // channel|ts of handled Slack messages
 	shared    map[string]bool      // messages whose files were already uploaded
+	held      map[string]bool      // optional replies kept off Slack until done
 	inbound   chan Envelope
 }
 
@@ -64,6 +65,7 @@ func (b *Bridge) Run(ctx context.Context) {
 	b.dirty = map[string]bool{}
 	b.seen = map[string]time.Time{}
 	b.shared = map[string]bool{}
+	b.held = map[string]bool{}
 	b.inbound = make(chan Envelope, 256)
 	go b.outbound(ctx)
 	go b.updater(ctx)
@@ -454,10 +456,17 @@ func (b *Bridge) drain(ctx context.Context, frames <-chan hub.Frame) {
 			switch f.Type {
 			case dispatch.EventMessageCreated:
 				var m store.Message
-				// A routine run reaches Slack only once it is done, and
-				// only if it found something (see finish).
+				// A routine run, or a reply the agent may still pass on,
+				// reaches Slack only once it is done, and only if it is
+				// not quiet (see finish).
 				if json.Unmarshal(f.JSON, &m) == nil && m.RoutineID == "" {
-					b.mirror(ctx, m)
+					if m.Quiet {
+						b.mu.Lock()
+						b.held[m.ID] = true
+						b.mu.Unlock()
+					} else {
+						b.mirror(ctx, m)
+					}
 				}
 			case dispatch.EventMessageDelta:
 				var d struct {
@@ -528,10 +537,18 @@ func (b *Bridge) text(ctx context.Context, m store.Message) string {
 }
 
 // finish sends the final text at once and shares the files the turn made.
+// A reply held back until done (a routine run, an optional reply) is
+// posted here, unless it ended quiet.
 func (b *Bridge) finish(ctx context.Context, m store.Message) {
+	ended := m.Status == store.StatusComplete || m.Status == store.StatusFailed
+	b.mu.Lock()
+	held := b.held[m.ID]
+	if held && ended {
+		delete(b.held, m.ID)
+	}
+	b.mu.Unlock()
 	posts, err := b.Store.SlackPosts(ctx, m.ID)
-	if err == nil && len(posts) == 0 && m.RoutineID != "" && m.AuthorKind == "agent" &&
-		(m.Status == store.StatusComplete && !m.Quiet || m.Status == store.StatusFailed) {
+	if err == nil && len(posts) == 0 && m.AuthorKind == "agent" && (m.RoutineID != "" || held) && ended && !m.Quiet {
 		b.mirror(ctx, m)
 		posts, err = b.Store.SlackPosts(ctx, m.ID)
 	}

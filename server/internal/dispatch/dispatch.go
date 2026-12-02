@@ -105,6 +105,9 @@ type turn struct {
 	hop        int    // position in a chain of mentions; 1 for the owner's
 	auto       bool   // the room started it (an agent's mention, a task), not the owner
 	mention    bool   // a message asked for it (not only tasks)
+	optional   bool   // no one was addressed: the agent may pass with NoReply
+	shown      bool   // an optional reply that turned out not to be a pass
+	held       string // an optional reply's text while it may still be NoReply
 	tasks      []string
 	handed     map[string]bool // agents this turn's tool calls handed a ready task to
 
@@ -240,14 +243,55 @@ func Mentions(body string, agents []store.Agent) []store.Agent {
 	return out
 }
 
+// allNames are the @mentions that address every agent in a room.
+var allNames = []string{"all", "everyone", "所有人"}
+
+// MentionsAll reports whether body addresses every agent with @all (or
+// @everyone, @所有人), matched like an agent name in Mentions.
+func MentionsAll(body string) bool {
+	for i := 0; i < len(body); i++ {
+		if body[i] != '@' || (i > 0 && (nameByte(body[i-1]) || body[i-1] == '@')) {
+			continue
+		}
+		rest := body[i+1:]
+		for _, n := range allNames {
+			if len(n) <= len(rest) && strings.EqualFold(rest[:len(n)], n) && (len(n) == len(rest) || !nameByte(rest[len(n)])) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// NoReply is the whole reply of an agent that chose not to answer a message
+// that addressed no one. Such a reply is quiet: hidden in the room.
+const NoReply = "NO_REPLY"
+
+// isNoReply reports a reply that ends with a NO_REPLY line, allowing for
+// markdown or a full stop around it (see isNothingNew).
+func isNoReply(text string) bool {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.Trim(lines[len(lines)-1], noReplyTrim) == NoReply
+}
+
+// mayBeNoReply reports whether streamed text could still become a bare
+// NO_REPLY, so it is not shown yet.
+func mayBeNoReply(text string) bool {
+	return strings.HasPrefix(NoReply, strings.Trim(text, noReplyTrim))
+}
+
+const noReplyTrim = " \t\r\n`*_.\"'"
+
 // nameByte reports whether c can continue an agent name's word.
 func nameByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
 }
 
 // PostOwnerMessage stores an owner message and wakes who should reply: the
-// agent of a DM, or the agents a room message mentions. A room message
-// without mentions wakes no agent.
+// agent of a DM, or in a room the agents the message mentions. @all asks
+// every agent of the room to reply. A room message that mentions no one
+// wakes every agent too, but each replies only if the message concerns it
+// and otherwise passes with NoReply, which stays hidden.
 func (d *Dispatcher) PostOwnerMessage(ctx context.Context, roomID, body string) (store.Message, error) {
 	return d.PostOwner(ctx, store.Message{RoomID: roomID, Body: body})
 }
@@ -288,17 +332,17 @@ func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID st
 		return store.Message{}, err
 	}
 	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: m})
+	paused := false
 	if !room.IsDM() {
 		// The owner's message starts the room's self-started budget over,
-		// and lets a paused board continue.
-		if paused, err := d.store.ResetAutoTurns(ctx, roomID); err == nil && paused {
-			defer d.WakeReady(context.Background(), roomID)
-		}
+		// and lets a paused board continue (once the mentions are woken,
+		// so the tasks join their turns).
+		paused, _ = d.store.ResetAutoTurns(ctx, roomID)
 	}
 	if room.IsDM() {
 		// The librarian only does system work; its DM never wakes it.
 		if lib, _ := d.store.GetMeta(ctx, MetaLibrarian); lib != room.AgentID {
-			d.ownerWake(room.AgentID, roomID, interrupt)
+			d.ownerWake(room.AgentID, roomID, interrupt, 0)
 		}
 		return m, nil
 	}
@@ -306,16 +350,28 @@ func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID st
 	if err != nil {
 		return m, err
 	}
-	woken := false
-	for _, a := range Mentions(body, agents) {
-		d.ownerWake(a.ID, roomID, interrupt)
-		woken = woken || a.ID == agentID
+	addressed := Mentions(body, agents)
+	if MentionsAll(body) {
+		addressed = agents
 	}
-	if agentID != "" && !woken {
+	if agentID != "" && !slices.ContainsFunc(addressed, func(a store.Agent) bool { return a.ID == agentID }) {
 		for _, a := range agents {
 			if a.ID == agentID {
-				d.ownerWake(a.ID, roomID, interrupt)
+				addressed = append(addressed, a)
 			}
+		}
+	}
+	for _, a := range addressed {
+		d.ownerWake(a.ID, roomID, interrupt, 0)
+	}
+	if paused {
+		d.WakeReady(context.Background(), roomID)
+	}
+	if len(addressed) == 0 {
+		// Addressed to no one: every agent decides whether to answer. A
+		// side note never stops replies in progress; it waits for them.
+		for _, a := range agents {
+			d.ownerWake(a.ID, roomID, false, m.Seq)
 		}
 	}
 	return m, nil
@@ -325,7 +381,14 @@ func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID st
 // its running reply there is stopped first; the request waits for that
 // reply to end, so the new turn starts as soon as the daemon confirms.
 // Routine runs and compaction are never interrupted.
-func (d *Dispatcher) ownerWake(agentID, roomID string, interrupt bool) {
+//
+// A non-zero optional is the seq of a message that addressed no one: the
+// agent may pass on it (see NoReply), and a turn of its own that already
+// read the message (a task it was just handed) is answer enough.
+func (d *Dispatcher) ownerWake(agentID, roomID string, interrupt bool, optional int64) {
+	if optional > 0 && d.hasSeen(agentID, roomID, optional) {
+		return
+	}
 	if interrupt {
 		d.mu.Lock()
 		t := d.running[key(agentID, roomID)]
@@ -334,16 +397,26 @@ func (d *Dispatcher) ownerWake(agentID, roomID string, interrupt bool) {
 			d.Cancel(t.id)
 		}
 	}
-	d.request(agentID, roomID, 1)
+	d.wakeAgent(agentID, roomID, wake{hop: 1, mention: true, optional: optional > 0})
+}
+
+// hasSeen reports whether the agent's running reply in the room read the
+// message at seq.
+func (d *Dispatcher) hasSeen(agentID, roomID string, seq int64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t := d.running[key(agentID, roomID)]
+	return t != nil && t.routine == "" && !t.compact && t.wikiJob == "" && t.upToSeq >= seq
 }
 
 // wake is a reason to run an agent's turn: a message mentioning it, or
 // tasks handed to it.
 type wake struct {
-	hop     int      // position in a chain of mentions; 1 starts a chain
-	auto    bool     // the room started it, not the owner
-	mention bool     // a message asked for it, not only tasks
-	tasks   []string // task IDs handed to the agent
+	hop      int      // position in a chain of mentions; 1 starts a chain
+	auto     bool     // the room started it, not the owner
+	mention  bool     // a message asked for it, not only tasks
+	optional bool     // no one was addressed: the agent may pass
+	tasks    []string // task IDs handed to the agent
 }
 
 // merge folds another reason into one waiting turn: the owner's wins over
@@ -353,6 +426,9 @@ func (w *wake) merge(o wake) {
 		w.hop = o.hop
 	}
 	w.auto = w.auto && o.auto
+	// A wake that needs an answer (a mention, tasks) wins over one that
+	// lets the agent pass.
+	w.optional = w.optional && o.optional
 	w.mention = w.mention || o.mention
 	for _, id := range o.tasks {
 		if !slices.Contains(w.tasks, id) {
@@ -385,7 +461,7 @@ func (d *Dispatcher) wakeAgent(agentID, roomID string, w wake) {
 		d.mu.Unlock()
 		return
 	}
-	t := &turn{id: ids.New("turn"), key: k, agentID: agentID, roomID: roomID, hop: w.hop, auto: w.auto, mention: w.mention, tasks: w.tasks}
+	t := &turn{id: ids.New("turn"), key: k, agentID: agentID, roomID: roomID, hop: w.hop, auto: w.auto, mention: w.mention, optional: w.optional, tasks: w.tasks}
 	d.running[k] = t
 	d.byID[t.id] = t
 	d.mu.Unlock()
@@ -453,15 +529,19 @@ func (d *Dispatcher) start(t *turn) {
 		d.release(t)
 		return
 	}
+	d.mu.Lock()
 	t.upToSeq = state.LastSeenSeq
 	if n := len(history); n > 0 {
 		t.upToSeq = history[n-1].Seq
 	}
 	t.session = state.ProviderSession
+	d.mu.Unlock()
 
+	// An optional reply stays quiet (hidden) until its text shows it is
+	// not a NoReply pass.
 	msg, err := d.store.InsertMessage(ctx, store.Message{
 		RoomID: room.ID, AuthorKind: "agent", AgentID: agent.ID, AuthorName: agent.Name,
-		Status: store.StatusStreaming, TurnID: t.id,
+		Status: store.StatusStreaming, TurnID: t.id, Quiet: t.optional,
 	})
 	if err != nil {
 		d.release(t)
@@ -485,6 +565,9 @@ func (d *Dispatcher) start(t *turn) {
 	}
 	prompt := BuildPrompt(agent, room, history, fresh, summary)
 	prompt += nowNote(time.Now(), LoadRoutineSettings(ctx, d.store).TimeZone)
+	if t.optional {
+		prompt += optionalNote
+	}
 	if !room.IsDM() {
 		prompt += d.taskPrompt(ctx, t, room, agent, fresh)
 	}
@@ -501,6 +584,12 @@ func (d *Dispatcher) start(t *turn) {
 		d.fail(t, store.StatusFailed, "Could not reach this agent's computer.")
 	}
 }
+
+// optionalNote tells an agent woken by a room message that addressed no one
+// that it may stay out of the conversation.
+const optionalNote = "\nThe latest message @mentions no one, so answering is up to you: reply only if it concerns you, " +
+	"asks something you can help with, or you have something useful to add that others have not said. " +
+	"Otherwise reply with exactly " + NoReply + " and nothing else; that reply is not shown to anyone.\n"
 
 // nowNote tells a turn the owner's local time, which a resumed session
 // cannot know, and that schedules go through the routine tools: other
@@ -532,7 +621,8 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 			b.WriteString("The room is a group chat between the owner and AI agents. ")
 			b.WriteString("Each message below is shown as \"name: text\". ")
 			b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
-			b.WriteString("in the language the owner writes in. Other agents can be addressed with @name.\n")
+			b.WriteString("in the language the owner writes in. Other agents can be addressed with @name. ")
+			b.WriteString("When the owner @mentions agents, the message is for them alone; the owner's @all asks every agent to reply.\n")
 		}
 		b.WriteString("Your working directory holds the shared files of " + where + ": read them when relevant, and save documents ")
 		b.WriteString("you produce there so the owner (and in a room, other agents) can use them. Refer to files by their path relative ")
@@ -640,6 +730,9 @@ func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
 			d.logger.Error("dispatch.append_failed", "turn_id", t.id, "error", err)
 			return
 		}
+		if d.holdOptional(ctx, t, m.Delta) {
+			return
+		}
 		d.hub.Publish(hub.Event{Type: EventMessageDelta, Data: map[string]string{"id": t.messageID, "room_id": t.roomID, "delta": m.Delta}})
 
 	case protocol.TypeTurnTool:
@@ -688,6 +781,29 @@ func (d *Dispatcher) HandleFrame(computerID string, env protocol.Envelope) {
 	}
 }
 
+// holdOptional keeps an optional reply hidden while its text could still be
+// a NoReply pass, and reports whether this delta stays hidden. Once the
+// text is clearly a reply, the message is shown with everything so far.
+func (d *Dispatcher) holdOptional(ctx context.Context, t *turn, delta string) bool {
+	d.mu.Lock()
+	if !t.optional || t.shown {
+		d.mu.Unlock()
+		return false
+	}
+	t.held += delta
+	if mayBeNoReply(t.held) {
+		d.mu.Unlock()
+		return true
+	}
+	t.shown = true
+	d.mu.Unlock()
+	d.store.SetMessageQuietTo(ctx, t.messageID, false)
+	if msg, err := d.store.GetMessage(ctx, t.messageID); err == nil {
+		d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: msg})
+	}
+	return true
+}
+
 // turnFor returns the running turn only if it belongs to that computer, so a
 // daemon cannot touch another computer's turns.
 func (d *Dispatcher) turnFor(computerID, turnID string) *turn {
@@ -718,6 +834,19 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 	if m.Text != "" {
 		text := strings.TrimSpace(m.Text)
 		body = &text
+	}
+	passed := false
+	if t.optional {
+		// An optional reply is quiet if the agent passed (or said nothing
+		// at all); otherwise it is shown, even if no text came before.
+		// Without a final text the streamed body is the reply.
+		cur, _ := d.store.GetMessage(ctx, t.messageID)
+		final := strings.TrimSpace(m.Text)
+		if final == "" {
+			final = strings.TrimSpace(cur.Body)
+		}
+		passed = isNoReply(final) || final == "" && len(m.Files) == 0 && len(cur.Cards) == 0
+		d.store.SetMessageQuietTo(ctx, t.messageID, passed)
 	}
 	msg, err := d.store.FinishMessage(ctx, t.messageID, store.StatusComplete, "", body)
 	if err != nil {
@@ -765,13 +894,14 @@ func (d *Dispatcher) complete(t *turn, m protocol.TurnDone) {
 		d.release(t)
 	}
 	d.tasksAfterTurn(ctx, t, "")
-	if err == nil {
+	if err == nil && !passed {
 		d.routeAgentMentions(t, msg.Body)
 	}
 }
 
 // routeAgentMentions starts turns for the other agents an agent's reply
-// addresses, one hop further down the chain. An agent the turn already
+// addresses, one hop further down the chain. @all is the owner's alone: an
+// agent echoing it wakes no one, so agents cannot fan out to the room. An agent the turn already
 // handed a ready task to is not woken again: its task turn is the answer
 // (a reply saying "@writer, #2 is ready" would otherwise cost a second one).
 func (d *Dispatcher) routeAgentMentions(t *turn, body string) {

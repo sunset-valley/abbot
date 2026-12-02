@@ -103,7 +103,7 @@ export function MessageView({
   openMail?: { cardId: string; id: string };
 }) {
   const isOwner = m.author_kind === "owner";
-  if (m.routine_id && m.quiet) return null; // a quiet run never shows
+  if (m.quiet) return null; // a quiet run or a passed reply never shows
   if (m.routine_id && m.author_kind === "system") return <RoutineLine m={m} />;
   const who = agent ?? {
     id: m.agent_id ?? m.author_name,

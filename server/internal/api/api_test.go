@@ -283,10 +283,9 @@ func TestTurnLoop(t *testing.T) {
 	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "ada", "provider": "opencode"}, nil); code != http.StatusConflict {
 		t.Fatalf("duplicate name: %d", code)
 	}
-	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+agent.ID, nil, nil)
-
-	// No mention: no turn.
+	// Before any agent joins, a message wakes no one.
 	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "just a note"}, nil)
+	e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+agent.ID, nil, nil)
 
 	// First turn: fresh session, full history.
 	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@ada hello"}, nil)
@@ -349,6 +348,118 @@ func TestTurnLoop(t *testing.T) {
 		last := m[len(m)-1]
 		return last.AuthorKind == "agent" && last.Status == "failed" && strings.Contains(last.Error, "offline")
 	})
+}
+
+// TestRoomAddressing covers who answers a room message: @name only those
+// agents, @all every agent, and no mention every agent that wants to, the
+// others passing with NO_REPLY, which stays hidden.
+func TestRoomAddressing(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, daemon := e.pairAndConnect()
+	var room store.Room
+	e.do("POST", "/api/rooms", map[string]string{"name": "Team"}, &room)
+	names := map[string]string{}
+	for _, n := range []string{"Ada", "Bo"} {
+		var a store.Agent
+		e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": n, "provider": "opencode"}, &a)
+		e.do("PUT", "/api/rooms/"+room.ID+"/agents/"+a.ID, nil, nil)
+		names[a.ID] = n
+	}
+	starts := func(n int) map[string]protocol.TurnStart {
+		t.Helper()
+		out := map[string]protocol.TurnStart{}
+		for range n {
+			s := daemon.expectStart()
+			out[s.Agent.Name] = s
+		}
+		if len(out) != n {
+			t.Fatalf("turns started for %v", out)
+		}
+		return out
+	}
+	byAgent := func(msgs []store.Message, name string) store.Message {
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].AuthorName == name {
+				return msgs[i]
+			}
+		}
+		return store.Message{}
+	}
+
+	// No mention: both agents may answer; Ada passes, Bo answers.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "anyone know Go?"}, nil)
+	s := starts(2)
+	for _, st := range s {
+		if !strings.Contains(st.Prompt, "NO_REPLY") {
+			t.Fatalf("optional turn prompt lacks NO_REPLY: %q", st.Prompt)
+		}
+	}
+	daemon.send(protocol.TypeTurnText, protocol.TurnText{TurnID: s["Ada"].TurnID, Delta: "NO_"})
+	daemon.send(protocol.TypeTurnText, protocol.TurnText{TurnID: s["Bo"].TurnID, Delta: "I do"})
+	e.waitMessage(room.ID, func(m []store.Message) bool {
+		bo, ada := byAgent(m, "Bo"), byAgent(m, "Ada")
+		return bo.Body == "I do" && !bo.Quiet && bo.Status == "streaming" && ada.Body == "NO_" && ada.Quiet
+	})
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: s["Ada"].TurnID, Text: "NO_REPLY"})
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: s["Bo"].TurnID, Text: "I do."})
+	e.waitMessage(room.ID, func(m []store.Message) bool {
+		bo, ada := byAgent(m, "Bo"), byAgent(m, "Ada")
+		return bo.Status == "complete" && !bo.Quiet && ada.Status == "complete" && ada.Quiet
+	})
+
+	// @all: both must answer, and the pass is not in their history.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@all status?"}, nil)
+	s = starts(2)
+	for _, st := range s {
+		if strings.Contains(st.Prompt, "NO_REPLY") || !strings.Contains(st.Prompt, "@all status?") {
+			t.Fatalf("@all prompt: %q", st.Prompt)
+		}
+	}
+	if !strings.Contains(s["Ada"].Prompt, "Bo: I do.") {
+		t.Fatalf("Ada should see Bo's answer: %q", s["Ada"].Prompt)
+	}
+	for _, st := range s {
+		daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: st.TurnID, Text: "fine"})
+	}
+	e.waitMessage(room.ID, func(m []store.Message) bool {
+		return byAgent(m, "Ada").Body == "fine" && byAgent(m, "Bo").Body == "fine"
+	})
+
+	// @name: only that agent answers.
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]string{"body": "@bo just you"}, nil)
+	s = starts(1)
+	if _, ok := s["Bo"]; !ok || strings.Contains(s["Bo"].Prompt, "NO_REPLY") {
+		t.Fatalf("mention turn: %+v", s)
+	}
+	// A note to no one sent with "interrupt" stops no reply in progress: it
+	// waits for Bo's turn (no turn.cancel), while Ada takes it up now. An
+	// optional reply that streams nothing but a final text is shown.
+	daemon.send(protocol.TypeTurnText, protocol.TurnText{TurnID: s["Bo"].TurnID, Delta: "thinking"})
+	e.do("POST", "/api/rooms/"+room.ID+"/messages", map[string]any{"body": "fyi, lunch at 1", "interrupt": true}, nil)
+	ada := daemon.expectStart()
+	if ada.Agent.Name != "Ada" {
+		t.Fatalf("want Ada's optional turn, got %+v", ada.Agent)
+	}
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: ada.TurnID, Text: "Noted, thanks!"})
+	e.waitMessage(room.ID, func(m []store.Message) bool {
+		a := byAgent(m, "Ada")
+		return a.Body == "Noted, thanks!" && a.Status == "complete" && !a.Quiet
+	})
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: s["Bo"].TurnID, Text: "ok"})
+	bo := daemon.expectStart()
+	if bo.Agent.Name != "Bo" || !strings.Contains(bo.Prompt, "fyi, lunch at 1") {
+		t.Fatalf("Bo's queued optional turn: %+v", bo)
+	}
+	// Bo streams a reply but the done frame carries no text: the streamed
+	// body is the reply, and it stays shown.
+	daemon.send(protocol.TypeTurnText, protocol.TurnText{TurnID: bo.TurnID, Delta: "Count me in"})
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: bo.TurnID})
+	e.waitMessage(room.ID, func(m []store.Message) bool {
+		b := byAgent(m, "Bo")
+		return b.Body == "Count me in" && b.Status == "complete" && !b.Quiet
+	})
+	daemon.expectNothing()
 }
 
 func TestDaemonRejectsBadToken(t *testing.T) {
