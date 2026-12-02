@@ -18,34 +18,16 @@ import { confirmDialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { MessageView } from "./MessageView";
 
-// The mail app's discussion column: a conversation with one agent about the
-// open email's thread. Each agent keeps its own discussion of each thread;
-// the first message starts it. The agent reads the thread with its Gmail
-// tools and, when its grant allows, sends or drafts replies.
-
-const AGENT_KEY = "bot.mail.agent";
+// The mail app's discussion column: a conversation with the mail agent (set
+// in Apps → Email) about the open email's thread, one per thread; the first
+// message starts it. The agent sees only that thread, reads it with its
+// Gmail tools and, when its grant allows, sends or drafts replies.
 
 /** Sends that start a discussion with one click. */
 const STARTERS = [
   "Summarize this email and tell me what it asks of me.",
   "Draft a reply for me to review.",
 ];
-
-function savedAgent(): string {
-  try {
-    return localStorage.getItem(AGENT_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function saveAgent(id: string) {
-  try {
-    localStorage.setItem(AGENT_KEY, id);
-  } catch {
-    // The choice just won't stick.
-  }
-}
 
 type Eligible = { agent: Agent; access: ConnectionAccess };
 
@@ -70,6 +52,8 @@ export function MailDiscussion({
   >(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [agentId, setAgentId] = useState("");
+  // The mail agent, whether or not it can read this account.
+  const [mailAgentId, setMailAgentId] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [tools, setTools] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -96,20 +80,8 @@ export function MailDiscussion({
         setGrants(d.agents);
         setRooms(d.rooms);
         d.rooms.forEach((r) => markMailRoom(r.id));
-        // The agent last used, if it can read this account; else one that
-        // already discussed this thread; else one that can send from it.
-        const ids = d.agents.map((g) => g.agent_id);
-        const pick =
-          [
-            savedAgent(),
-            ...d.rooms.map((r) => r.agent_id ?? ""),
-            ...d.agents
-              .filter((g) => g.access === "write")
-              .map((g) => g.agent_id),
-          ].find((id) => ids.includes(id)) ??
-          ids[0] ??
-          "";
-        setAgentId((cur) => (ids.includes(cur) ? cur : pick));
+        setMailAgentId(d.mail_agent_id ?? "");
+        setAgentId(d.agents[0]?.agent_id ?? "");
       })
       .catch((e) => live && setError(errorMessage(e)));
     return () => {
@@ -186,11 +158,6 @@ export function MailDiscussion({
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages, tools]);
 
-  function choose(id: string) {
-    setAgentId(id);
-    saveAgent(id);
-  }
-
   async function send(body: string, interrupt: boolean) {
     let id = roomId;
     if (!id) {
@@ -254,25 +221,9 @@ export function MailDiscussion({
         ) : (
           <Icon name="message" size={16} />
         )}
-        {eligible && eligible.length > 1 ? (
-          <select
-            className="mail-discuss-agent"
-            value={agentId}
-            onChange={(e) => choose(e.target.value)}
-            aria-label="Agent"
-          >
-            {eligible.map((e) => (
-              <option key={e.agent.id} value={e.agent.id}>
-                {e.agent.name}
-                {rooms.some((r) => r.agent_id === e.agent.id) ? " •" : ""}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <strong className="mail-discuss-title">
-            {agent ? agent.name : "Discuss"}
-          </strong>
-        )}
+        <strong className="mail-discuss-title">
+          {agent ? agent.name : "Discuss"}
+        </strong>
         <span className="mail-discuss-spacer" />
         {room && (
           <button
@@ -296,7 +247,7 @@ export function MailDiscussion({
       {current?.access === "read" && (
         <p className="mail-note small">
           {current.agent.name} can read {account} but not send from it. Give it
-          write access in Settings → Gmail to let it send.
+          send access in Apps → Email to let it send.
         </p>
       )}
       <div
@@ -312,13 +263,30 @@ export function MailDiscussion({
         )}
         {eligible && eligible.length === 0 && (
           <div className="mail-discuss-empty">
-            <p>
-              <strong>No agent can read {account}</strong>
-            </p>
-            <p className="meta small">
-              Grant an agent this account in Settings → Gmail, with write access
-              to let it send replies.
-            </p>
+            {mailAgentId ? (
+              <>
+                <p>
+                  <strong>
+                    {agents.find((a) => a.id === mailAgentId)?.name ??
+                      "The mail agent"}{" "}
+                    can&rsquo;t read {account}
+                  </strong>
+                </p>
+                <p className="meta small">
+                  Give it access to this account in Apps → Email, with send
+                  access to let it send replies.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  <strong>No mail agent yet</strong>
+                </p>
+                <p className="meta small">
+                  Choose the agent that discusses your email in Apps → Email.
+                </p>
+              </>
+            )}
           </div>
         )}
         {agent && shown.length === 0 && (

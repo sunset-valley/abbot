@@ -105,6 +105,9 @@ type TurnStart struct {
 	Prompt  string    `json:"prompt"`
 	// DM marks a direct message, which has no room memory.
 	DM bool `json:"dm,omitempty"`
+	// Mail marks a mail discussion: its context is the email's thread only,
+	// so botd leaves out the shared wiki and the agent's own memory.
+	Mail bool `json:"mail,omitempty"`
 	// Tools says the turn gets the bot MCP server (room notes, tasks,
 	// routines); its tools are listed and called through the server.
 	Tools bool `json:"tools,omitempty"`

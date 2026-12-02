@@ -261,6 +261,9 @@ func (b *Bridge) linkDM(ctx context.Context, channel, name string) string {
 		if lib, _ := b.Store.GetMeta(ctx, dispatch.MetaLibrarian); lib == a.ID {
 			return "*" + a.Name + "* is the librarian: it does system work and takes no direct messages."
 		}
+		if mail, _ := b.Store.GetMeta(ctx, dispatch.MetaMailAgent); mail == a.ID {
+			return "*" + a.Name + "* is the mail agent: it only discusses emails in the mail app and takes no direct messages."
+		}
 		dm, err := b.Store.DM(ctx, a.ID)
 		if err != nil {
 			return "Could not open the direct message: " + err.Error()

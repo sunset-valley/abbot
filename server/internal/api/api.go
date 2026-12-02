@@ -416,7 +416,9 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "ROOM_ARCHIVED", "the room is archived")
 		return
 	}
-	if room.IsDM() && s.refuseSystemAgent(w, r.Context(), room.AgentID) {
+	// A system agent takes no direct messages; the mail agent's mail
+	// discussions are what it is for.
+	if room.IsDM() && !room.IsMail() && s.refuseSystemAgent(w, r.Context(), room.AgentID) {
 		return
 	}
 	m, err := s.Dispatcher.PostOwnerFrom(r.Context(), store.Message{RoomID: room.ID, Body: body, Files: attached}, req.Interrupt)
@@ -607,8 +609,8 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 	return "", ""
 }
 
-// agentView marks the agent doing system work (the librarian): it takes no
-// direct messages and joins no rooms.
+// agentView marks the agents doing system work (the librarian and the mail
+// agent): they take no direct messages and join no rooms.
 type agentView struct {
 	store.Agent
 	System bool `json:"system"`
@@ -620,10 +622,10 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
-	librarian := s.librarianID(r.Context())
+	lib, mail := s.librarianID(r.Context()), s.mailMetaID(r.Context())
 	out := make([]agentView, len(agents))
 	for i, a := range agents {
-		out[i] = agentView{Agent: a, System: a.ID == librarian}
+		out[i] = agentView{Agent: a, System: a.ID == lib || a.ID == mail}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -633,13 +635,25 @@ func (s *server) librarianID(ctx context.Context) string {
 	return id
 }
 
-// refuseSystemAgent answers 409 when the agent is the librarian, which only
-// does system work.
+// mailMetaID is the mail agent as stored, without checking it still exists.
+func (s *server) mailMetaID(ctx context.Context) string {
+	id, _ := s.Store.GetMeta(ctx, dispatch.MetaMailAgent)
+	return id
+}
+
+// refuseSystemAgent answers 409 when the agent is the librarian or the mail
+// agent, which only do system work.
 func (s *server) refuseSystemAgent(w http.ResponseWriter, ctx context.Context, agentID string) bool {
-	if agentID == "" || agentID != s.librarianID(ctx) {
+	switch {
+	case agentID == "":
+		return false
+	case agentID == s.librarianID(ctx):
+		writeError(w, http.StatusConflict, "SYSTEM_AGENT", "this agent is the librarian: it does system work and cannot chat or join rooms; pick another librarian in Settings first")
+	case agentID == s.mailMetaID(ctx):
+		writeError(w, http.StatusConflict, "SYSTEM_AGENT", "this agent is the mail agent: it only discusses emails in the mail app and cannot chat or join rooms; pick another mail agent in Apps → Email first")
+	default:
 		return false
 	}
-	writeError(w, http.StatusConflict, "SYSTEM_AGENT", "this agent is the librarian: it does system work and cannot chat or join rooms; pick another librarian in Settings first")
 	return true
 }
 

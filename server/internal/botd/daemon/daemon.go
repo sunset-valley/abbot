@@ -647,13 +647,17 @@ func (d *Daemon) startTurn(ctx context.Context, m protocol.TurnStart) {
 			req.Bot = d.botFor(m.TurnID)
 		} else if !wiki {
 			req.Browser = d.browserFor(m.Agent.ID, dir)
-			if wikiDir, ok := d.syncWiki(turnCtx, client); ok {
-				req.ExtraDirs = []string{wikiDir}
-				req.Prompt += wikiLine(wikiDir)
-			}
-			if memory = d.syncMemory(turnCtx, client, m.Agent.ID); memory != nil {
-				req.WritableDirs = []string{memory.Dir}
-				req.Prompt += memoryLine(memory.Dir)
+			// A mail discussion is about one email thread: no wiki or memory
+			// of earlier conversations.
+			if !m.Mail {
+				if wikiDir, ok := d.syncWiki(turnCtx, client); ok {
+					req.ExtraDirs = []string{wikiDir}
+					req.Prompt += wikiLine(wikiDir)
+				}
+				if memory = d.syncMemory(turnCtx, client, m.Agent.ID); memory != nil {
+					req.WritableDirs = []string{memory.Dir}
+					req.Prompt += memoryLine(memory.Dir)
+				}
 			}
 			if !m.DM {
 				if roomDir, ok := d.syncRoomMemory(turnCtx, client, m.RoomID); ok {

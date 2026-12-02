@@ -6,7 +6,6 @@ import {
   type Computer,
   type SlackStatus,
   type Connection,
-  type ConnectionAccess,
   type ConnectionKind,
   type Connections,
   type WikiStatus,
@@ -32,9 +31,8 @@ import { AppsPage } from "./AppsPage";
 import { browserZone, clock, shortTime } from "../time";
 import { lastChatPath } from "../router";
 import {
-  accessLevels,
-  shownAccess,
   CONNECTION_KINDS,
+  ConnectionGrantRows,
 } from "../components/AgentConnections";
 
 const SECTIONS: {
@@ -128,6 +126,7 @@ export function SettingsPage({
   wikiPath = "",
   agentId = "",
   roomId = "",
+  app = "",
   onSignedOut,
 }: {
   section?: string;
@@ -137,6 +136,8 @@ export function SettingsPage({
   agentId?: string;
   /** The conversation routines are filtered to, if any. */
   roomId?: string;
+  /** The app open on the apps page; empty for the first. */
+  app?: string;
   onSignedOut: () => void;
 }) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -215,7 +216,7 @@ export function SettingsPage({
                 <RoutinesSection />
               </>
             )}
-            {section === "apps" && <AppsPage />}
+            {section === "apps" && <AppsPage app={app} />}
             {section === "usage" && <UsagePage />}
             {section === "gmail" && <GoogleSection key="gmail" kind="gmail" />}
             {section === "calendar" && <GoogleSection key="gcal" kind="gcal" />}
@@ -906,14 +907,10 @@ function ConnectionCard({
   /** Replaces the Google consent screen, for connections made with a token. */
   onReconnect?: () => void;
 }) {
-  const { agents } = useData();
-  const people = agents.filter((a) => !a.system);
   const meta = CONNECTION_KINDS[c.kind];
   const copy = GOOGLE_COPY[c.kind];
 
-  async function setAccess(agentId: string, access: ConnectionAccess | "") {
-    const grants = c.agents.filter((g) => g.agent_id !== agentId);
-    if (access) grants.push({ agent_id: agentId, access });
+  async function setAccess(grants: Connection["agents"]) {
     try {
       await api.setConnectionAgents(c.id, grants);
       await onChange();
@@ -970,37 +967,10 @@ function ConnectionCard({
         </button>
       </div>
       <div className="group">
-        {people.length === 0 && (
-          <div className="group-row">
-            <span className="row-text muted">No agents yet.</span>
-          </div>
-        )}
-        {people.map((a) => {
-          const access =
-            c.agents.find((g) => g.agent_id === a.id)?.access ?? "";
-          return (
-            <div className="group-row" key={a.id}>
-              <AgentAvatar agent={a} size={24} />
-              <span className="row-text">
-                <span className="row-title">{a.name}</span>
-              </span>
-              <select
-                value={shownAccess(c.kind, access)}
-                onChange={(e) =>
-                  void setAccess(a.id, e.target.value as ConnectionAccess | "")
-                }
-                aria-label={`${a.name}'s access to ${meta.label} of ${c.account}`}
-                style={{ width: 240 }}
-              >
-                {accessLevels(c.kind).map((v) => (
-                  <option key={v} value={v}>
-                    {meta.access[v]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          );
-        })}
+        <ConnectionGrantRows
+          connection={c}
+          onChange={(grants) => void setAccess(grants)}
+        />
       </div>
       <p className="small muted">
         {copy.usage} {copy.risk}

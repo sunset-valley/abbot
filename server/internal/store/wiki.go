@@ -261,7 +261,8 @@ type WikiBacklog struct {
 }
 
 // WikiBacklogs lists rooms with memory on and new complete messages after
-// their checkpoint.
+// their checkpoint. Mail discussions are never read: each is about one
+// email only, and stays out of the shared memory.
 func (s *Store) WikiBacklogs(ctx context.Context) ([]WikiBacklog, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT r.id, COALESCE(c.last_seq, 0),
@@ -270,7 +271,7 @@ func (s *Store) WikiBacklogs(ctx context.Context) ([]WikiBacklog, error) {
 		FROM rooms r
 		LEFT JOIN wiki_checkpoints c ON c.room_id = r.id
 		JOIN messages m ON m.room_id = r.id AND m.seq > COALESCE(c.last_seq, 0) AND m.status = 'complete'
-		WHERE r.memory = 1
+		WHERE r.memory = 1 AND r.mail_thread_id = ''
 		GROUP BY r.id`)
 	if err != nil {
 		return nil, err

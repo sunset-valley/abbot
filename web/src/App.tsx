@@ -140,7 +140,11 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           />
         )}
         {route.name === "apps" && (
-          <SettingsPage section="apps" onSignedOut={onSignedOut} />
+          <SettingsPage
+            section="apps"
+            app={route.app}
+            onSignedOut={onSignedOut}
+          />
         )}
         {route.name === "search" && <SearchPage q={route.q} />}
         {route.name === "mail" && (

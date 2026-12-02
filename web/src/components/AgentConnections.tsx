@@ -7,7 +7,9 @@ import {
   type ConnectionKind,
   type Connections,
 } from "../api";
+import { useData } from "../data";
 import { subscribe } from "../events";
+import { AgentAvatar } from "./Avatar";
 import { navigate } from "../router";
 import { Icon, type IconName } from "./Icon";
 
@@ -63,6 +65,60 @@ export function shownAccess(
 ): ConnectionAccess | "" {
   const levels = accessLevels(kind);
   return levels.includes(access) ? access : access ? "read" : "";
+}
+
+/**
+ * One row per agent with its access to a connection. onChange gets the
+ * connection's whole grant list, other agents' grants kept.
+ */
+export function ConnectionGrantRows({
+  connection: c,
+  onChange,
+}: {
+  connection: Connection;
+  onChange: (grants: Connection["agents"]) => void;
+}) {
+  const { agents } = useData();
+  const people = agents.filter((a) => !a.system);
+  const meta = CONNECTION_KINDS[c.kind];
+  if (people.length === 0)
+    return (
+      <div className="group-row">
+        <span className="row-text muted">No agents yet.</span>
+      </div>
+    );
+  return (
+    <>
+      {people.map((a) => {
+        const access = c.agents.find((g) => g.agent_id === a.id)?.access ?? "";
+        return (
+          <div className="group-row" key={a.id}>
+            <AgentAvatar agent={a} size={24} />
+            <span className="row-text">
+              <span className="row-title">{a.name}</span>
+            </span>
+            <select
+              className="grant-select"
+              value={shownAccess(c.kind, access)}
+              onChange={(e) => {
+                const v = e.target.value as ConnectionAccess | "";
+                const grants = c.agents.filter((g) => g.agent_id !== a.id);
+                if (v) grants.push({ agent_id: a.id, access: v });
+                onChange(grants);
+              }}
+              aria-label={`${a.name}'s access to ${meta.label} of ${c.account}`}
+            >
+              {accessLevels(c.kind).map((v) => (
+                <option key={v} value={v}>
+                  {meta.access[v]}
+                </option>
+              ))}
+            </select>
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 /** The owner's connections, loaded once for every agent in the panel. */

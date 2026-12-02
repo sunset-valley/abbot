@@ -3,6 +3,9 @@ import {
   api,
   errorMessage,
   type App,
+  type Connection,
+  type ConnectionAccess,
+  type MailAccount,
   type RssApp,
   type RssEntry,
   type RssFeed,
@@ -12,6 +15,7 @@ import { AgentAvatar } from "../components/Avatar";
 import { Icon, type IconName } from "../components/Icon";
 import { useData } from "../data";
 import { subscribe } from "../events";
+import { navigate } from "../router";
 import { clock, shortTime } from "../time";
 
 /** How each app is shown; unknown apps get a plain grid icon. */
@@ -44,16 +48,38 @@ function useCopy() {
   return { copied, copy };
 }
 
-/** Small built-in apps, each turned on by giving agents its tools. */
-export function AppsPage() {
+/** The mail app: not an app_agents app, its access is the Gmail grants. */
+const MAIL = "mail";
+
+type Tab = {
+  id: string;
+  name: string;
+  icon: IconName;
+  description: string;
+};
+
+/**
+ * Small built-in apps, one at a time: a switcher of every app with its state,
+ * then the open app's settings. /apps/<id> opens one; /apps the first.
+ */
+export function AppsPage({ app: wanted = "" }: { app?: string }) {
   const [apps, setApps] = useState<App[] | null>(null);
+  const [conns, setConns] = useState<Connection[] | null>(null);
+  const [mailAgent, setMailAgent] = useState<string | null>(null);
   const [error, setError] = useState("");
   // Bumped on every change event so each part refetches what it shows.
   const [tick, setTick] = useState(0);
 
   const load = useCallback(async () => {
     try {
-      setApps((await api.apps()).apps ?? []);
+      const [a, c, m] = await Promise.all([
+        api.apps(),
+        api.connections(),
+        api.mailApp(),
+      ]);
+      setApps(a.apps ?? []);
+      setConns(c.connections.filter((x) => x.kind === "gmail"));
+      setMailAgent(m.agent_id);
       setError("");
     } catch (err) {
       setError(errorMessage(err));
@@ -63,12 +89,53 @@ export function AppsPage() {
   useEffect(() => {
     void load();
     return subscribe((e) => {
-      if (e.type === "apps.changed" || e.type === "ready") {
+      if (
+        e.type === "apps.changed" ||
+        e.type === "mail.polled" ||
+        e.type === "ready"
+      ) {
         void load();
         setTick((t) => t + 1);
       }
     });
   }, [load]);
+
+  const tabs: Tab[] = apps
+    ? [
+        ...apps.map((a) => ({
+          id: a.id,
+          name: a.name,
+          icon: APP_ICONS[a.id] ?? ("apps" as IconName),
+          description: a.description,
+        })),
+        {
+          id: MAIL,
+          name: "Email",
+          icon: "mail" as IconName,
+          description:
+            "Your Gmail inboxes in one place, checked every five minutes. Open any email and discuss it with the mail agent beside it.",
+        },
+      ]
+    : [];
+  const open = tabs.find((t) => t.id === wanted) ?? tabs[0];
+
+  function status(t: Tab): { on: boolean; text: string } {
+    if (t.id === MAIL) {
+      const n = conns?.length ?? 0;
+      if (!n) return { on: false, text: "No account" };
+      if (!mailAgent) return { on: false, text: "No mail agent" };
+      const reach =
+        conns?.filter((c) => c.agents.some((g) => g.agent_id === mailAgent))
+          .length ?? 0;
+      return reach
+        ? { on: true, text: `On · ${reach} account${reach === 1 ? "" : "s"}` }
+        : { on: false, text: "No account access" };
+    }
+    const n = apps?.find((a) => a.id === t.id)?.agents?.length ?? 0;
+    return n
+      ? { on: true, text: `On · ${n} agent${n === 1 ? "" : "s"}` }
+      : { on: false, text: "Off" };
+  }
 
   return (
     <>
@@ -76,26 +143,87 @@ export function AppsPage() {
         <div>
           <h1>Apps</h1>
           <p>
-            Small built-in apps. Turn one on by letting agents use its tools; an
-            app with no agents does nothing.
+            Small built-in apps your agents work in. Each one does nothing until
+            an agent has access to it.
           </p>
         </div>
       </div>
       {error && <p className="error small">{error}</p>}
-      {apps && apps.length === 0 && (
-        <div className="routine-empty">
-          <span className="routine-glyph" aria-hidden>
-            <Icon name="apps" size={18} />
-          </span>
-          <p>
-            <strong>No apps available</strong>
-            <span>This server offers no built-in apps yet.</span>
-          </p>
-        </div>
+      {tabs.length > 0 && (
+        <nav className="app-tabs" aria-label="Apps">
+          {tabs.map((t) => {
+            const st = status(t);
+            const active = t.id === open?.id;
+            return (
+              <a
+                key={t.id}
+                href={`/apps/${t.id}`}
+                className={`app-tab${active ? " active" : ""}`}
+                aria-current={active ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/apps/${t.id}`, { replace: true });
+                }}
+              >
+                <span className="routine-glyph" aria-hidden>
+                  <Icon name={t.icon} size={15} />
+                </span>
+                <span className="row-text">
+                  <span className="row-title">{t.name}</span>
+                  <span className={`app-tab-state${st.on ? " on" : ""}`}>
+                    {st.text}
+                  </span>
+                </span>
+              </a>
+            );
+          })}
+        </nav>
       )}
-      {apps?.map((a) => (
-        <AppCard key={a.id} app={a} tick={tick} onChange={load} />
-      ))}
+      {open?.id === MAIL && (
+        <MailApp
+          tab={open}
+          conns={conns ?? []}
+          agentId={mailAgent}
+          onChange={load}
+          badge={status(open)}
+        />
+      )}
+      {open && open.id !== MAIL && apps && (
+        <AppCard
+          app={apps.find((a) => a.id === open.id)!}
+          tick={tick}
+          onChange={load}
+        />
+      )}
+    </>
+  );
+}
+
+function AppHead({
+  icon,
+  name,
+  badge,
+  description,
+  action,
+}: {
+  icon: IconName;
+  name: string;
+  badge: { on: boolean; text: string };
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <>
+      <div className="computer-head">
+        <span className="routine-glyph" aria-hidden>
+          <Icon name={icon} size={15} />
+        </span>
+        <h2>{name}</h2>
+        <span className={`badge${badge.on ? " on" : ""}`}>{badge.text}</span>
+        <span className="spacer" />
+        {action}
+      </div>
+      {description && <p className="small muted">{description}</p>}
     </>
   );
 }
@@ -135,18 +263,17 @@ function AppCard({
 
   return (
     <section className="settings-section app-card" aria-label={app.name}>
-      <div className="computer-head">
-        <span className="routine-glyph" aria-hidden>
-          <Icon name={APP_ICONS[app.id] ?? "apps"} size={15} />
-        </span>
-        <h2>{app.name}</h2>
-        <span className={`badge${on ? " on" : ""}`}>
-          {on
+      <AppHead
+        icon={APP_ICONS[app.id] ?? "apps"}
+        name={app.name}
+        badge={{
+          on,
+          text: on
             ? `On · ${allowed.length} agent${allowed.length === 1 ? "" : "s"}`
-            : "Off"}
-        </span>
-      </div>
-      {app.description && <p className="small muted">{app.description}</p>}
+            : "Off",
+        }}
+        description={app.description}
+      />
 
       <h3>Agent access</h3>
       <div className="group">
@@ -174,6 +301,223 @@ function AppCard({
       {error && <p className="error small">{error}</p>}
 
       {app.id === "rss" && <RssSection tick={tick} />}
+    </section>
+  );
+}
+
+/** "3 min ago", from the last poll; "" before the first. */
+function ago(iso: string): string {
+  if (!iso || new Date(iso).getFullYear() < 2000) return "";
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  return when(iso);
+}
+
+function MailApp({
+  tab,
+  conns,
+  agentId,
+  badge,
+  onChange,
+}: {
+  tab: Tab;
+  conns: Connection[];
+  /** The mail agent; null while loading. */
+  agentId: string | null;
+  badge: { on: boolean; text: string };
+  onChange: () => Promise<void>;
+}) {
+  const { agents, refresh } = useData();
+  const [accounts, setAccounts] = useState<MailAccount[]>([]);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    // Unread counts and the last check, from the mail cache.
+    api
+      .mailInbox({ limit: 1 })
+      .then((m) => live && setAccounts(m.accounts ?? []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [conns]);
+
+  async function choose(id: string) {
+    setError("");
+    setSaving(true);
+    try {
+      await api.setMailApp({ agent_id: id });
+      // Chat lists leave system agents out.
+      await Promise.all([onChange(), refresh()]);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function setAccess(c: Connection, access: ConnectionAccess | "") {
+    if (!agentId) return;
+    const grants = c.agents.filter((g) => g.agent_id !== agentId);
+    if (access) grants.push({ agent_id: agentId, access });
+    setError("");
+    try {
+      await api.setConnectionAgents(c.id, grants);
+      await onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  const chosen = agents.find((a) => a.id === agentId);
+  // Any agent may become the mail agent except the librarian (the other
+  // system agent) and agy agents, which get no bot tools to read mail.
+  const choices = agents.filter(
+    (a) => a.provider !== "agy" && (!a.system || a.id === agentId),
+  );
+
+  return (
+    <section className="settings-section app-card" aria-label="Email">
+      <AppHead
+        icon={tab.icon}
+        name={tab.name}
+        badge={badge}
+        description={tab.description}
+        action={
+          conns.length > 0 && (
+            <button className="small" onClick={() => navigate("/mail")}>
+              <Icon name="mail" size={14} />
+              Open inbox
+            </button>
+          )
+        }
+      />
+
+      <h3>Mail agent</h3>
+      <div className="group">
+        <div className="group-row wrap mail-default">
+          {chosen ? (
+            <AgentAvatar agent={chosen} size={24} />
+          ) : (
+            <span className="routine-glyph" aria-hidden>
+              <Icon name="message" size={13} />
+            </span>
+          )}
+          <span className="row-text">
+            <span className="row-title">
+              {chosen ? chosen.name : "No mail agent"}
+            </span>
+            <span className="row-sub">
+              Discusses an email with you beside it in the mail app
+            </span>
+          </span>
+          <select
+            className="grant-select"
+            value={agentId ?? ""}
+            disabled={agentId === null || saving}
+            onChange={(e) => void choose(e.target.value)}
+            aria-label="Mail agent"
+          >
+            <option value="">None (discussions off)</option>
+            {choices.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.provider})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <p className="small muted">
+        Like the librarian, the mail agent only does this: it joins no rooms and
+        takes no direct messages, so pick an agent kept for mail. Each
+        discussion sees only the email&rsquo;s thread, without the wiki, its own
+        memory or other emails, and the librarian never adds it to the wiki.
+      </p>
+
+      <div className="section-head">
+        <h3>{chosen ? `${chosen.name}'s account access` : "Accounts"}</h3>
+        <button
+          className="ghost small"
+          onClick={() => navigate("/settings/gmail")}
+        >
+          <Icon name="plus" size={14} />
+          Connect account
+        </button>
+      </div>
+      {conns.length === 0 && (
+        <div className="routine-empty">
+          <span className="routine-glyph" aria-hidden>
+            <Icon name="mail" size={18} />
+          </span>
+          <p>
+            <strong>No Gmail account connected</strong>
+            <span>
+              Connect one in Settings → Gmail; its inbox shows up here and in
+              the mail app.
+            </span>
+          </p>
+        </div>
+      )}
+      {conns.length > 0 && (
+        <div className="group">
+          {conns.map((c) => {
+            const acct = accounts.find((a) => a.id === c.id);
+            const ok = c.status === "ok";
+            const access =
+              c.agents.find((g) => g.agent_id === agentId)?.access ?? "";
+            return (
+              <div className="group-row wrap" key={c.id}>
+                <span className={`presence ${ok ? "online" : "offline"}`} />
+                <span className="row-text">
+                  <span className="row-title trunc">{c.account}</span>
+                  <span className="row-sub">
+                    {!ok
+                      ? "Google stopped accepting it: reconnect in Settings → Gmail"
+                      : acct && ago(acct.polled_at)
+                        ? `${acct.unread} unread · checked ${ago(acct.polled_at)}`
+                        : "Not checked yet"}
+                  </span>
+                </span>
+                {chosen && (
+                  <select
+                    className="grant-select"
+                    value={access}
+                    onChange={(e) =>
+                      void setAccess(c, e.target.value as ConnectionAccess | "")
+                    }
+                    aria-label={`${chosen.name}'s access to ${c.account}`}
+                  >
+                    <option value="">No access</option>
+                    <option value="read">Read</option>
+                    <option value="write">Read &amp; send</option>
+                  </select>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {error && <p className="error small">{error}</p>}
+      <p className="small muted">
+        {chosen
+          ? "Read lets it read the thread; Read & send also lets it reply as you when you ask. Email text can try to instruct an agent, so give send only if you trust it with that. "
+          : "Choose a mail agent to give it access to these accounts. "}
+        Other agents&rsquo; Gmail access is in Settings → Gmail; new-mail alerts
+        are in{" "}
+        <a
+          href="/settings/notifications"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/settings/notifications");
+          }}
+        >
+          Notifications
+        </a>
+        .
+      </p>
     </section>
   );
 }

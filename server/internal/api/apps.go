@@ -49,12 +49,16 @@ func (s *server) registerAppRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/apps/rss/feeds/{id}", s.owner(s.deleteFeed))
 	mux.HandleFunc("GET /api/apps/rss/feeds/{id}/entries", s.owner(s.feedEntries))
 	mux.HandleFunc("DELETE /api/apps/rss/entries/{id}", s.owner(s.deleteEntry))
+	mux.HandleFunc("GET /api/apps/mail", s.owner(s.getMailApp))
+	mux.HandleFunc("PUT /api/apps/mail", s.owner(s.setMailApp))
 	// The feeds themselves: no session, only the token.
 	mux.HandleFunc("GET /rss/{file}", s.serveFeed)
 }
 
-func (s *server) appsChanged() {
-	s.Hub.Publish(hub.Event{Type: dispatch.EventAppsChanged, Data: map[string]string{"app": store.AppRSS}})
+func (s *server) appsChanged() { s.appChanged(store.AppRSS) }
+
+func (s *server) appChanged(app string) {
+	s.Hub.Publish(hub.Event{Type: dispatch.EventAppsChanged, Data: map[string]string{"app": app}})
 }
 
 func (s *server) appView(ctx context.Context, a appInfo) (appInfo, error) {

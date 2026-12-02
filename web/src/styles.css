@@ -5572,3 +5572,61 @@ select.mail-discuss-agent {
     display: flex;
   }
 }
+
+/* Apps switcher: one tile per app with its state; the open one is outlined. */
+.app-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.app-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--fg);
+  text-decoration: none;
+  background: var(--bg);
+}
+
+.app-tab:hover {
+  background: var(--hover);
+}
+
+.app-tab.active {
+  border-color: var(--fg-3);
+  background: var(--sel);
+}
+
+.app-tab-state {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+.app-tab-state.on {
+  color: var(--ok);
+}
+
+.grant-select {
+  width: 240px;
+  max-width: 50%;
+}
+
+.app-card .group-row > .presence {
+  margin: 0 7px;
+}
+
+@media (max-width: 600px) {
+  .mail-default .row-text {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .mail-default .grant-select {
+    width: 100%;
+    max-width: none;
+  }
+}
