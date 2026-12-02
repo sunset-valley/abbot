@@ -5584,6 +5584,33 @@ button.mail-box.on .mail-count {
   height: 28px;
 }
 
+/* In the mailbox column it sits at the bottom, under the accounts. */
+.mail-foot-side {
+  position: sticky;
+  bottom: 0;
+  margin: auto -8px -14px;
+  padding-left: 16px;
+  background: var(--bg);
+}
+
+/* The list's copy only shows while the mailbox column is hidden. */
+.mail-foot-list {
+  display: none;
+}
+@media (max-width: 1400px) {
+  .mail-app.reading .mail-foot-list {
+    display: flex;
+  }
+}
+@media (max-width: 960px) {
+  .mail-foot-list {
+    display: flex;
+  }
+}
+.mail-app.discussing .mail-foot-list {
+  display: flex;
+}
+
 .mail-filter button {
   padding: 0 10px;
 }

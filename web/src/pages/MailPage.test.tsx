@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { InboxMessage, MailInbox, MailSearch } from "../api";
@@ -100,12 +101,16 @@ function mockFetch(refreshStatus = 200) {
   return calls;
 }
 
+// The sync row is in the mailbox column (a hidden copy waits under the list
+// for layouts without that column).
+const side = () => within(screen.getByRole("navigation", { name: "Mailboxes" }));
+
 test("shows every inbox together, then one account", async () => {
   const calls = mockFetch();
   const { rerender } = render(<MailPage account="" open="" />);
   await screen.findByText("Subject m1");
   expect(screen.getByText("Quarterly")).toBeTruthy();
-  expect(screen.getByText(/Synced 2m ago/)).toBeTruthy();
+  expect(side().getByText(/Synced 2m ago/)).toBeTruthy();
   // Each account's short name tags its mail in the combined view.
   expect(screen.getAllByText("work").length).toBeGreaterThan(0);
   rerender(<MailPage account="c2" open="" />);
@@ -183,7 +188,7 @@ test("the search box asks Gmail, filtering the loaded mail meanwhile", async () 
 test("a refresh the server refuses says when to try again", async () => {
   mockFetch(429);
   render(<MailPage account="" open="" />);
-  const button = await screen.findByRole("button", { name: /Check now/ });
+  const button = await side().findByRole("button", { name: /Check now/ });
   fireEvent.click(button);
   await screen.findByText(/try again in 40 s/);
 });
@@ -202,7 +207,7 @@ test("the refresh button waits out the minute", async () => {
   );
   vi.stubGlobal("fetch", fn);
   render(<MailPage account="" open="" />);
-  const button = await screen.findByRole("button", {
+  const button = await side().findByRole("button", {
     name: /Check now \(\d+s\)/,
   });
   expect((button as HTMLButtonElement).disabled).toBe(true);
