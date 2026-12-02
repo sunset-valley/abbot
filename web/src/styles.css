@@ -5439,3 +5439,136 @@ button.mail-box.on .mail-count {
     flex: 1 0 100%;
   }
 }
+
+/* The mail app's discussion column: a conversation with an agent about the
+   open email, beside the preview pane. */
+.mail-discuss {
+  width: 400px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.mail-discuss-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px 10px 14px;
+  border-bottom: 1px solid var(--border);
+  min-height: 49px;
+}
+
+.mail-discuss-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+select.mail-discuss-agent {
+  min-width: 0;
+  max-width: 60%;
+}
+
+.mail-discuss-spacer {
+  flex: 1;
+}
+
+.mail-discuss-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+
+.mail-discuss-list .thread {
+  padding: 12px 12px 8px;
+}
+
+.mail-discuss .composer-wrap {
+  padding: 0 12px 12px;
+}
+
+.mail-discuss-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 12vh 20px 0;
+  text-align: center;
+}
+
+.mail-discuss-empty p {
+  margin: 0;
+}
+
+.mail-discuss-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.mail-discuss-starters button {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  height: auto;
+  padding: 6px 12px;
+  white-space: normal;
+}
+
+.preview-action.on {
+  background: var(--sel);
+  color: var(--fg);
+}
+
+/* With the discussion open the email takes what is left, and mid-size
+   screens drop the inbox list (closing the email brings it back). */
+.mail-app.discussing .preview-pane {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 320px;
+  max-width: none;
+}
+.mail-app.discussing .preview-pane .pane-resizer {
+  display: none;
+}
+.mail-app.discussing .mail-main {
+  flex: 0 1 360px;
+}
+.mail-app.discussing .mail-accounts {
+  display: none;
+}
+.mail-app.discussing .mail-account-select {
+  display: block;
+  max-width: 45%;
+}
+.mail-app.discussing .mail-head-title strong {
+  display: none;
+}
+@media (max-width: 1500px) {
+  .mail-app.discussing .mail-main {
+    display: none;
+  }
+}
+
+/* Narrow screens: the discussion covers the email like the preview pane
+   covers the list. */
+@media (max-width: 960px) {
+  .mail-discuss {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(560px, 100%);
+    z-index: 7;
+    box-shadow: var(--pop-shadow);
+  }
+  .mail-app.discussing .mail-main {
+    display: flex;
+  }
+}

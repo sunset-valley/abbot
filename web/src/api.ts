@@ -12,6 +12,8 @@ export interface Room {
   memory: boolean;
   /** The owner's statement of the room's goal and ground rules. */
   brief: string;
+  /** Set on a mail discussion: a DM about one email thread, shown only in the mail app. */
+  mail?: { connection_id: string; thread_id: string; message_id: string };
   created_at: string;
   /** The newest message, from the room list only. */
   last_message?: RoomPreview;
@@ -573,6 +575,15 @@ export interface Connection {
   agents: ConnectionGrant[];
 }
 
+/** Who can discuss an email thread in the mail app, and the discussions so far. */
+export interface MailDiscussions {
+  thread_id: string;
+  /** Agents granted the email's account; write access can send from it. */
+  agents: { agent_id: string; access: ConnectionAccess }[];
+  /** Discussions already started, one per agent. */
+  rooms: Room[];
+}
+
 export interface Connections {
   google_configured: boolean;
   /** Whether Calendar connections can be made. */
@@ -904,6 +915,19 @@ export const api = {
     return request<MailInbox>("GET", `/api/mail${qs ? `?${qs}` : ""}`);
   },
   mailRefresh: () => request<MailPoll>("POST", "/api/mail/refresh"),
+  /** The agents that can discuss a message's thread, and the discussions started. */
+  mailDiscussions: (connId: string, messageId: string) =>
+    request<MailDiscussions>(
+      "GET",
+      `/api/mail/discussions?connection=${encodeURIComponent(connId)}&message=${encodeURIComponent(messageId)}`,
+    ),
+  /** The agent's discussion of a message's thread, started the first time. */
+  startMailDiscussion: (connId: string, messageId: string, agentId: string) =>
+    request<Room>("POST", "/api/mail/discussions", {
+      connection_id: connId,
+      message_id: messageId,
+      agent_id: agentId,
+    }),
   mailBody: (connId: string, id: string) =>
     request<MailBody>(
       "GET",

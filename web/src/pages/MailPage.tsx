@@ -9,6 +9,7 @@ import {
 } from "../api";
 import { subscribe } from "../events";
 import { Icon } from "../components/Icon";
+import { MailDiscussion } from "../components/MailDiscussion";
 import { MailPreview, senderName } from "../components/MailPreview";
 import { navigate } from "../router";
 import { clock, shortTime } from "../time";
@@ -53,6 +54,16 @@ function useNow(fast: boolean): number {
 
 type Open = { conn: string; id: string };
 
+const DISCUSS_KEY = "bot.mail.discuss";
+
+function readDiscuss(): boolean {
+  try {
+    return localStorage.getItem(DISCUSS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 const key = (m: { connection_id: string; id: string }) =>
   `${m.connection_id}/${m.id}`;
 
@@ -80,6 +91,16 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
+  // The discussion column beside the open email; it stays as left.
+  const [discuss, setDiscuss] = useState(readDiscuss);
+  function toggleDiscuss(next = !discuss) {
+    setDiscuss(next);
+    try {
+      localStorage.setItem(DISCUSS_KEY, next ? "1" : "0");
+    } catch {
+      // The choice just won't stick.
+    }
+  }
   // Checked messages, by connection/id.
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -340,7 +361,9 @@ export function MailPage({ account, open }: { account: string; open: string }) {
       : "Check now";
 
   return (
-    <div className={`mail-app${selected ? " reading" : ""}`}>
+    <div
+      className={`mail-app${selected ? " reading" : ""}${selected && discuss ? " discussing" : ""}`}
+    >
       <nav className="mail-accounts scroll" aria-label="Mailboxes">
         <h2 className="mail-accounts-head">Mail</h2>
         <button
@@ -609,6 +632,17 @@ export function MailPage({ account, open }: { account: string; open: string }) {
           actions={
             <>
               <button
+                className={`icon-btn preview-action${discuss ? " on" : ""}`}
+                onClick={() => toggleDiscuss()}
+                aria-pressed={discuss}
+                aria-label="Discuss with an agent"
+                title={
+                  discuss ? "Hide the discussion" : "Discuss with an agent"
+                }
+              >
+                <Icon name="message" size={15} />
+              </button>
+              <button
                 className="icon-btn preview-action"
                 disabled={busy}
                 onClick={() => void act("archive")}
@@ -627,6 +661,18 @@ export function MailPage({ account, open }: { account: string; open: string }) {
                 <Icon name="trash" size={15} />
               </button>
             </>
+          }
+        />
+      )}
+      {selected && discuss && (
+        <MailDiscussion
+          key={`${selected.conn}/${selected.id}`}
+          conn={selected.conn}
+          messageId={selected.id}
+          account={card?.account ?? ""}
+          onClose={() => toggleDiscuss(false)}
+          onOpenMail={(c, id) =>
+            setSelected({ conn: c.connection_id ?? selected.conn, id })
           }
         />
       )}

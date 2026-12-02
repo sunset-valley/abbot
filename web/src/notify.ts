@@ -100,6 +100,14 @@ function showMail(d: {
   };
 }
 
+/** Mail discussions seen this visit: their replies open the mail app. */
+const mailRooms = new Set<string>();
+
+/** Notes that a room is a mail discussion, which has no room page. */
+export function markMailRoom(id: string) {
+  mailRooms.add(id);
+}
+
 function show(roomId: string, tag: string, title: string, body: string) {
   const n = new Notification(title, {
     body: body.replace(/\s+/g, " ").slice(0, 160),
@@ -108,7 +116,7 @@ function show(roomId: string, tag: string, title: string, body: string) {
   });
   n.onclick = () => {
     window.focus();
-    navigate(`/rooms/${roomId}`);
+    navigate(mailRooms.has(roomId) ? "/mail" : `/rooms/${roomId}`);
     n.close();
   };
 }

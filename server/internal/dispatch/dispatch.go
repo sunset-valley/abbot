@@ -615,7 +615,16 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 	var b strings.Builder
 	where := "the room"
 	if fresh {
-		if room.IsDM() {
+		if room.IsMail() {
+			where = "this conversation"
+			b.WriteString("You are " + agent.Name + ", an AI agent talking one to one with the owner about an email they have open in their mail app. ")
+			b.WriteString("Each message below is shown as \"name: text\". ")
+			b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
+			b.WriteString("in the language the owner writes in.\n")
+			if brief := strings.TrimSpace(room.Brief); brief != "" {
+				b.WriteString("\n" + brief + "\n\n")
+			}
+		} else if room.IsDM() {
 			where = "this conversation"
 			b.WriteString("You are " + agent.Name + ", an AI agent talking one to one with the owner in a direct message. ")
 			b.WriteString("Each message below is shown as \"name: text\". ")

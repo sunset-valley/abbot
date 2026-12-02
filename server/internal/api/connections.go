@@ -272,10 +272,16 @@ func (s *server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, s.Logger, err)
 		return
 	}
+	gone, err := s.Store.MailRoomIDs(r.Context(), "", c.ID)
+	if err != nil {
+		writeInternal(w, s.Logger, err)
+		return
+	}
 	if err := s.Store.DeleteConnection(r.Context(), c.ID); err != nil {
 		writeInternal(w, s.Logger, err)
 		return
 	}
+	s.cascadedRooms(gone) // its mail discussions went with it
 	s.Dispatcher.ForgetRemoteTools(c.ID)
 	if s.Gmail != nil && !shared && (c.Kind == store.ConnGmail || c.Kind == store.ConnCalendar) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
