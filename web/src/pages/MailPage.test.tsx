@@ -152,3 +152,52 @@ test("helpers", () => {
   expect(ago("2026-12-02T09:55:00Z", now)).toBe("5 min ago");
   expect(ago("2026-12-02T07:00:00Z", now)).toBe("3 h ago");
 });
+
+test("select all, then mark read and flag across accounts", async () => {
+  const bodies: { url: string; body: unknown }[] = [];
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST")
+      bodies.push({ url, body: JSON.parse(String(init.body)) });
+    if (url.startsWith("/api/mail"))
+      return new Response(JSON.stringify(inbox()), { status: 200 });
+    return new Response("{}", { status: 200 });
+  });
+  vi.stubGlobal("fetch", fn);
+  render(<MailPage account="" open="" />);
+  await screen.findByText("Subject m1");
+  // Nothing to act on until something is checked.
+  expect(screen.queryByTitle("Mark read")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Select all"));
+  expect(screen.getByText("2 selected")).toBeTruthy();
+  fireEvent.click(screen.getByTitle("Mark read"));
+  await waitFor(() => expect(bodies.length).toBe(2));
+  expect(bodies).toEqual(
+    expect.arrayContaining([
+      {
+        url: "/api/connections/c1/gmail/modify",
+        body: { message_ids: ["m1"], add: [], remove: ["UNREAD"] },
+      },
+      {
+        url: "/api/connections/c2/gmail/modify",
+        body: { message_ids: ["m2"], add: [], remove: ["UNREAD"] },
+      },
+    ]),
+  );
+  // A done change clears the selection.
+  await screen.findByText("Select all");
+
+  fireEvent.click(screen.getByLabelText("Select Quarterly"));
+  expect(
+    (screen.getByLabelText("Select all") as HTMLInputElement).indeterminate,
+  ).toBe(true);
+  fireEvent.click(screen.getByTitle("Flag (star in Gmail)"));
+  await waitFor(() => expect(bodies.length).toBe(3));
+  expect(bodies[2]).toEqual({
+    url: "/api/connections/c2/gmail/modify",
+    body: { message_ids: ["m2"], add: ["STARRED"], remove: [] },
+  });
+
+  fireEvent.click(screen.getByLabelText("Select Quarterly"));
+  fireEvent.click(screen.getByTitle("Clear selection"));
+  expect(screen.getByText("Select all")).toBeTruthy();
+});

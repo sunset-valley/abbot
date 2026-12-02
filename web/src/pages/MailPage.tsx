@@ -64,6 +64,25 @@ function readDiscuss(): boolean {
   }
 }
 
+const key = (m: { connection_id: string; id: string }) =>
+  `${m.connection_id}/${m.id}`;
+
+/** Gmail takes at most 100 messages per change. */
+const MODIFY_MAX = 100;
+
+type Diff = { add?: string[]; remove?: string[] };
+
+/** What a label change does to a message in the list. */
+function applyDiff(m: InboxMessage, diff: Diff): InboxMessage {
+  const has = (l: string, was: boolean) =>
+    diff.add?.includes(l) ? true : diff.remove?.includes(l) ? false : was;
+  return {
+    ...m,
+    unread: has("UNREAD", m.unread),
+    starred: has("STARRED", m.starred),
+  };
+}
+
 export function MailPage({ account, open }: { account: string; open: string }) {
   const [inbox, setInbox] = useState<MailInbox | null>(null);
   const [error, setError] = useState("");
@@ -82,6 +101,10 @@ export function MailPage({ account, open }: { account: string; open: string }) {
       // The choice just won't stick.
     }
   }
+  // Checked messages, by connection/id.
+  const [checked, setChecked] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const allBox = useRef<HTMLInputElement>(null);
   // How many messages the list shows, so a reload keeps older pages.
   const shown = useRef(PAGE);
 
@@ -105,6 +128,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   useEffect(() => {
     shown.current = PAGE;
     setInbox(null);
+    setChecked(new Set());
     void load();
     return subscribe((e) => {
       if (
@@ -181,6 +205,66 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   const accounts = inbox?.accounts ?? [];
   const current = accounts.find((a) => a.id === account);
   const totalUnread = accounts.reduce((n, a) => n + a.unread, 0);
+  // Only messages still in the list count as checked.
+  const picked = messages.filter((m) => checked.has(key(m)));
+  const allChecked = messages.length > 0 && picked.length === messages.length;
+  const someChecked = picked.length > 0 && !allChecked;
+  useEffect(() => {
+    if (allBox.current) allBox.current.indeterminate = someChecked;
+  }, [someChecked]);
+
+  function toggleCheck(m: InboxMessage) {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key(m))) next.delete(key(m));
+      else next.add(key(m));
+      return next;
+    });
+  }
+
+  /** Changes labels on every checked message, one request per account. */
+  async function bulk(diff: Diff) {
+    const targets = picked;
+    if (targets.length === 0) return;
+    const byConn = new Map<string, string[]>();
+    for (const m of targets)
+      byConn.set(m.connection_id, [
+        ...(byConn.get(m.connection_id) ?? []),
+        m.id,
+      ]);
+    const keys = new Set(targets.map(key));
+    setBulkBusy(true);
+    setNote("");
+    setInbox(
+      (v) =>
+        v && {
+          ...v,
+          messages: v.messages.map((m) =>
+            keys.has(key(m)) ? applyDiff(m, diff) : m,
+          ),
+        },
+    );
+    try {
+      const jobs: Promise<unknown>[] = [];
+      for (const [conn, ids] of byConn)
+        for (let i = 0; i < ids.length; i += MODIFY_MAX)
+          jobs.push(api.mailModify(conn, ids.slice(i, i + MODIFY_MAX), diff));
+      const results = await Promise.allSettled(jobs);
+      const failed = results.find(
+        (r): r is PromiseRejectedResult => r.status === "rejected",
+      );
+      if (failed) {
+        setNote(errorMessage(failed.reason));
+      } else {
+        setChecked(new Set());
+      }
+    } finally {
+      setBulkBusy(false);
+      // Unread counts per account come from the server.
+      void load();
+    }
+  }
+
   const sel = selected
     ? messages.find(
         (m) => m.id === selected.id && m.connection_id === selected.conn,
@@ -356,6 +440,76 @@ export function MailPage({ account, open }: { account: string; open: string }) {
         )}
         {error && <p className="error small mail-msg">{error}</p>}
         {note && <p className="meta small mail-msg">{note}</p>}
+        {messages.length > 0 && (
+          <div className="mail-toolbar inbox-toolbar">
+            <label className="mail-check">
+              <input
+                ref={allBox}
+                type="checkbox"
+                checked={allChecked}
+                onChange={() =>
+                  setChecked(
+                    allChecked ? new Set() : new Set(messages.map(key)),
+                  )
+                }
+                aria-label={allChecked ? "Select none" : "Select all"}
+                title={allChecked ? "Select none" : "Select all"}
+              />
+            </label>
+            <span className="meta small">
+              {picked.length ? `${picked.length} selected` : "Select all"}
+            </span>
+            {picked.length > 0 && (
+              <span className="mail-toolbar-actions">
+                <button
+                  className="ghost"
+                  disabled={bulkBusy}
+                  onClick={() => void bulk({ remove: ["UNREAD"] })}
+                  title="Mark read"
+                >
+                  <Icon name="eye" size={14} />
+                  <span className="inbox-tool-label">Read</span>
+                </button>
+                <button
+                  className="ghost"
+                  disabled={bulkBusy}
+                  onClick={() => void bulk({ add: ["UNREAD"] })}
+                  title="Mark unread"
+                >
+                  <Icon name="eyeOff" size={14} />
+                  <span className="inbox-tool-label">Unread</span>
+                </button>
+                <button
+                  className="ghost"
+                  disabled={bulkBusy}
+                  onClick={() => void bulk({ add: ["STARRED"] })}
+                  title="Flag (star in Gmail)"
+                >
+                  <Icon name="starFilled" size={14} />
+                  <span className="inbox-tool-label">Flag</span>
+                </button>
+                <button
+                  className="ghost"
+                  disabled={bulkBusy}
+                  onClick={() => void bulk({ remove: ["STARRED"] })}
+                  title="Remove flag"
+                >
+                  <Icon name="star" size={14} />
+                  <span className="inbox-tool-label">Unflag</span>
+                </button>
+                <button
+                  className="ghost"
+                  disabled={bulkBusy}
+                  onClick={() => setChecked(new Set())}
+                  title="Clear selection"
+                >
+                  <Icon name="x" size={14} />
+                  <span className="inbox-tool-label">Cancel</span>
+                </button>
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="mail-scroll scroll">
           {inbox && accounts.length === 0 && (
@@ -393,12 +547,21 @@ export function MailPage({ account, open }: { account: string; open: string }) {
             {messages.map((m) => {
               const isOpen =
                 selected?.id === m.id && selected.conn === m.connection_id;
+              const isChecked = checked.has(key(m));
               return (
                 <li
-                  key={`${m.connection_id}/${m.id}`}
-                  className={`mail-row inbox-row${m.unread ? " unread" : ""}`}
+                  key={key(m)}
+                  className={`mail-row inbox-row${m.unread ? " unread" : ""}${isChecked ? " checked" : ""}`}
                 >
                   <div className="mail-row-main">
+                    <label className="mail-check">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleCheck(m)}
+                        aria-label={`Select ${m.subject || "message"}`}
+                      />
+                    </label>
                     <button
                       className="mail-row-open"
                       aria-current={isOpen ? "true" : undefined}
