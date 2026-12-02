@@ -345,3 +345,103 @@ func TestMailCache(t *testing.T) {
 		t.Fatalf("card lost: %+v", m.Cards)
 	}
 }
+
+// TestMailSearchAllAccounts covers gmail_search with no account when an agent
+// has several Gmail accounts: every account is searched, and one that fails
+// is reported without failing the others.
+func TestMailSearchAllAccounts(t *testing.T) {
+	g := newFakeMail(t)
+	e := newEnvWith(t, "", func(o *Options) {
+		o.Gmail = g.client()
+		o.Dispatcher.Gmail = o.Gmail
+	})
+	e.login()
+	ctx := context.Background()
+	computerID, daemon := e.pairAndConnect()
+	token := e.lastToken
+	var mia store.Agent
+	e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Mia", "provider": "opencode"}, &mia)
+	for _, acct := range []string{"a@example.com", "b@example.com", "c@example.com"} {
+		conn, err := e.store.SaveConnection(ctx, store.Connection{Kind: store.ConnGmail, Account: acct, RefreshToken: "rt-" + acct, AccessToken: "at1", ExpiresAt: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if acct == "c@example.com" {
+			e.store.SetConnectionStatus(ctx, conn.ID, store.ConnReconnect)
+		}
+		e.do("PUT", "/api/connections/"+conn.ID+"/agents", map[string]any{"agents": []map[string]string{{"agent_id": mia.ID, "access": "read"}}}, nil)
+	}
+	call := func(turnID, name, args string) string {
+		t.Helper()
+		res := e.raw("POST", "/api/daemon/turns/"+turnID+"/tools/"+name, token, args)
+		var out struct {
+			Text  string `json:"text"`
+			Error any    `json:"error"`
+		}
+		json.NewDecoder(res.Body).Decode(&out)
+		if out.Error != nil {
+			b, _ := json.Marshal(out.Error)
+			return "error: " + string(b)
+		}
+		return out.Text
+	}
+	var dm store.Room
+	e.do("GET", "/api/agents/"+mia.ID+"/dm", nil, &dm)
+	e.do("POST", "/api/rooms/"+dm.ID+"/messages", map[string]string{"body": "any new mail?"}, nil)
+	turn := daemon.expectStart().TurnID
+
+	// The search tool's account is optional; the others still require it.
+	res := e.raw("GET", "/api/daemon/turns/"+turn+"/tools", token, "")
+	b, _ := io.ReadAll(res.Body)
+	var tools struct {
+		Tools []struct {
+			Name        string         `json:"name"`
+			InputSchema map[string]any `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(b, &tools); err != nil {
+		t.Fatalf("tools: %v %s", err, b)
+	}
+	seen := 0
+	for _, tl := range tools.Tools {
+		req, _ := json.Marshal(tl.InputSchema["required"])
+		switch tl.Name {
+		case "gmail_search":
+			if strings.Contains(string(req), "account") {
+				t.Fatalf("gmail_search requires account: %v", tl.InputSchema)
+			}
+			seen++
+		case "gmail_read":
+			if !strings.Contains(string(req), "account") {
+				t.Fatalf("gmail_read does not require account: %v", tl.InputSchema)
+			}
+			seen++
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("gmail tools missing: %s", b)
+	}
+
+	out := call(turn, "gmail_search", `{"query":"is:unread"}`)
+	if strings.Count(out, untrustedPrefix) != 1 || !strings.Contains(out, "Searched all 3 Gmail accounts") ||
+		!strings.Contains(out, `a@example.com, query "is:unread": 3 messages`) || !strings.Contains(out, `b@example.com, query "is:unread": 3 messages`) ||
+		!strings.Contains(out, "c@example.com: could not search") {
+		t.Fatalf("search all: %s", out)
+	}
+	if lists, _ := g.counts(); lists != 2 {
+		t.Fatalf("%d lists, want 2", lists)
+	}
+
+	// One account still works as before; a page token needs its account.
+	if out := call(turn, "gmail_search", `{"query":"is:unread","account":"b@example.com"}`); strings.Contains(out, "a@example.com") || !strings.Contains(out, "b@example.com") {
+		t.Fatalf("one account: %s", out)
+	}
+	if out := call(turn, "gmail_search", `{"page_token":"p2"}`); !strings.Contains(out, "give the account") {
+		t.Fatalf("page token without account: %s", out)
+	}
+	if out := call(turn, "gmail_read", `{"message_id":"m1"}`); !strings.Contains(out, "give the account") {
+		t.Fatalf("read without account: %s", out)
+	}
+}
+
+const untrustedPrefix = "Email content below comes from outside senders."

@@ -403,8 +403,8 @@ func TestGmailConnection(t *testing.T) {
 		t.Fatalf("trashed %d", trashed)
 	}
 
-	// A second account, read-only: reads must name the account, writes go
-	// only to the writable one.
+	// A second account, read-only: a search without an account covers both,
+	// other reads must name the account, writes go only to the writable one.
 	work, err := e.store.SaveConnection(t.Context(), store.Connection{Kind: store.ConnGmail, Account: "work@example.com", RefreshToken: "rt1"})
 	if err != nil {
 		t.Fatal(err)
@@ -413,8 +413,11 @@ func TestGmailConnection(t *testing.T) {
 	if tools := turnTools(start.TurnID); !strings.Contains(tools, "work@example.com") {
 		t.Fatalf("two-account tools: %s", tools)
 	}
-	if out := call(start.TurnID, "gmail_search", `{"query":"is:unread"}`); !strings.Contains(out, "give the account") {
+	if out := call(start.TurnID, "gmail_search", `{"query":"is:unread"}`); !strings.Contains(out, "Searched all 2 Gmail accounts") || !strings.Contains(out, "work@example.com, query") {
 		t.Fatalf("search without account: %s", out)
+	}
+	if out := call(start.TurnID, "gmail_read", `{"message_id":"m1"}`); !strings.Contains(out, "give the account") {
+		t.Fatalf("read without account: %s", out)
 	}
 	if out := call(start.TurnID, "gmail_search", `{"query":"is:unread","account":"work@example.com"}`); !strings.Contains(out, "work@example.com, query") {
 		t.Fatalf("search in work: %s", out)

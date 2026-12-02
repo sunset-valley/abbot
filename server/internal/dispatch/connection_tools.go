@@ -94,18 +94,26 @@ func gmailTools(conns []store.AgentConnection) []Tool {
 		return schema(props, required...)
 	}
 	where := " The owner's Gmail account: " + strings.Join(accounts, ", ") + "."
+	searchProps := map[string]any{
+		"query":       strProp("Gmail search query; empty lists the newest mail"),
+		"max_results": map[string]any{"type": "integer", "description": fmt.Sprintf("how many per account, 1 to %d (default %d)", gmailMaxResults, gmailDefaultResults)},
+		"page_token":  strProp("the page token a previous search returned, for the next page of that account"),
+	}
+	searchWhere := where
+	if len(accounts) > 1 {
+		searchProps["account"] = map[string]any{"type": "string", "enum": accounts,
+			"description": "which Gmail account; leave out to search every account"}
+		searchWhere = " The owner's Gmail accounts: " + strings.Join(accounts, ", ") +
+			". Leave account out to search all of them at once, as when checking for new mail; give it for one account or a page_token."
+	}
 	out := []Tool{
 		{
 			Name: "gmail_search",
 			Description: "Search the owner's Gmail with Gmail's search syntax (from:, to:, subject:, is:unread, in:inbox, newer_than:1d, label:, has:attachment …) " +
 				"and list matching messages newest first: ID, thread ID, date, sender, subject, labels and a snippet. Read one with gmail_read. " +
 				"'Recent' or 'new' mail with no time given means the last 24 hours (newer_than:1d); ask for only as many as the owner wants " +
-				"(max_results 1 for 'the latest email')." + where,
-			InputSchema: withAccount(map[string]any{
-				"query":       strProp("Gmail search query; empty lists the newest mail"),
-				"max_results": map[string]any{"type": "integer", "description": fmt.Sprintf("how many, 1 to %d (default %d)", gmailMaxResults, gmailDefaultResults)},
-				"page_token":  strProp("the page token a previous search returned, for the next page"),
-			}, accounts),
+				"(max_results 1 for 'the latest email')." + searchWhere,
+			InputSchema: schema(searchProps),
 		},
 		{
 			Name: "gmail_read",
@@ -318,14 +326,20 @@ func (d *Dispatcher) gmailTool(ctx context.Context, t *turn, agentName string, c
 	if json.Unmarshal(args, &a) != nil {
 		return "", errors.New("invalid arguments")
 	}
+	loc, err := time.LoadLocation(LoadRoutineSettings(ctx, d.store).TimeZone)
+	if err != nil {
+		loc = time.UTC
+	}
+	if name == "gmail_search" && strings.TrimSpace(a.Account) == "" && len(conns) > 1 {
+		if a.PageToken != "" {
+			return "", errors.New("a page_token belongs to one account: give the account it came from")
+		}
+		return d.gmailSearchAll(ctx, conns, a.Query, a.MaxResults, loc)
+	}
 	write := name == "gmail_send" || name == "gmail_draft" || name == "gmail_modify"
 	c, err := gmailConn(conns, a.Account, write)
 	if err != nil {
 		return "", err
-	}
-	loc, err := time.LoadLocation(LoadRoutineSettings(ctx, d.store).TimeZone)
-	if err != nil {
-		loc = time.UTC
 	}
 	var out string
 	err = d.withToken(ctx, c.ID, func(tok string) error {
@@ -349,6 +363,43 @@ func (d *Dispatcher) gmailTool(ctx context.Context, t *turn, agentName string, c
 		return err
 	})
 	return out, err
+}
+
+// gmailSearchAll runs one search in every Gmail account, one section each. An
+// account that fails is reported in its section; only when all fail is the
+// search an error.
+func (d *Dispatcher) gmailSearchAll(ctx context.Context, conns []store.AgentConnection, query string, max int, loc *time.Location) (string, error) {
+	var b strings.Builder
+	var errs []error
+	untrusted := false
+	for _, c := range conns {
+		var out string
+		err := d.withToken(ctx, c.ID, func(tok string) error {
+			var err error
+			out, err = d.gmailSearch(ctx, tok, c.ID, c.Account, query, max, "", loc)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", c.Account, err))
+			out = fmt.Sprintf("%s: could not search (%v).\n", c.Account, err)
+		} else if rest, ok := strings.CutPrefix(out, untrustedNote); ok {
+			out, untrusted = rest, true
+		} else {
+			out += "\n"
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(out)
+	}
+	if len(errs) == len(conns) {
+		return "", errors.Join(errs...)
+	}
+	head := fmt.Sprintf("Searched all %d Gmail accounts.\n\n", len(conns))
+	if untrusted {
+		head = untrustedNote + head
+	}
+	return head + b.String(), nil
 }
 
 func (d *Dispatcher) gmailSearch(ctx context.Context, tok, connID, account, query string, max int, page string, loc *time.Location) (string, error) {
@@ -391,7 +442,7 @@ func (d *Dispatcher) gmailSearch(ctx context.Context, tok, connID, account, quer
 		writeJudgement(&b, m, "   ")
 	}
 	if list.NextPageToken != "" {
-		fmt.Fprintf(&b, "\nMore: page_token %q\n", list.NextPageToken)
+		fmt.Fprintf(&b, "\nMore in %s: page_token %q\n", account, list.NextPageToken)
 	}
 	return b.String(), nil
 }
