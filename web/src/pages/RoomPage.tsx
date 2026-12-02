@@ -26,6 +26,7 @@ import { useData } from "../data";
 import { subscribe } from "../events";
 import { confirmDialog, promptDialog } from "../components/Dialog";
 import { navigate } from "../router";
+import { usePaneActive } from "../pane";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
@@ -128,6 +129,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const firstLoad = useRef(true);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  // Away also while another section of the app is on screen.
+  const paneActive = usePaneActive();
+  const paneActiveRef = useRef(paneActive);
+  paneActiveRef.current = paneActive;
+  function isAway() {
+    return document.hidden || !paneActiveRef.current;
+  }
 
   useEffect(() => {
     if (room) setLastRoomId(roomId);
@@ -180,7 +188,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     // where the reader stopped.
     const markReply = (m: Message) => {
       if (
-        document.hidden &&
+        isAway() &&
         markOnReply.current &&
         m.author_kind !== "owner" &&
         readRef.current !== undefined
@@ -252,7 +260,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   useEffect(() => {
     const el = listRef.current;
     // While hidden, new output waits below until the reader is back.
-    if (el && stickToBottom.current && !restoring.current && !document.hidden) {
+    if (el && stickToBottom.current && !restoring.current && !isAway()) {
       el.scrollTop = el.scrollHeight;
       lastAutoTop.current = el.scrollTop;
       scheduleCapture();
@@ -278,7 +286,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         offset = r.top - box.top;
       }
     }
-    if (document.hidden) read = undefined;
+    if (isAway()) read = undefined;
     saveRoomView(roomId, {
       anchor,
       offset,
@@ -300,12 +308,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
     }, 250);
   }
 
+  // Switching sections counts like leaving and coming back to the tab.
+  const onPaneChange = useRef<(() => void) | null>(null);
+  const paneSeen = useRef(paneActive);
+  useLayoutEffect(() => {
+    if (paneSeen.current === paneActive) return;
+    paneSeen.current = paneActive;
+    onPaneChange.current?.();
+  }, [paneActive]);
+
   // Save on leaving the room (before its list leaves the page) or the app.
   useLayoutEffect(() => {
     const onHide = () => capture();
     const onVisible = () => {
       const el = listRef.current;
-      if (document.hidden) {
+      if (isAway()) {
         capture();
         markOnReply.current = true;
         return;
@@ -331,6 +348,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       }
       scheduleCapture();
     };
+    onPaneChange.current = onVisible;
     window.addEventListener("pagehide", onHide);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -368,7 +386,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     stickToBottom.current =
       el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     setAway(!stickToBottom.current);
-    if (!document.hidden) scheduleCapture();
+    if (!isAway()) scheduleCapture();
   }, [messagesLoaded, saved, hasRoom]);
 
   function jumpToLatest() {

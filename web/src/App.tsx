@@ -9,7 +9,17 @@ import { SearchPage } from "./pages/SearchPage";
 import { MailPage } from "./pages/MailPage";
 import { useReplyNotifications } from "./notify";
 import { Sidebar } from "./components/Sidebar";
-import { navigate, useRoute } from "./router";
+import {
+  SECTION_HOME,
+  lastChatPath,
+  navigate,
+  sectionOf,
+  useRoute,
+  type Route,
+  type Section,
+} from "./router";
+import { AppRail } from "./components/AppRail";
+import { PaneActiveProvider } from "./pane";
 import { Icon } from "./components/Icon";
 import { Palette } from "./components/Palette";
 import { DialogHost } from "./components/Dialog";
@@ -83,79 +93,135 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Every section visited stays mounted behind the current one, showing the
+  // screen it was last on, so switching back loses nothing.
+  const section = sectionOf(route);
+  const last = useRef<Partial<Record<Section, { route: Route; path: string }>>>(
+    {},
+  );
+  last.current[section] = {
+    route,
+    path: window.location.pathname + window.location.search,
+  };
+  const shown = (s: Section) => last.current[s]?.route;
+  function select(s: Section) {
+    navigate(
+      s === section
+        ? SECTION_HOME[s]
+        : (last.current[s]?.path ??
+            (s === "chat" ? lastChatPath() : null) ??
+            SECTION_HOME[s]),
+    );
+  }
+
+  const chat = shown("chat") ?? ({ name: "home" } as Route);
+  const mail = shown("mail");
+  const routines = shown("routines");
+  const apps = shown("apps");
+  const settings = shown("settings");
   return (
-    <div
-      className={`shell${navOpen ? " nav-open" : ""}${["settings", "wiki", "memory", "routines", "apps"].includes(route.name) ? " settings-mode" : ""}`}
-    >
-      <header className="topbar">
-        <button
-          className="icon-btn"
-          onClick={() => setNavOpen((v) => !v)}
-          aria-label="Menu"
-          aria-expanded={navOpen}
-        >
-          <Icon name="menu" size={18} />
-        </button>
-        <img className="brand-mark" src="/logo.svg" alt="" />
-        <span style={{ flex: 1 }}>Bot</span>
-        <button
-          className="icon-btn"
-          onClick={() => setPalette(true)}
-          aria-label="Search"
-        >
-          <Icon name="search" size={18} />
-        </button>
-      </header>
-      <Sidebar
-        route={route}
-        onSignedOut={onSignedOut}
-        onSearch={() => setPalette(true)}
-      />
-      {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} />}
-      <main className="main">
-        {route.name === "room" && <RoomPage key={route.id} roomId={route.id} />}
-        {route.name === "settings" && (
-          <SettingsPage section={route.section} onSignedOut={onSignedOut} />
+    <div className={`shell${navOpen ? " nav-open" : ""}`}>
+      <AppRail section={section} onSelect={select} onSignedOut={onSignedOut} />
+      <div className="panes">
+        <Pane active={section === "chat"} label="Chat">
+          <header className="topbar">
+            <button
+              className="icon-btn"
+              onClick={() => setNavOpen((v) => !v)}
+              aria-label="Menu"
+              aria-expanded={navOpen}
+            >
+              <Icon name="menu" size={18} />
+            </button>
+            <span style={{ flex: 1 }}>Chat</span>
+            <button
+              className="icon-btn"
+              onClick={() => setPalette(true)}
+              aria-label="Search"
+            >
+              <Icon name="search" size={18} />
+            </button>
+          </header>
+          <Sidebar route={chat} onSearch={() => setPalette(true)} />
+          {navOpen && (
+            <div className="scrim" onClick={() => setNavOpen(false)} />
+          )}
+          <main className="main">
+            {chat.name === "room" && (
+              <RoomPage key={chat.id} roomId={chat.id} />
+            )}
+            {chat.name === "search" && <SearchPage q={chat.q} />}
+            {chat.name === "home" && (loaded || !resumeId) && (
+              <Home onSearch={() => setPalette(true)} />
+            )}
+          </main>
+        </Pane>
+        {mail?.name === "mail" && (
+          <Pane active={section === "mail"} label="Mail">
+            <main className="main">
+              <MailPage account={mail.account} open={mail.open} />
+            </main>
+          </Pane>
         )}
-        {route.name === "wiki" && (
-          <SettingsPage
-            section="wiki"
-            wikiPath={route.path}
-            onSignedOut={onSignedOut}
-          />
+        {routines?.name === "routines" && (
+          <Pane active={section === "routines"} label="Routines">
+            <main className="main">
+              <SettingsPage section="routines" roomId={routines.roomId} />
+            </main>
+          </Pane>
         )}
-        {route.name === "memory" && (
-          <SettingsPage
-            section="agent-memory"
-            agentId={route.agentId}
-            wikiPath={route.path}
-            onSignedOut={onSignedOut}
-          />
+        {apps?.name === "apps" && (
+          <Pane active={section === "apps"} label="Apps">
+            <main className="main">
+              <SettingsPage section="apps" app={apps.app} />
+            </main>
+          </Pane>
         )}
-        {route.name === "routines" && (
-          <SettingsPage
-            section="routines"
-            roomId={route.roomId}
-            onSignedOut={onSignedOut}
-          />
+        {settings && (
+          <Pane active={section === "settings"} label="Settings">
+            <main className="main">
+              {settings.name === "settings" && (
+                <SettingsPage section={settings.section} />
+              )}
+              {settings.name === "wiki" && (
+                <SettingsPage section="wiki" wikiPath={settings.path} />
+              )}
+              {settings.name === "memory" && (
+                <SettingsPage
+                  section="agent-memory"
+                  agentId={settings.agentId}
+                  wikiPath={settings.path}
+                />
+              )}
+            </main>
+          </Pane>
         )}
-        {route.name === "apps" && (
-          <SettingsPage
-            section="apps"
-            app={route.app}
-            onSignedOut={onSignedOut}
-          />
-        )}
-        {route.name === "search" && <SearchPage q={route.q} />}
-        {route.name === "mail" && (
-          <MailPage account={route.account} open={route.open} />
-        )}
-        {route.name === "home" && (loaded || !resumeId) && (
-          <Home onSearch={() => setPalette(true)} />
-        )}
-      </main>
+      </div>
       {palette && <Palette onClose={() => setPalette(false)} />}
     </div>
+  );
+}
+
+/** One section's screen; hidden, not unmounted, while another is shown. */
+function Pane({
+  active,
+  label,
+  children,
+}: {
+  active: boolean;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      className={`pane${active ? "" : " inactive"}`}
+      aria-label={label}
+      aria-hidden={!active || undefined}
+      inert={!active}
+    >
+      <PaneActiveProvider value={active}>{children}</PaneActiveProvider>
+    </section>
   );
 }
 

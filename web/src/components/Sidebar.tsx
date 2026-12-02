@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorMessage, type Room, type RoomPreview } from "../api";
 import { useData } from "../data";
 import { navigate, type Route } from "../router";
@@ -50,11 +50,9 @@ function previewText(p: RoomPreview, dm: boolean): string {
 
 export function Sidebar({
   route,
-  onSignedOut,
   onSearch,
 }: {
   route: Route;
-  onSignedOut: () => void;
   onSearch: () => void;
 }) {
   const { rooms, setRooms, agents, computers } = useData();
@@ -67,7 +65,6 @@ export function Sidebar({
   const [error, setError] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [open, setOpen] = useState({ agents: true, rooms: true });
-  const [ownerMenu, setOwnerMenu] = useState(false);
 
   useEffect(() => {
     try {
@@ -136,10 +133,9 @@ export function Sidebar({
       aria-label="Conversations"
     >
       <div className="side-top">
-        <span className="brand">
-          <img className="brand-mark" src="/logo.svg" alt="" />
-          <span className="brand-name">Bot</span>
-        </span>
+        <h1 className="brand">
+          <span className="brand-name">Chat</span>
+        </h1>
         <button
           className="icon-btn"
           onClick={onSearch}
@@ -330,140 +326,6 @@ export function Sidebar({
           </button>
         )}
       </div>
-
-      <div className="side-foot">
-        <OwnerMenu
-          open={ownerMenu}
-          setOpen={setOwnerMenu}
-          onSignOut={() => {
-            void api.logout().then(onSignedOut);
-          }}
-        />
-        <span style={{ flex: 1 }} />
-        <a
-          href="/mail"
-          className="icon-btn"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 8,
-            color: route.name === "mail" ? "var(--fg)" : undefined,
-          }}
-          aria-label="Mail"
-          title="Mail"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate("/mail");
-          }}
-        >
-          <Icon name="mail" />
-        </a>
-        <a
-          href="/routines"
-          className="icon-btn"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 8,
-            color: route.name === "routines" ? "var(--fg)" : undefined,
-          }}
-          aria-label="Routines"
-          title="Routines"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate("/routines");
-          }}
-        >
-          <Icon name="clock" />
-        </a>
-        <a
-          href="/apps"
-          className="icon-btn"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 8,
-            color: route.name === "apps" ? "var(--fg)" : undefined,
-          }}
-          aria-label="Apps"
-          title="Apps"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate("/apps");
-          }}
-        >
-          <Icon name="apps" />
-        </a>
-        <a
-          href="/settings"
-          className="icon-btn"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 8,
-            color:
-              route.name === "settings" ||
-              route.name === "wiki" ||
-              route.name === "memory"
-                ? "var(--fg)"
-                : undefined,
-          }}
-          aria-label="Settings"
-          title="Settings"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate("/settings");
-          }}
-        >
-          <Icon name="settings" />
-        </a>
-      </div>
     </nav>
-  );
-}
-
-function OwnerMenu({
-  open,
-  setOpen,
-  onSignOut,
-}: {
-  open: boolean;
-  setOpen: (v: boolean) => void;
-  onSignOut: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open, setOpen]);
-  return (
-    <div ref={ref} style={{ position: "relative" }}>
-      <button
-        className="owner"
-        aria-label="Account"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="key" size={14} />
-      </button>
-      {open && (
-        <div className="menu" role="menu" style={{ bottom: 40, left: 0 }}>
-          <span className="menu-note">Signed in as the owner</span>
-          <button role="menuitem" onClick={onSignOut}>
-            <Icon name="logout" />
-            Sign out
-          </button>
-        </div>
-      )}
-    </div>
   );
 }

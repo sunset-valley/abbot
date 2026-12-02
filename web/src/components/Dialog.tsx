@@ -9,6 +9,8 @@ interface Request {
   message: string;
   value: string;
   danger: boolean;
+  /** The confirm button's text; "Delete" for danger, else "OK". */
+  confirmLabel?: string;
   resolve: (v: string | null) => void;
 }
 
@@ -19,22 +21,31 @@ function ask(
   message: string,
   value = "",
   danger = false,
+  confirmLabel?: string,
 ): Promise<string | null> {
   return new Promise((resolve) => {
     if (!show) {
       resolve(null);
       return;
     }
-    show({ kind, message, value, danger, resolve });
+    show({ kind, message, value, danger, confirmLabel, resolve });
   });
 }
 
 /** Asks yes or no; resolves true for yes. */
 export async function confirmDialog(
   message: string,
-  opts: { danger?: boolean } = {},
+  opts: { danger?: boolean; confirmLabel?: string } = {},
 ): Promise<boolean> {
-  return (await ask("confirm", message, "", opts.danger ?? false)) !== null;
+  return (
+    (await ask(
+      "confirm",
+      message,
+      "",
+      opts.danger ?? false,
+      opts.confirmLabel,
+    )) !== null
+  );
 }
 
 /** Asks for text; resolves null when cancelled. */
@@ -118,7 +129,9 @@ export function DialogHost() {
             type="submit"
             className={req.danger ? "danger-button" : ""}
           >
-            {req.kind === "alert" ? "OK" : req.danger ? "Delete" : "OK"}
+            {req.kind === "alert"
+              ? "OK"
+              : (req.confirmLabel ?? (req.danger ? "Delete" : "OK"))}
           </button>
         </div>
       </form>
