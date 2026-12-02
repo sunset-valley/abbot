@@ -71,13 +71,12 @@ export function useRoute(): Route {
 }
 
 /** The top-level sections of the app rail. */
-export type Section = "chat" | "mail" | "routines" | "apps" | "settings";
+export type Section = "chat" | "mail" | "routines" | "settings";
 
 export const SECTION_HOME: Record<Section, string> = {
   chat: "/",
   mail: "/mail",
   routines: "/routines",
-  apps: "/apps",
   settings: "/settings",
 };
 
@@ -87,9 +86,8 @@ export function sectionOf(route: Route): Section {
       return "mail";
     case "routines":
       return "routines";
-    case "apps":
-      return "apps";
     case "settings":
+    case "apps":
     case "wiki":
     case "memory":
       return "settings";

@@ -118,7 +118,6 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const chat = shown("chat") ?? ({ name: "home" } as Route);
   const mail = shown("mail");
   const routines = shown("routines");
-  const apps = shown("apps");
   const settings = shown("settings");
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`}>
@@ -171,18 +170,14 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
             </main>
           </Pane>
         )}
-        {apps?.name === "apps" && (
-          <Pane active={section === "apps"} label="Apps">
-            <main className="main">
-              <SettingsPage section="apps" app={apps.app} />
-            </main>
-          </Pane>
-        )}
         {settings && (
           <Pane active={section === "settings"} label="Settings">
             <main className="main">
               {settings.name === "settings" && (
                 <SettingsPage section={settings.section} />
+              )}
+              {settings.name === "apps" && (
+                <SettingsPage section="apps" app={settings.app} />
               )}
               {settings.name === "wiki" && (
                 <SettingsPage section="wiki" wikiPath={settings.path} />

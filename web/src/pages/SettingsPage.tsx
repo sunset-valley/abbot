@@ -123,7 +123,7 @@ const SECTIONS: {
 ];
 
 /** Sections that have their own place on the app rail. */
-const RAIL_SECTIONS = new Set(["routines", "apps"]);
+const RAIL_SECTIONS = new Set(["routines"]);
 
 export function SettingsPage({
   section = "computers",
@@ -152,8 +152,8 @@ export function SettingsPage({
         : section;
   useEffect(() => setSheet(null), [section]);
   let lastGroup = "";
-  // Routines and Apps are sections of the app rail, shown without this nav.
-  const standalone = section === "routines" || section === "apps";
+  // Routines is a section of the app rail, shown without this nav.
+  const standalone = section === "routines";
   return (
     <div className="settings-layout">
       {!standalone && (
