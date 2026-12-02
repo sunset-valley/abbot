@@ -516,23 +516,26 @@ func (s *Store) DeleteComputer(ctx context.Context, id string) error {
 
 // Agent is a persona bound to one provider on one computer.
 type Agent struct {
-	ID           string    `json:"id"`
-	ComputerID   string    `json:"computer_id"`
-	Name         string    `json:"name"`
-	Avatar       string    `json:"avatar"`
-	Color        string    `json:"color"` // #rrggbb, or empty for a derived one
-	SystemPrompt string    `json:"system_prompt"`
-	Provider     string    `json:"provider"`
-	Model        string    `json:"model"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           string `json:"id"`
+	ComputerID   string `json:"computer_id"`
+	Name         string `json:"name"`
+	Avatar       string `json:"avatar"`
+	Color        string `json:"color"` // #rrggbb, or empty for a derived one
+	SystemPrompt string `json:"system_prompt"`
+	Provider     string `json:"provider"`
+	Model        string `json:"model"`
+	// Effort is the reasoning effort (low, medium, high, max); empty leaves
+	// the provider's default.
+	Effort    string    `json:"effort"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
-const agentColumns = `id, computer_id, name, avatar, color, system_prompt, provider, model, created_at`
+const agentColumns = `id, computer_id, name, avatar, color, system_prompt, provider, model, effort, created_at`
 
 func scanAgent(scan func(...any) error) (Agent, error) {
 	var a Agent
 	var created string
-	if err := scan(&a.ID, &a.ComputerID, &a.Name, &a.Avatar, &a.Color, &a.SystemPrompt, &a.Provider, &a.Model, &created); err != nil {
+	if err := scan(&a.ID, &a.ComputerID, &a.Name, &a.Avatar, &a.Color, &a.SystemPrompt, &a.Provider, &a.Model, &a.Effort, &created); err != nil {
 		return Agent{}, notFound(err)
 	}
 	a.CreatedAt = parseTime(created)
@@ -543,15 +546,15 @@ func scanAgent(scan func(...any) error) (Agent, error) {
 func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 	a.ID = ids.New("agt")
 	a.CreatedAt = time.Now().UTC()
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.ComputerID, a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, formatTime(a.CreatedAt))
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO agents (`+agentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.ComputerID, a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, a.Effort, formatTime(a.CreatedAt))
 	return a, conflict(err)
 }
 
 // UpdateAgent saves an agent's editable fields.
 func (s *Store) UpdateAgent(ctx context.Context, a Agent) error {
-	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, color = ?, system_prompt = ?, provider = ?, model = ? WHERE id = ?`,
-		a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, a.ID))
+	err := affected(s.DB.ExecContext(ctx, `UPDATE agents SET name = ?, avatar = ?, color = ?, system_prompt = ?, provider = ?, model = ?, effort = ? WHERE id = ?`,
+		a.Name, a.Avatar, a.Color, a.SystemPrompt, a.Provider, a.Model, a.Effort, a.ID))
 	if err != nil {
 		return conflict(err)
 	}

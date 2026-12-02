@@ -126,7 +126,7 @@ type TurnAgent struct {
 	Name     string `json:"name"`
 	Provider string `json:"provider"`
 	Model    string `json:"model,omitempty"`
-	// Effort is the reasoning effort (low, medium, high), if the turn sets
+	// Effort is the reasoning effort (low, medium, high, max), if the turn sets
 	// one; empty leaves the CLI's default.
 	Effort string `json:"effort,omitempty"`
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  agentEffort,
   api,
+  EFFORTS,
   errorMessage,
   type Agent,
   type Computer,
@@ -1463,6 +1465,8 @@ function AgentRow({
         <span className="row-sub">
           {agent.provider}
           {agent.model ? ` · ${agent.model}` : " · provider default"}
+          {agentEffort(agent) &&
+            ` · ${agentEffort(agent)}${agent.effort ? "" : " (default)"}`}
           {agent.system && " · keeps the wiki, takes no chat"}
         </span>
       </span>
@@ -1491,6 +1495,9 @@ function AgentForm({
     kept ? agent.provider : PROVIDERS[0],
   );
   const [model, setModel] = useState(kept ? agent.model : "");
+  const [effort, setEffort] = useState(agent?.effort ?? "");
+  // A new agent is a chat agent until it is made the librarian or mail agent.
+  const defaultEffort = agent?.default_effort || "medium";
   const [prompt, setPrompt] = useState(agent?.system_prompt ?? "");
   const [error, setError] = useState("");
 
@@ -1511,6 +1518,7 @@ function AgentForm({
       color,
       provider,
       model,
+      effort,
       system_prompt: prompt,
     };
     try {
@@ -1602,6 +1610,17 @@ function AgentForm({
             {model && !models.some((m) => m.id === model) && (
               <option value={model}>{model}</option>
             )}
+          </select>
+        </label>
+        <label className="field">
+          Thinking
+          <select value={effort} onChange={(e) => setEffort(e.target.value)}>
+            <option value="">Default ({defaultEffort})</option>
+            {EFFORTS.map((x) => (
+              <option key={x} value={x}>
+                {x}
+              </option>
+            ))}
           </select>
         </label>
       </div>

@@ -120,7 +120,16 @@ func TestContextTokens(t *testing.T) {
 }
 
 func TestLibrarianFor(t *testing.T) {
-	if p := LibrarianFor(store.Agent{Provider: "opencode", Model: "m"}); p != (LibrarianProfile{Model: "m"}) {
+	if p := LibrarianFor(store.Agent{Provider: "opencode", Model: "m"}); p != (LibrarianProfile{Model: "m", Effort: LibrarianEffort}) {
 		t.Fatalf("profile: %+v", p)
+	}
+	if p := LibrarianFor(store.Agent{Provider: "opencode", Model: "m", Effort: "high"}); p.Effort != "high" {
+		t.Fatalf("own effort not kept: %+v", p)
+	}
+}
+
+func TestDefaultEffort(t *testing.T) {
+	if DefaultEffort(true, false) != LibrarianEffort || DefaultEffort(false, true) != MailEffort || DefaultEffort(false, false) != AgentEffort {
+		t.Fatal("role defaults")
 	}
 }
