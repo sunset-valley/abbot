@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunset-valley/abbot/server/internal/files"
 )
@@ -155,5 +156,45 @@ func TestKeepLocal(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(ws.Dir, "index.md")); got != "v3" {
 		t.Fatalf("unchanged file not updated: %q", got)
+	}
+}
+
+// A request that fails on the way (here a 502 from the proxy) is sent again
+// rather than failing the turn; a PUT resends its whole body.
+func TestRetriesTransientFailures(t *testing.T) {
+	saved := retryDelays
+	retryDelays = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { retryDelays = saved })
+
+	var calls int
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		b, _ := io.ReadAll(r.Body)
+		if calls < 3 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		got = string(b)
+	}))
+	t.Cleanup(srv.Close)
+	c := &Client{ServerURL: srv.URL}
+	res, err := c.do(context.Background(), http.MethodPut, "/x", "", strings.NewReader("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if calls != 3 || got != "hello" {
+		t.Fatalf("calls=%d body=%q", calls, got)
+	}
+
+	// A 4xx is the server's answer, not a blip: no retry.
+	calls = 0
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusForbidden)
+	})
+	if _, err := c.do(context.Background(), http.MethodGet, "/x", "", nil); err == nil || calls != 1 {
+		t.Fatalf("err=%v calls=%d", err, calls)
 	}
 }
