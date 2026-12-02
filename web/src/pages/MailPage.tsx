@@ -6,6 +6,7 @@ import {
   type Card,
   type InboxMessage,
   type MailInbox,
+  type MailSearch,
 } from "../api";
 import { subscribe } from "../events";
 import { Icon } from "../components/Icon";
@@ -17,9 +18,16 @@ import { clock, shortTime } from "../time";
 // The mail app: every Gmail inbox, read from the server's cache, which it
 // fills by polling each inbox every five minutes. The owner can ask for a
 // poll now, at most once a minute (the server enforces it for every client).
+// The search box asks Gmail itself, so it finds all mail, not just the
+// cached inbox; while Gmail answers, the loaded list is filtered locally.
 
 const PAGE = 50;
 const MAX_RELOAD = 200;
+/** How long typing must pause before the search goes to Gmail. */
+const SEARCH_DELAY = 350;
+
+/** A Gmail search's results, for one account, tab and query. */
+type Search = MailSearch & { key: string };
 
 /** Before the first poll the server sends Go's zero time. */
 function isSet(iso: string | undefined): iso is string {
@@ -31,7 +39,6 @@ function when(iso: string): string {
   return today ? clock(iso) : shortTime(iso);
 }
 
-/** "just now", "3m ago", "2h ago". */
 /** Whether an email matches every word of a search, ignoring case. */
 export function matches(m: InboxMessage, query: string): boolean {
   const text = [m.from, m.subject, m.snippet, m.summary ?? "", m.account]
@@ -43,6 +50,7 @@ export function matches(m: InboxMessage, query: string): boolean {
     .every((w) => text.includes(w));
 }
 
+/** "just now", "3m ago", "2h ago". */
 export function ago(iso: string, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
   if (s < 45) return "just now";
@@ -139,6 +147,11 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   // Checked messages, by connection/id.
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<Search | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  // Only the newest search's answer is shown.
+  const searchSeq = useRef(0);
   const [bulkBusy, setBulkBusy] = useState(false);
   const allBox = useRef<HTMLInputElement>(null);
   // How many messages the list shows, so a reload keeps older pages.
@@ -178,6 +191,65 @@ export function MailPage({ account, open }: { account: string; open: string }) {
     });
   }, [load]);
 
+  // Searches Gmail once typing pauses.
+  const trimmed = query.trim();
+  const searchKey = `${account}|${unreadOnly ? "unread" : "all"}|${trimmed}`;
+  useEffect(() => {
+    const seq = ++searchSeq.current;
+    setSearchError("");
+    if (!trimmed) {
+      setSearch(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const t = setTimeout(() => {
+      api
+        .mailSearch({
+          q: trimmed,
+          connection: account || undefined,
+          unread: unreadOnly,
+        })
+        .then((res) => {
+          if (seq !== searchSeq.current) return;
+          setSearch({ ...res, key: searchKey });
+          setChecked(new Set());
+        })
+        .catch((e) => {
+          if (seq === searchSeq.current) setSearchError(errorMessage(e));
+        })
+        .finally(() => {
+          if (seq === searchSeq.current) setSearching(false);
+        });
+    }, SEARCH_DELAY);
+    return () => clearTimeout(t);
+  }, [trimmed, account, unreadOnly, searchKey]);
+
+  /** Changes messages wherever the page shows them. */
+  function patch(fn: (ms: InboxMessage[]) => InboxMessage[]) {
+    setInbox((v) => v && { ...v, messages: fn(v.messages) });
+    setSearch((v) => v && { ...v, messages: fn(v.messages) });
+  }
+
+  // Opening an email marks it read; the inbox learns that from Gmail's
+  // change event, but search results are not reloaded, so mark it here.
+  useEffect(() => {
+    if (!selected) return;
+    setSearch(
+      (v) =>
+        v && {
+          ...v,
+          messages: v.messages.map((m) =>
+            m.id === selected.id &&
+            m.connection_id === selected.conn &&
+            m.unread
+              ? { ...m, unread: false }
+              : m,
+          ),
+        },
+    );
+  }, [selected]);
+
   // A notification's link opens its message.
   useEffect(() => {
     if (!open || !inbox) return;
@@ -215,6 +287,53 @@ export function MailPage({ account, open }: { account: string; open: string }) {
     }
   }
 
+  async function moreResults() {
+    if (!search?.cursor) return;
+    const cursor = search.cursor;
+    const seq = searchSeq.current;
+    setLoadingMore(true);
+    try {
+      const page = await api.mailSearch({
+        q: trimmed,
+        connection: account || undefined,
+        unread: unreadOnly,
+        cursor,
+      });
+      if (seq !== searchSeq.current) return;
+      setSearch(
+        (v) =>
+          v && {
+            ...v,
+            // Accounts page on their own, so the merged list is sorted again.
+            messages: [
+              ...v.messages,
+              ...page.messages.filter(
+                (m) => !v.messages.some((x) => key(x) === key(m)),
+              ),
+            ].sort(
+              (a, b) =>
+                new Date(b.received_at).getTime() -
+                new Date(a.received_at).getTime(),
+            ),
+            cursor: page.cursor,
+            more: page.more,
+            // An account that failed earlier is not asked again.
+            failed: [
+              ...v.failed,
+              ...page.failed.filter(
+                (f) =>
+                  !v.failed.some((x) => x.connection_id === f.connection_id),
+              ),
+            ],
+          },
+      );
+    } catch (e) {
+      setNote(errorMessage(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   async function loadMore() {
     const last = inbox?.messages[inbox.messages.length - 1];
     if (!inbox || !last) return;
@@ -240,11 +359,14 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   }
 
   const loaded = inbox?.messages ?? [];
-  // The search box narrows the loaded list in the browser; the server is
-  // not asked.
-  const messages = query.trim()
-    ? loaded.filter((m) => matches(m, query))
-    : loaded;
+  // Gmail's results once they are in; until then the loaded list, narrowed
+  // in the browser.
+  const results = trimmed && search?.key === searchKey ? search : null;
+  const messages = results
+    ? results.messages
+    : trimmed
+      ? loaded.filter((m) => matches(m, trimmed))
+      : loaded;
   const accounts = inbox?.accounts ?? [];
   const current = accounts.find((a) => a.id === account);
   const totalUnread = accounts.reduce((n, a) => n + a.unread, 0);
@@ -278,15 +400,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
     const keys = new Set(targets.map(key));
     setBulkBusy(true);
     setNote("");
-    setInbox(
-      (v) =>
-        v && {
-          ...v,
-          messages: v.messages.map((m) =>
-            keys.has(key(m)) ? applyDiff(m, diff) : m,
-          ),
-        },
-    );
+    patch((ms) => ms.map((m) => (keys.has(key(m)) ? applyDiff(m, diff) : m)));
     try {
       const jobs: Promise<unknown>[] = [];
       for (const [conn, ids] of byConn)
@@ -309,7 +423,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   }
 
   const found = selected
-    ? loaded.find(
+    ? [...messages, ...loaded].find(
         (m) => m.id === selected.id && m.connection_id === selected.conn,
       )
     : undefined;
@@ -363,14 +477,22 @@ export function MailPage({ account, open }: { account: string; open: string }) {
           remove: ["INBOX"],
         });
       else await api.mailTrash(selected.conn, [selected.id]);
+      const isSel = (m: InboxMessage) =>
+        m.id === selected.id && m.connection_id === selected.conn;
       setInbox(
+        (v) => v && { ...v, messages: v.messages.filter((m) => !isSel(m)) },
+      );
+      // A search finds archived mail too: it stays, out of the inbox.
+      setSearch(
         (v) =>
           v && {
             ...v,
-            messages: v.messages.filter(
-              (m) =>
-                !(m.id === selected.id && m.connection_id === selected.conn),
-            ),
+            messages:
+              kind === "archive"
+                ? v.messages.map((m) =>
+                    isSel(m) ? { ...m, in_inbox: false } : m,
+                  )
+                : v.messages.filter((m) => !isSel(m)),
           },
       );
       // Back to the list, as Gmail does: opening the next email would mark
@@ -385,19 +507,16 @@ export function MailPage({ account, open }: { account: string; open: string }) {
 
   async function toggleStar(m: InboxMessage) {
     const diff = m.starred ? { remove: ["STARRED"] } : { add: ["STARRED"] };
-    setInbox(
-      (v) =>
-        v && {
-          ...v,
-          messages: v.messages.map((x) =>
-            x === m ? { ...x, starred: !m.starred } : x,
-          ),
-        },
+    patch((ms) =>
+      ms.map((x) => (key(x) === key(m) ? { ...x, starred: !m.starred } : x)),
     );
     try {
       await api.mailModify(m.connection_id, [m.id], diff);
     } catch (e) {
       setNote(errorMessage(e));
+      patch((ms) =>
+        ms.map((x) => (key(x) === key(m) ? { ...x, starred: m.starred } : x)),
+      );
       void load();
     }
   }
@@ -480,13 +599,14 @@ export function MailPage({ account, open }: { account: string; open: string }) {
             <Icon name="search" size={14} />
             <input
               type="search"
-              placeholder="Search mail"
+              placeholder="Search all mail"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") setQuery("");
               }}
-              aria-label="Search loaded mail"
+              aria-label="Search all mail"
+              title="Searches Gmail: from:, subject:, has:attachment and the rest work"
             />
           </label>
           <div className="seg mail-filter" role="tablist" aria-label="Show">
@@ -510,6 +630,20 @@ export function MailPage({ account, open }: { account: string; open: string }) {
         )}
         {error && <p className="error small mail-msg">{error}</p>}
         {note && <p className="meta small mail-msg">{note}</p>}
+        {trimmed && searchError && (
+          <p className="error small mail-msg">{searchError}</p>
+        )}
+        {trimmed && searching && (
+          <p className="meta small mail-msg" role="status">
+            Searching all mail…
+          </p>
+        )}
+        {results && results.failed.length > 0 && (
+          <p className="meta small mail-msg">
+            Could not search{" "}
+            {results.failed.map((f) => `${f.account} (${f.error})`).join(", ")}.
+          </p>
+        )}
         {messages.length > 0 && (
           <div className="mail-toolbar inbox-toolbar">
             <label className="mail-check">
@@ -607,8 +741,12 @@ export function MailPage({ account, open }: { account: string; open: string }) {
           )}
           {inbox && accounts.length > 0 && messages.length === 0 && (
             <p className="meta small mail-msg">
-              {loaded.length > 0
-                ? `No loaded mail matches “${query.trim()}”.`
+              {trimmed
+                ? results
+                  ? `No mail matches “${trimmed}”.`
+                  : searching
+                    ? ""
+                    : `No loaded mail matches “${trimmed}”.`
                 : unreadOnly
                   ? "No unread mail."
                   : polled
@@ -654,6 +792,11 @@ export function MailPage({ account, open }: { account: string; open: string }) {
                               {m.account.split("@")[0]}
                             </span>
                           )}
+                          {m.in_inbox === false && (
+                            <span className="inbox-tag">
+                              {m.draft ? "Draft" : m.sent ? "Sent" : "Archived"}
+                            </span>
+                          )}
                           {m.has_attachments && <Icon name="file" size={12} />}
                           <span className="inbox-time meta">
                             {when(m.received_at)}
@@ -683,14 +826,18 @@ export function MailPage({ account, open }: { account: string; open: string }) {
               );
             })}
           </ul>
-          {inbox?.more && (
+          {(results ? results.more : !trimmed && inbox?.more) && (
             <div className="mail-more">
               <button
                 className="ghost"
                 disabled={loadingMore}
-                onClick={() => void loadMore()}
+                onClick={() => void (results ? moreResults() : loadMore())}
               >
-                {loadingMore ? "Loading…" : "Older mail"}
+                {loadingMore
+                  ? "Loading…"
+                  : results
+                    ? "More results"
+                    : "Older mail"}
               </button>
             </div>
           )}
@@ -740,15 +887,17 @@ export function MailPage({ account, open }: { account: string; open: string }) {
               >
                 <Icon name="message" size={15} />
               </button>
-              <button
-                className="icon-btn preview-action"
-                disabled={busy}
-                onClick={() => void act("archive")}
-                aria-label="Archive"
-                title="Archive"
-              >
-                <Icon name="archive" size={15} />
-              </button>
+              {sel?.in_inbox !== false && (
+                <button
+                  className="icon-btn preview-action"
+                  disabled={busy}
+                  onClick={() => void act("archive")}
+                  aria-label="Archive"
+                  title="Archive"
+                >
+                  <Icon name="archive" size={15} />
+                </button>
+              )}
               <button
                 className="icon-btn preview-action"
                 disabled={busy}

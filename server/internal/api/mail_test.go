@@ -32,6 +32,7 @@ type fakeMail struct {
 	modified []map[string]any
 	atts     int
 	extra    []string // more message IDs the list returns, newest first
+	queries  []string // the q of each list call
 }
 
 func newFakeMail(t *testing.T) *fakeMail {
@@ -69,12 +70,24 @@ func newFakeMail(t *testing.T) *fakeMail {
 	api.HandleFunc("GET /messages", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.lists++
+		q := r.URL.Query().Get("q")
+		f.queries = append(f.queries, q)
+		ids := append(slices.Clone(f.extra), "m1", "m2", "old")
+		next := ""
+		// A query with "paged" in it answers in two pages.
+		if strings.Contains(q, "paged") {
+			if r.URL.Query().Get("pageToken") == "p2" {
+				ids = []string{"old"}
+			} else {
+				ids, next = []string{"m1", "m2"}, "p2"
+			}
+		}
 		var list []map[string]string
-		for _, id := range append(slices.Clone(f.extra), "m1", "m2", "old") {
+		for _, id := range ids {
 			list = append(list, map[string]string{"id": id, "threadId": "t-" + id})
 		}
 		f.mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"messages": list, "resultSizeEstimate": len(list)})
+		json.NewEncoder(w).Encode(map[string]any{"messages": list, "resultSizeEstimate": len(list), "nextPageToken": next})
 	})
 	api.HandleFunc("GET /messages/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

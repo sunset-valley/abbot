@@ -15,7 +15,8 @@ import (
 )
 
 // The mail app's inbox, read from the mail cache only: the server polls
-// every Gmail inbox into it every five minutes.
+// every Gmail inbox into it every five minutes. Its search asks Gmail
+// (mailsearch.go), so it reaches all mail, not just what is cached.
 
 const (
 	inboxDefault = 50
@@ -45,6 +46,20 @@ type inboxMessage struct {
 	HasAttachments bool      `json:"has_attachments"`
 	Important      *bool     `json:"important,omitempty"`
 	Summary        string    `json:"summary,omitempty"`
+	// Where the message is, for search results outside the inbox.
+	InInbox bool `json:"in_inbox"`
+	Sent    bool `json:"sent"`
+	Draft   bool `json:"draft"`
+}
+
+func toInboxMessage(m store.MailMessage, account string) inboxMessage {
+	return inboxMessage{
+		ConnectionID: m.ConnectionID, Account: account, ID: m.ID, ThreadID: m.ThreadID,
+		From: m.From, To: m.To, Subject: m.Subject, Snippet: m.Snippet, ReceivedAt: m.ReceivedAt,
+		Unread: m.HasLabel("UNREAD"), Starred: m.HasLabel("STARRED"), HasAttachments: len(m.Attachments) > 0,
+		Important: m.Important, Summary: m.Summary,
+		InInbox: m.HasLabel("INBOX"), Sent: m.HasLabel("SENT"), Draft: m.HasLabel("DRAFT"),
+	}
 }
 
 type mailInbox struct {
@@ -118,12 +133,7 @@ func (s *server) mailInbox(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		out.Messages = append(out.Messages, inboxMessage{
-			ConnectionID: m.ConnectionID, Account: acct, ID: m.ID, ThreadID: m.ThreadID,
-			From: m.From, To: m.To, Subject: m.Subject, Snippet: m.Snippet, ReceivedAt: m.ReceivedAt,
-			Unread: m.HasLabel("UNREAD"), Starred: m.HasLabel("STARRED"), HasAttachments: len(m.Attachments) > 0,
-			Important: m.Important, Summary: m.Summary,
-		})
+		out.Messages = append(out.Messages, toInboxMessage(m, acct))
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -21,6 +21,7 @@ func (s *server) registerMailRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/connections/{id}/gmail/messages/{msg}/body", s.owner(s.mailBody))
 	mux.HandleFunc("POST /api/connections/{id}/gmail/trash", s.owner(s.mailTrash))
 	mux.HandleFunc("GET /api/mail", s.owner(s.mailInbox))
+	mux.HandleFunc("GET /api/mail/search", s.owner(s.mailSearch))
 	mux.HandleFunc("POST /api/mail/refresh", s.owner(s.mailRefresh))
 	mux.HandleFunc("GET /api/mail/discussions", s.owner(s.mailDiscussions))
 	mux.HandleFunc("POST /api/mail/discussions", s.owner(s.startMailDiscussion))

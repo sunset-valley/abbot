@@ -284,6 +284,20 @@ export interface InboxMessage {
   has_attachments: boolean;
   important?: boolean;
   summary?: string;
+  /** Where it is; search results can be outside the inbox. */
+  in_inbox?: boolean;
+  sent?: boolean;
+  draft?: boolean;
+}
+
+/** One page of a Gmail search, over all mail in one account or every one. */
+export interface MailSearch {
+  messages: InboxMessage[];
+  /** Asks for the next page; absent on the last. */
+  cursor?: string;
+  more: boolean;
+  /** Accounts that could not be searched. */
+  failed: { connection_id: string; account: string; error: string }[];
 }
 
 /** The mail app's inbox, read from the server's cache. */
@@ -951,6 +965,19 @@ export const api = {
     if (opts.limit) q.set("limit", String(opts.limit));
     const qs = q.toString();
     return request<MailInbox>("GET", `/api/mail${qs ? `?${qs}` : ""}`);
+  },
+  /** Searches all mail with Gmail's search (not just the cached inbox). */
+  mailSearch: (opts: {
+    q: string;
+    connection?: string;
+    unread?: boolean;
+    cursor?: string;
+  }) => {
+    const q = new URLSearchParams({ q: opts.q });
+    if (opts.connection) q.set("connection", opts.connection);
+    if (opts.unread) q.set("unread", "1");
+    if (opts.cursor) q.set("cursor", opts.cursor);
+    return request<MailSearch>("GET", `/api/mail/search?${q}`);
   },
   mailRefresh: () => request<MailPoll>("POST", "/api/mail/refresh"),
   /** The agents that can discuss a message's thread, and the discussions started. */

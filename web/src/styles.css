@@ -5633,6 +5633,16 @@ button.mail-box.on .mail-count {
   white-space: nowrap;
 }
 
+/* Where a search result is, when it is not in the inbox. */
+.inbox-tag {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
 .inbox-acct {
   font-size: 11px;
   padding: 0 6px;
