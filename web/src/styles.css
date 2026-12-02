@@ -5202,3 +5202,224 @@ button.choice-arrow:disabled {
     padding-left: 14px;
   }
 }
+
+/* The mail app: mailboxes, the inbox list, and the open email in the
+   preview pane. */
+.mail-app {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.mail-accounts {
+  width: 220px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mail-accounts-head {
+  font-size: 15px;
+  margin: 0 8px 8px;
+}
+
+button.mail-box {
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  background: transparent;
+  font-weight: 400;
+  color: var(--fg-2);
+}
+
+button.mail-box.on {
+  background: var(--sel);
+  color: var(--fg);
+}
+
+.mail-box-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.mail-count {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+button.mail-box.on .mail-count {
+  color: var(--fg-2);
+}
+
+.mail-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.mail-main {
+  flex: 1;
+  min-width: 300px;
+  display: flex;
+  flex-direction: column;
+}
+
+.mail-app .preview-pane {
+  max-width: calc(100% - 300px);
+}
+
+/* While an email is open, mid-size screens trade the mailbox column for
+   the dropdown. */
+@media (max-width: 1400px) {
+  .mail-app.reading .mail-accounts {
+    display: none;
+  }
+  .mail-app.reading .mail-account-select {
+    display: block;
+    max-width: 45%;
+  }
+  .mail-app.reading .mail-head-title strong {
+    display: none;
+  }
+}
+
+.mail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mail-head-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mail-head-title .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mail-head-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mail-account-select {
+  display: none;
+}
+
+.mail-msg {
+  margin: 10px 14px;
+}
+
+.mail-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.inbox-list .mail-row-main {
+  padding: 4px 8px 4px 10px;
+}
+
+.inbox-list .mail-star {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.inbox-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inbox-from {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-acct {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--fg-2);
+  white-space: nowrap;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inbox-time {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.inbox-subject,
+.inbox-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-snippet {
+  font-size: 13px;
+}
+
+.mail-row.unread .inbox-from,
+.mail-row.unread .inbox-subject {
+  font-weight: 600;
+}
+
+.mail-more {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+}
+
+@media (max-width: 960px) {
+  .mail-main {
+    min-width: 0;
+  }
+  .mail-app .preview-pane {
+    max-width: none;
+  }
+  .mail-accounts {
+    display: none;
+  }
+  .mail-account-select {
+    display: block;
+    max-width: 45%;
+  }
+  .mail-head-title strong {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .mail-head {
+    flex-wrap: wrap;
+  }
+  .mail-account-select {
+    max-width: none;
+    flex: 1 0 100%;
+  }
+}

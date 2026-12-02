@@ -391,6 +391,7 @@ type MailItem struct {
 	Cached    bool   `json:"cached"`
 	Unread    bool   `json:"unread"`
 	Starred   bool   `json:"starred"`
+	Inbox     bool   `json:"inbox"`
 	Important *bool  `json:"important,omitempty"`
 	Summary   string `json:"summary,omitempty"`
 }
@@ -441,7 +442,7 @@ func (d *Dispatcher) mailState(ctx context.Context, c store.Connection, ids []st
 			out.Messages[id] = MailItem{}
 			continue
 		}
-		out.Messages[id] = MailItem{Cached: true, Unread: m.HasLabel("UNREAD"), Starred: m.HasLabel("STARRED"), Important: m.Important, Summary: m.Summary}
+		out.Messages[id] = MailItem{Cached: true, Unread: m.HasLabel("UNREAD"), Starred: m.HasLabel("STARRED"), Inbox: m.HasLabel("INBOX"), Important: m.Important, Summary: m.Summary}
 	}
 	return out, nil
 }
@@ -460,11 +461,12 @@ func (d *Dispatcher) MailState(ctx context.Context, connID string, ids []string)
 	return d.mailState(ctx, c, ids)
 }
 
-// ownerLabels are the labels the owner may change from a card.
-var ownerLabels = []string{"UNREAD", "STARRED"}
+// ownerLabels are the labels the owner may change from a card or the mail
+// app: read, star, and archive (removing INBOX).
+var ownerLabels = []string{"UNREAD", "STARRED", "INBOX"}
 
-// MailModify adds and removes the owner's labels (UNREAD, STARRED) on
-// messages, as the owner: no agent grant is needed.
+// MailModify adds and removes the owner's labels (UNREAD, STARRED, INBOX)
+// on messages, as the owner: no agent grant is needed.
 func (d *Dispatcher) MailModify(ctx context.Context, connID string, ids, add, remove []string) (MailState, error) {
 	if len(ids) == 0 || len(ids) > gmailMaxModify {
 		return MailState{}, fmt.Errorf("give 1 to %d message IDs", gmailMaxModify)
@@ -474,7 +476,7 @@ func (d *Dispatcher) MailModify(ctx context.Context, connID string, ids, add, re
 	}
 	for _, l := range append(slices.Clone(add), remove...) {
 		if !slices.Contains(ownerLabels, l) {
-			return MailState{}, fmt.Errorf("label %q can't be changed here; only UNREAD and STARRED", l)
+			return MailState{}, fmt.Errorf("label %q can't be changed here; only UNREAD, STARRED and INBOX", l)
 		}
 	}
 	c, err := d.gmailConnection(ctx, connID)
@@ -488,6 +490,41 @@ func (d *Dispatcher) MailModify(ctx context.Context, connID string, ids, add, re
 		return MailState{}, err
 	}
 	d.publishMail(c.ID, ids)
+	return d.mailState(ctx, c, ids)
+}
+
+// MailTrash moves messages to the trash, as the owner. Gmail keeps them
+// there for 30 days.
+func (d *Dispatcher) MailTrash(ctx context.Context, connID string, ids []string) (MailState, error) {
+	if len(ids) == 0 || len(ids) > gmailMaxModify {
+		return MailState{}, fmt.Errorf("give 1 to %d message IDs", gmailMaxModify)
+	}
+	c, err := d.gmailConnection(ctx, connID)
+	if err != nil {
+		return MailState{}, err
+	}
+	var done []string
+	err = d.ownerGmail(ctx, c, func(tok string) error {
+		for _, id := range ids {
+			if slices.Contains(done, id) {
+				continue
+			}
+			if err := d.Gmail.Trash(ctx, tok, id); err != nil && !isNotFound(err) {
+				return err
+			}
+			done = append(done, id)
+		}
+		return nil
+	})
+	if len(done) > 0 {
+		if err := d.store.ChangeMailLabels(ctx, c.ID, done, []string{"TRASH"}, []string{"INBOX", "UNREAD"}); err != nil {
+			return MailState{}, err
+		}
+		d.publishMail(c.ID, done)
+	}
+	if err != nil {
+		return MailState{}, err
+	}
 	return d.mailState(ctx, c, ids)
 }
 

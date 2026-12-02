@@ -355,3 +355,84 @@ func (s *Store) GetMailSync(ctx context.Context, connID string) (MailSync, error
 func (s *Store) SetMailSync(ctx context.Context, connID string, st MailSync) error {
 	return affected(s.DB.ExecContext(ctx, `UPDATE connections SET history_id = ?, synced_at = ? WHERE id = ?`, st.HistoryID, formatTime(st.SyncedAt), connID))
 }
+
+// inboxColumns are mailColumns without the bodies, for lists.
+const inboxColumns = `connection_id, id, thread_id, received_at, sender, recipients, cc, subject, snippet, labels,
+	has_body, '', '', attachments, important, summary, judged_by, judged_at, fetched_at`
+
+// inboxWhere matches cached messages labeled INBOX (labels is a JSON array).
+const inboxWhere = `labels LIKE '%"INBOX"%'`
+
+// InboxMail returns cached inbox messages received before a time (any
+// time when zero), newest first, at most limit, without their bodies. An
+// empty connID means every connection.
+func (s *Store) InboxMail(ctx context.Context, connID string, before time.Time, limit int) ([]MailMessage, error) {
+	q := `SELECT ` + inboxColumns + ` FROM gmail_messages WHERE ` + inboxWhere
+	var args []any
+	if connID != "" {
+		q += ` AND connection_id = ?`
+		args = append(args, connID)
+	}
+	if !before.IsZero() {
+		q += ` AND received_at < ?`
+		args = append(args, before.UTC().Format(mailTime))
+	}
+	q += ` ORDER BY received_at DESC, id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MailMessage{}
+	for rows.Next() {
+		m, err := scanMail(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// InboxUnread counts unread cached inbox messages by connection.
+func (s *Store) InboxUnread(ctx context.Context) (map[string]int, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT connection_id, COUNT(*) FROM gmail_messages WHERE `+inboxWhere+
+		` AND labels LIKE '%"UNREAD"%' GROUP BY connection_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// MailPoll is where the inbox poll left off for a connection.
+type MailPoll struct {
+	Mark     time.Time // received time of the newest inbox message seen; zero before the first poll
+	PolledAt time.Time
+}
+
+// GetMailPoll returns a connection's inbox poll state.
+func (s *Store) GetMailPoll(ctx context.Context, connID string) (MailPoll, error) {
+	var mark, polled string
+	err := s.DB.QueryRowContext(ctx, `SELECT mail_mark, polled_at FROM connections WHERE id = ?`, connID).Scan(&mark, &polled)
+	if err != nil {
+		return MailPoll{}, notFound(err)
+	}
+	return MailPoll{Mark: parseTime(mark), PolledAt: parseTime(polled)}, nil
+}
+
+// SetMailPoll records where the inbox poll left off.
+func (s *Store) SetMailPoll(ctx context.Context, connID string, p MailPoll) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE connections SET mail_mark = ?, polled_at = ? WHERE id = ?`,
+		optFormat(p.Mark), optFormat(p.PolledAt), connID))
+}

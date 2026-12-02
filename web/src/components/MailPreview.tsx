@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -34,6 +41,13 @@ export function mailFrameDoc(html: string, showImages: boolean): string {
     `img{max-width:100%;height:auto}table{max-width:100%}</style></head>` +
     `<body>${html}</body></html>`
   );
+}
+
+/** "Ann" from "Ann <ann@example.com>", or the address. */
+export function senderName(from: string): string {
+  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(from);
+  if (m) return m[1].trim() || m[2];
+  return from.trim() || "(unknown sender)";
 }
 
 /** Opens a message in Gmail, signed in as the account. */
@@ -164,15 +178,20 @@ function MailBodyView({ body }: { body: MailBody }) {
   );
 }
 
-/** An email from a card in the preview pane, with read and star actions. */
+/**
+ * An email from a card in the preview pane, with read and star actions,
+ * and any more actions the caller adds (the mail app's archive and trash).
+ */
 export function MailPreview({
   card,
   id,
   onClose,
+  actions,
 }: {
   card: Card;
   id: string;
   onClose: () => void;
+  actions?: ReactNode;
 }) {
   const item = card.items.find((i) => i.id === id);
   const [body, setBody] = useState<MailBody | null>(null);
@@ -259,6 +278,7 @@ export function MailPreview({
       onClose={onClose}
       actions={
         <>
+          {actions}
           {known && (
             <button
               className="icon-btn preview-action"

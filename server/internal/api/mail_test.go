@@ -31,6 +31,7 @@ type fakeMail struct {
 	gone     bool // history.list answers 404
 	modified []map[string]any
 	atts     int
+	extra    []string // more message IDs the list returns, newest first
 }
 
 func newFakeMail(t *testing.T) *fakeMail {
@@ -68,8 +69,12 @@ func newFakeMail(t *testing.T) *fakeMail {
 	api.HandleFunc("GET /messages", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.lists++
+		var list []map[string]string
+		for _, id := range append(slices.Clone(f.extra), "m1", "m2", "old") {
+			list = append(list, map[string]string{"id": id, "threadId": "t-" + id})
+		}
 		f.mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"messages": []map[string]string{{"id": "m1", "threadId": "t-m1"}, {"id": "m2", "threadId": "t-m2"}, {"id": "old", "threadId": "t-old"}}, "resultSizeEstimate": 3})
+		json.NewEncoder(w).Encode(map[string]any{"messages": list, "resultSizeEstimate": len(list)})
 	})
 	api.HandleFunc("GET /messages/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -99,6 +104,19 @@ func newFakeMail(t *testing.T) *fakeMail {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"history": f.history, "historyId": "200"})
 		f.history = nil
+	})
+	api.HandleFunc("POST /messages/{id}/trash", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		id := r.PathValue("id")
+		var out []string
+		for _, l := range f.labels[id] {
+			if l != "INBOX" {
+				out = append(out, l)
+			}
+		}
+		f.labels[id] = append(out, "TRASH")
+		json.NewEncoder(w).Encode(map[string]string{"id": id})
 	})
 	api.HandleFunc("POST /messages/batchModify", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

@@ -11,7 +11,8 @@ export type Route =
   | { name: "memory"; agentId: string; path: string }
   | { name: "search"; q: string }
   | { name: "routines"; roomId: string }
-  | { name: "apps" };
+  | { name: "apps" }
+  | { name: "mail"; account: string; open: string };
 
 export function parseRoute(path: string, search = ""): Route {
   if (path === "/search")
@@ -20,6 +21,14 @@ export function parseRoute(path: string, search = ""): Route {
   if (room) return { name: "room", id: decodeURIComponent(room[1]) };
   if (path === "/settings") return { name: "settings" };
   if (path === "/apps") return { name: "apps" };
+  if (path === "/mail") {
+    const q = new URLSearchParams(search);
+    return {
+      name: "mail",
+      account: q.get("account") ?? "",
+      open: q.get("open") ?? "",
+    };
+  }
   if (path === "/routines")
     return {
       name: "routines",

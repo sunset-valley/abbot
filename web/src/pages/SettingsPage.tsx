@@ -379,7 +379,8 @@ function NotificationsSection() {
               <span className="row-title">Notify me on this device</span>
               <span className="row-sub">
                 When an agent finishes a reply while the app is in the
-                background.
+                background, and when new mail arrives in a Gmail inbox. Only
+                while the app is open in a tab.
               </span>
             </span>
           </label>

@@ -6,6 +6,7 @@ import { Login } from "./pages/Login";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SearchPage } from "./pages/SearchPage";
+import { MailPage } from "./pages/MailPage";
 import { useReplyNotifications } from "./notify";
 import { Sidebar } from "./components/Sidebar";
 import { navigate, useRoute } from "./router";
@@ -142,6 +143,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           <SettingsPage section="apps" onSignedOut={onSignedOut} />
         )}
         {route.name === "search" && <SearchPage q={route.q} />}
+        {route.name === "mail" && (
+          <MailPage account={route.account} open={route.open} />
+        )}
         {route.name === "home" && (loaded || !resumeId) && (
           <Home onSearch={() => setPalette(true)} />
         )}
