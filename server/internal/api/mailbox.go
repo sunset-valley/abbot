@@ -104,7 +104,8 @@ func (s *server) mailInbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "no such Gmail connection")
 		return
 	}
-	msgs, err := s.Store.InboxMail(ctx, connID, before, limit+1)
+	unreadOnly := q.Get("unread") == "1"
+	msgs, err := s.Store.InboxMail(ctx, connID, before, limit+1, unreadOnly)
 	if err != nil {
 		writeInternal(w, s.Logger, err)
 		return
