@@ -539,6 +539,34 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   const nextMin =
     nextAt > now ? Math.max(1, Math.round((nextAt - now) / 60000)) : 0;
 
+  // When the inbox was last checked, with the button that checks it now.
+  // Lives at the foot of the mailbox column, or of the list when that
+  // column is hidden.
+  const syncFoot = (where: string) => (
+    <footer className={`mail-foot ${where}`}>
+      <span
+        className="meta small mail-foot-status"
+        title={nextMin ? `Next sync in ${nextMin} min` : undefined}
+      >
+        {polled ? `Synced ${ago(polled, now)}` : "Not synced yet"}
+      </span>
+      <button
+        className="icon-btn mail-refresh"
+        onClick={() => void refresh()}
+        disabled={refreshing || wait > 0}
+        title="Check every inbox now (at most once a minute)"
+        aria-label={refreshLabel}
+      >
+        <Icon name="refresh" size={14} />
+      </button>
+      {wait > 0 && (
+        <span className="meta small" aria-hidden>
+          {wait}s
+        </span>
+      )}
+    </footer>
+  );
+
   return (
     <div
       className={`mail-app${selected ? " reading" : ""}${selected && discuss ? " discussing" : ""}`}
@@ -572,6 +600,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
             )}
           </button>
         ))}
+        {syncFoot("mail-foot-side")}
       </nav>
 
       <section className="mail-main" aria-label="Inbox">
@@ -842,30 +871,9 @@ export function MailPage({ account, open }: { account: string; open: string }) {
             </div>
           )}
         </div>
-        {/* When the inbox was last checked, with the button that checks it
-            now, at the foot of the list. */}
-        <footer className="mail-foot">
-          <span
-            className="meta small mail-foot-status"
-            title={nextMin ? `Next sync in ${nextMin} min` : undefined}
-          >
-            {polled ? `Synced ${ago(polled, now)}` : "Not synced yet"}
-          </span>
-          <button
-            className="icon-btn mail-refresh"
-            onClick={() => void refresh()}
-            disabled={refreshing || wait > 0}
-            title="Check every inbox now (at most once a minute)"
-            aria-label={refreshLabel}
-          >
-            <Icon name="refresh" size={14} />
-          </button>
-          {wait > 0 && (
-            <span className="meta small" aria-hidden>
-              {wait}s
-            </span>
-          )}
-        </footer>
+        {/* The mailbox column hides on narrow screens and beside an open
+            email; the sync row falls back to the foot of the list then. */}
+        {syncFoot("mail-foot-list")}
       </section>
 
       {selected && card && (
