@@ -5336,6 +5336,19 @@ button.mail-box.on .mail-count {
   padding: 4px 8px 4px 10px;
 }
 
+.inbox-toolbar {
+  min-height: 40px;
+  padding: 4px 8px 4px 10px;
+}
+
+.inbox-list .mail-row-main > .mail-check {
+  padding-top: 12px;
+}
+
+.inbox-list .mail-row.checked .mail-row-main {
+  background: var(--sel);
+}
+
 .inbox-list .mail-star {
   margin-top: 4px;
   flex-shrink: 0;
@@ -5417,6 +5430,9 @@ button.mail-box.on .mail-count {
 @media (max-width: 720px) {
   .mail-head {
     flex-wrap: wrap;
+  }
+  .inbox-tool-label {
+    display: none;
   }
   .mail-account-select {
     max-width: none;
