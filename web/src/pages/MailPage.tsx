@@ -31,14 +31,25 @@ function when(iso: string): string {
   return today ? clock(iso) : shortTime(iso);
 }
 
-/** "just now", "3 min ago", "2 h ago". */
+/** "just now", "3m ago", "2h ago". */
+/** Whether an email matches every word of a search, ignoring case. */
+export function matches(m: InboxMessage, query: string): boolean {
+  const text = [m.from, m.subject, m.snippet, m.summary ?? "", m.account]
+    .join("\n")
+    .toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((w) => text.includes(w));
+}
+
 export function ago(iso: string, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
   if (s < 45) return "just now";
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return `${m}m ago`;
   const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
+  if (h < 24) return `${h}h ago`;
   return shortTime(iso);
 }
 
@@ -127,6 +138,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   }
   // Checked messages, by connection/id.
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
+  const [query, setQuery] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const allBox = useRef<HTMLInputElement>(null);
   // How many messages the list shows, so a reload keeps older pages.
@@ -227,7 +239,12 @@ export function MailPage({ account, open }: { account: string; open: string }) {
     }
   }
 
-  const messages = inbox?.messages ?? [];
+  const loaded = inbox?.messages ?? [];
+  // The search box narrows the loaded list in the browser; the server is
+  // not asked.
+  const messages = query.trim()
+    ? loaded.filter((m) => matches(m, query))
+    : loaded;
   const accounts = inbox?.accounts ?? [];
   const current = accounts.find((a) => a.id === account);
   const totalUnread = accounts.reduce((n, a) => n + a.unread, 0);
@@ -292,7 +309,7 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   }
 
   const found = selected
-    ? messages.find(
+    ? loaded.find(
         (m) => m.id === selected.id && m.connection_id === selected.conn,
       )
     : undefined;
@@ -397,6 +414,12 @@ export function MailPage({ account, open }: { account: string; open: string }) {
       ? `Check now (${wait}s)`
       : "Check now";
 
+  const nextAt = isSet(inbox?.next_poll_at)
+    ? new Date(inbox.next_poll_at).getTime()
+    : 0;
+  const nextMin =
+    nextAt > now ? Math.max(1, Math.round((nextAt - now) / 60000)) : 0;
+
   return (
     <div
       className={`mail-app${selected ? " reading" : ""}${selected && discuss ? " discussing" : ""}`}
@@ -452,13 +475,20 @@ export function MailPage({ account, open }: { account: string; open: string }) {
           </select>
           <div className="mail-head-title">
             <strong>{current ? current.account : "All inboxes"}</strong>
-            <span className="meta small">
-              {polled ? `Checked ${ago(polled, now)}` : "Not checked yet"}
-              {isSet(inbox?.next_poll_at) &&
-                new Date(inbox.next_poll_at).getTime() > now &&
-                ` · next check in ${Math.max(1, Math.round((new Date(inbox.next_poll_at).getTime() - now) / 60000))} min`}
-            </span>
           </div>
+          <label className="search-box mail-search">
+            <Icon name="search" size={14} />
+            <input
+              type="search"
+              placeholder="Search mail"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuery("");
+              }}
+              aria-label="Search loaded mail"
+            />
+          </label>
           <div className="seg mail-filter" role="tablist" aria-label="Show">
             {(["all", "unread"] as const).map((f) => (
               <button
@@ -471,15 +501,6 @@ export function MailPage({ account, open }: { account: string; open: string }) {
               </button>
             ))}
           </div>
-          <button
-            className="ghost"
-            onClick={() => void refresh()}
-            disabled={refreshing || wait > 0}
-            title="Check every inbox now (at most once a minute)"
-          >
-            <Icon name="refresh" size={14} />
-            {refreshLabel}
-          </button>
         </header>
         {current?.status === "reconnect" && (
           <p className="mail-note small">
@@ -586,11 +607,13 @@ export function MailPage({ account, open }: { account: string; open: string }) {
           )}
           {inbox && accounts.length > 0 && messages.length === 0 && (
             <p className="meta small mail-msg">
-              {unreadOnly
-                ? "No unread mail."
-                : polled
-                  ? "The inbox is empty."
-                  : "Mail shows here after the first check."}
+              {loaded.length > 0
+                ? `No loaded mail matches “${query.trim()}”.`
+                : unreadOnly
+                  ? "No unread mail."
+                  : polled
+                    ? "The inbox is empty."
+                    : "Mail shows here after the first check."}
             </p>
           )}
           {!inbox && !error && <p className="meta small mail-msg">Loading…</p>}
@@ -672,6 +695,30 @@ export function MailPage({ account, open }: { account: string; open: string }) {
             </div>
           )}
         </div>
+        {/* When the inbox was last checked, with the button that checks it
+            now, at the foot of the list. */}
+        <footer className="mail-foot">
+          <span
+            className="meta small mail-foot-status"
+            title={nextMin ? `Next sync in ${nextMin} min` : undefined}
+          >
+            {polled ? `Synced ${ago(polled, now)}` : "Not synced yet"}
+          </span>
+          <button
+            className="icon-btn mail-refresh"
+            onClick={() => void refresh()}
+            disabled={refreshing || wait > 0}
+            title="Check every inbox now (at most once a minute)"
+            aria-label={refreshLabel}
+          >
+            <Icon name="refresh" size={14} />
+          </button>
+          {wait > 0 && (
+            <span className="meta small" aria-hidden>
+              {wait}s
+            </span>
+          )}
+        </footer>
       </section>
 
       {selected && card && (

@@ -5452,6 +5452,9 @@ button.mail-box.on .mail-count {
   min-width: 300px;
   display: flex;
   flex-direction: column;
+  /* The list's own width, not the viewport's, decides its layout: it
+     shrinks a lot while an email is open. */
+  container: mail-list / inline-size;
 }
 
 .mail-app .preview-pane {
@@ -5488,12 +5491,6 @@ button.mail-box.on .mail-count {
   flex-direction: column;
 }
 
-.mail-head-title .meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .mail-head-title strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5506,6 +5503,85 @@ button.mail-box.on .mail-count {
 
 .mail-filter {
   flex: none;
+}
+
+/* The local search box: between the title and the tabs on a wide list. */
+.mail-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 240px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--muted);
+  color: var(--fg-3);
+}
+
+.mail-app .mail-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--fg);
+  outline: none;
+}
+
+.mail-search:focus-within {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+
+/* A narrow list keeps the dropdown and the tabs on one row, the dropdown
+   shrinking to make room, and gives the search box its own row below. */
+@container mail-list (max-width: 620px) {
+  .mail-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .mail-search {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  /* The title box would split the row with the dropdown even when its
+     name is hidden. */
+  .mail-head-title {
+    display: contents;
+  }
+  /* Beats the viewport rules that cap or stretch the dropdown. */
+  .mail-app .mail-main .mail-head .mail-account-select,
+  .mail-app .mail-main .mail-head .mail-head-title strong {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+/* The foot of the list: when it was last checked, and the button that
+   checks now. */
+.mail-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 2px 8px 2px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.mail-foot-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mail-foot .mail-refresh {
+  width: 28px;
+  height: 28px;
 }
 
 .mail-filter button {
