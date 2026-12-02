@@ -123,7 +123,7 @@ func (d *Dispatcher) compact(t *turn, session string) bool {
 	err = conn.Send(protocol.TypeTurnStart, protocol.TurnStart{
 		TurnID:  c.id,
 		RoomID:  room.ID,
-		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model},
+		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model, Effort: EffortFor(ctx, d.store, agent)},
 		Session: session,
 		Prompt:  CompactPrompt(room.IsDM(), room.IsMail()),
 		DM:      room.IsDM(),

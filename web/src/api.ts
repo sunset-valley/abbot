@@ -109,6 +109,10 @@ export interface Agent {
   system_prompt: string;
   provider: string;
   model: string;
+  /** Reasoning effort ("low" … "max"); empty runs with `default_effort`. */
+  effort?: string;
+  /** The effort the agent's role defaults to: the librarian's, the mail agent's or a chat agent's. */
+  default_effort?: string;
   created_at: string;
   /** The librarian or the mail agent: does system work, takes no DMs and joins no rooms. */
   system?: boolean;
@@ -702,6 +706,24 @@ export interface AgentInput {
   system_prompt?: string;
   provider?: string;
   model?: string;
+  effort?: string;
+}
+
+/** The reasoning efforts an agent can set; empty uses its role's default. */
+export const EFFORTS = ["low", "medium", "high", "max"] as const;
+
+/** The effort an agent's turns run with: its own, or its role's default. */
+export function agentEffort(
+  a: Pick<Agent, "effort" | "default_effort">,
+): string {
+  return a.effort || a.default_effort || "";
+}
+
+/** "model · effort" for an agent, leaving out what is unset. */
+export function agentModelLabel(
+  a: Pick<Agent, "model" | "effort" | "default_effort">,
+): string {
+  return [a.model, agentEffort(a)].filter(Boolean).join(" · ");
 }
 
 export const api = {

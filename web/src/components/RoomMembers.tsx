@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { api, errorMessage, type Agent } from "../api";
+import { agentModelLabel, api, errorMessage, type Agent } from "../api";
 import { useData } from "../data";
 import { subscribe } from "../events";
 import { BrowserView } from "./BrowserView";
@@ -142,7 +142,7 @@ export function RoomMembers({
                     <span className="row-title">{a.name}</span>
                     <span className="row-sub trunc">
                       {a.provider}
-                      {a.model && ` · ${a.model}`} ·{" "}
+                      {agentModelLabel(a) && ` · ${agentModelLabel(a)}`} ·{" "}
                       {c?.name ?? "unknown computer"}
                     </span>
                   </span>

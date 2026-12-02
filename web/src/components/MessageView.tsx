@@ -1,7 +1,14 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, fileUrl, type Agent, type Card, type Message } from "../api";
+import {
+  agentModelLabel,
+  api,
+  fileUrl,
+  type Agent,
+  type Card,
+  type Message,
+} from "../api";
 import { clock } from "../time";
 import { AgentAvatar, agentColor } from "./Avatar";
 import { Icon } from "./Icon";
@@ -325,7 +332,7 @@ export function MessageView({
               {agent && (
                 <>
                   {agent.provider}
-                  {agent.model && ` · ${agent.model}`}
+                  {agentModelLabel(agent) && ` · ${agentModelLabel(agent)}`}
                   {" · "}
                 </>
               )}

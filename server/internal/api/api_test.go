@@ -1154,13 +1154,17 @@ func TestLibrarianIsSystemAgent(t *testing.T) {
 	}
 
 	var agents []struct {
-		ID     string `json:"id"`
-		System bool   `json:"system"`
+		ID            string `json:"id"`
+		System        bool   `json:"system"`
+		DefaultEffort string `json:"default_effort"`
 	}
 	e.do("GET", "/api/agents", nil, &agents)
 	for _, a := range agents {
 		if a.System != (a.ID == lib.ID) {
 			t.Fatalf("system flag: %+v", agents)
+		}
+		if want := dispatch.DefaultEffort(a.ID == lib.ID, false); a.DefaultEffort != want {
+			t.Fatalf("default effort: %+v, want %s", a, want)
 		}
 	}
 	for _, c := range []struct{ method, path string }{
@@ -1177,6 +1181,25 @@ func TestLibrarianIsSystemAgent(t *testing.T) {
 	e.do("PUT", "/api/wiki/librarian", map[string]string{"agent_id": ""}, nil)
 	if code := e.do("GET", "/api/agents/"+lib.ID+"/dm", nil, nil); code != 200 {
 		t.Fatalf("DM after unsetting librarian: %d", code)
+	}
+}
+
+func TestAgentEffort(t *testing.T) {
+	e := newEnv(t, "")
+	e.login()
+	computerID, _ := e.pairAndConnect()
+	var a store.Agent
+	if code := e.do("POST", "/api/agents", map[string]string{"computer_id": computerID, "name": "Ada", "provider": "opencode", "effort": "High"}, &a); code != 201 || a.Effort != "high" {
+		t.Fatalf("create: %d %+v", code, a)
+	}
+	var fail struct {
+		Error struct{ Code string } `json:"error"`
+	}
+	if code := e.do("PATCH", "/api/agents/"+a.ID, map[string]string{"effort": "huge"}, &fail); code != http.StatusBadRequest || fail.Error.Code != "INVALID_EFFORT" {
+		t.Fatalf("bad effort: %d %+v", code, fail)
+	}
+	if code := e.do("PATCH", "/api/agents/"+a.ID, map[string]string{"effort": ""}, &a); code != 200 || a.Effort != "" {
+		t.Fatalf("back to default: %d %+v", code, a)
 	}
 }
 

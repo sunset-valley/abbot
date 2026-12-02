@@ -541,7 +541,12 @@ type agentRequest struct {
 	SystemPrompt *string `json:"system_prompt"`
 	Provider     *string `json:"provider"`
 	Model        *string `json:"model"`
+	Effort       *string `json:"effort"`
 }
+
+// knownEfforts are the reasoning efforts an agent may set; empty leaves the
+// provider's default.
+var knownEfforts = map[string]bool{"": true, "low": true, "medium": true, "high": true, "max": true}
 
 // knownProviders are the provider names agents may use.
 var knownProviders = map[string]bool{"opencode": true, "agy": true}
@@ -597,6 +602,9 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 	if req.Model != nil {
 		a.Model = strings.TrimSpace(*req.Model)
 	}
+	if req.Effort != nil {
+		a.Effort = strings.ToLower(strings.TrimSpace(*req.Effort))
+	}
 	if !validAgentName(a.Name) {
 		return "INVALID_NAME", "agent names are 1 to 32 letters, digits, spaces, - or _, starting and ending with a letter or digit"
 	}
@@ -606,6 +614,9 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 	if !knownProviders[a.Provider] {
 		return "INVALID_PROVIDER", "provider must be opencode or agy"
 	}
+	if !knownEfforts[a.Effort] {
+		return "INVALID_EFFORT", "effort must be empty, low, medium, high or max"
+	}
 	return "", ""
 }
 
@@ -614,6 +625,9 @@ func (req agentRequest) apply(a *store.Agent) (string, string) {
 type agentView struct {
 	store.Agent
 	System bool `json:"system"`
+	// DefaultEffort is the effort the agent runs with when Effort is empty:
+	// its role's default.
+	DefaultEffort string `json:"default_effort"`
 }
 
 func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
@@ -625,7 +639,8 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	lib, mail := s.librarianID(r.Context()), s.mailMetaID(r.Context())
 	out := make([]agentView, len(agents))
 	for i, a := range agents {
-		out[i] = agentView{Agent: a, System: a.ID == lib || a.ID == mail}
+		isLib, isMail := a.ID != "" && a.ID == lib, a.ID != "" && a.ID == mail
+		out[i] = agentView{Agent: a, System: isLib || isMail, DefaultEffort: dispatch.DefaultEffort(isLib, isMail)}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -580,7 +580,7 @@ func (d *Dispatcher) start(t *turn) {
 	err = conn.Send(protocol.TypeTurnStart, protocol.TurnStart{
 		TurnID:  t.id,
 		RoomID:  room.ID,
-		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model},
+		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model, Effort: EffortFor(ctx, d.store, agent)},
 		Session: state.ProviderSession,
 		Prompt:  prompt,
 		DM:      room.IsDM(),

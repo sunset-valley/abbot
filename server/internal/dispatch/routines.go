@@ -707,7 +707,7 @@ func (d *Dispatcher) startRoutine(ctx context.Context, t *turn, r store.Routine,
 	err = conn.Send(protocol.TypeTurnStart, protocol.TurnStart{
 		TurnID:  t.id,
 		RoomID:  room.ID,
-		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model},
+		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model, Effort: EffortFor(ctx, d.store, agent)},
 		Prompt:  RoutinePrompt(agent, room, r, scheduled),
 		DM:      room.IsDM(),
 		Tools:   true,
