@@ -1,11 +1,32 @@
 package dispatch
 
 import (
+	"context"
 	"strings"
 	"time"
 
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
+
+// MetaMailAgent is the meta key holding the mail agent's ID: the one agent
+// that discusses emails in the mail app. Like the librarian it is a system
+// agent, in no room and with no DM.
+const MetaMailAgent = "mail_agent"
+
+// MailProvider reports whether an agent on this provider may be the mail
+// agent: it reads the thread with the bot's Gmail tools, which agy lacks.
+func MailProvider(provider string) bool { return provider != "agy" }
+
+// systemAgent reports whether the agent only does system work: the
+// librarian or the mail agent.
+func (d *Dispatcher) systemAgent(ctx context.Context, agentID string) bool {
+	if agentID == "" {
+		return false
+	}
+	lib, _ := d.store.GetMeta(ctx, MetaLibrarian)
+	mail, _ := d.store.GetMeta(ctx, MetaMailAgent)
+	return agentID == lib || agentID == mail
+}
 
 // MailBrief is what a mail discussion's agent is told about the email: where
 // it is and how to read and answer it. Header values come from outside

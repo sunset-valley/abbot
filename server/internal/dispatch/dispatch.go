@@ -345,8 +345,9 @@ func (d *Dispatcher) postOwner(ctx context.Context, in store.Message, agentID st
 		paused, _ = d.store.ResetAutoTurns(ctx, roomID)
 	}
 	if room.IsDM() {
-		// The librarian only does system work; its DM never wakes it.
-		if lib, _ := d.store.GetMeta(ctx, MetaLibrarian); lib != room.AgentID {
+		// The librarian and the mail agent only do system work; their own
+		// DM never wakes them. A mail discussion is the mail agent's work.
+		if room.IsMail() || !d.systemAgent(ctx, room.AgentID) {
 			d.ownerWake(room.AgentID, roomID, interrupt, 0)
 		}
 		return m, nil
@@ -583,6 +584,7 @@ func (d *Dispatcher) start(t *turn) {
 		Session: state.ProviderSession,
 		Prompt:  prompt,
 		DM:      room.IsDM(),
+		Mail:    room.IsMail(),
 		Tools:   true,
 	})
 	if err != nil {
@@ -618,6 +620,7 @@ func BuildPrompt(agent store.Agent, room store.Room, history []store.Message, fr
 		if room.IsMail() {
 			where = "this conversation"
 			b.WriteString("You are " + agent.Name + ", an AI agent talking one to one with the owner about an email they have open in their mail app. ")
+			b.WriteString("This conversation is about that email and its thread only: you have no memory of other emails or conversations, and need none. ")
 			b.WriteString("Each message below is shown as \"name: text\". ")
 			b.WriteString("Reply as " + agent.Name + " with only your message text, without prefixing your name, ")
 			b.WriteString("in the language the owner writes in.\n")

@@ -110,7 +110,7 @@ export interface Agent {
   provider: string;
   model: string;
   created_at: string;
-  /** The librarian: does system work, takes no DMs and joins no rooms. */
+  /** The librarian or the mail agent: does system work, takes no DMs and joins no rooms. */
   system?: boolean;
 }
 
@@ -578,10 +578,18 @@ export interface Connection {
 /** Who can discuss an email thread in the mail app, and the discussions so far. */
 export interface MailDiscussions {
   thread_id: string;
-  /** Agents granted the email's account; write access can send from it. */
+  /** The mail agent, set in Apps → Email; empty when unset. */
+  mail_agent_id: string;
+  /** The mail agent with its access to the email's account, if it has any. */
   agents: { agent_id: string; access: ConnectionAccess }[];
-  /** Discussions already started, one per agent. */
+  /** The mail agent's discussion of the thread, once started. */
   rooms: Room[];
+}
+
+/** The mail app's own settings. */
+export interface MailApp {
+  /** The mail agent: a system agent, like the librarian; empty for none. */
+  agent_id: string;
 }
 
 export interface Connections {
@@ -857,6 +865,8 @@ export const api = {
   setAppAgents: (app: string, agentIds: string[]) =>
     request<App>("PUT", `/api/apps/${app}/agents`, { agent_ids: agentIds }),
   rss: () => request<RssApp>("GET", "/api/apps/rss"),
+  mailApp: () => request<MailApp>("GET", "/api/apps/mail"),
+  setMailApp: (app: MailApp) => request<MailApp>("PUT", "/api/apps/mail", app),
   regenerateRssToken: () =>
     request<{ token: string }>("POST", "/api/apps/rss/token"),
   createRssFeed: (f: { slug: string; title: string; description: string }) =>

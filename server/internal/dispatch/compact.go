@@ -35,21 +35,28 @@ const maxSummary = 24_000
 const compactTimeout = 10 * time.Minute
 
 // CompactPrompt asks the agent, in the session about to end, to organize its
-// memory and summarize the session for the next one.
-func CompactPrompt(dm bool) string {
+// memory and summarize the session for the next one. A mail discussion has
+// no memory, so it only summarizes.
+func CompactPrompt(dm, mail bool) string {
 	where := "this room"
 	if dm {
 		where = "this conversation"
 	}
 	n := strconv.Itoa(CompactKeep)
-	return "Your context is nearly full, so this session is being compacted. It ends after this reply, and your next reply in " + where +
-		" starts a new session that holds only your instructions, your memory, the summary you write now, and the last " + n +
-		" messages word for word.\n\n" +
-		"This is not a reply to anyone: nobody in the conversation sees it. Do not ask questions and do not start new work.\n\n" +
-		"1. Organize your memory first. Write to your own memory folder what later conversations should know from this session " +
+	holds := "your instructions, your memory, the summary you write now"
+	steps := "1. Organize your memory first. Write to your own memory folder what later conversations should know from this session " +
 		"(the owner's preferences, lessons, decisions and their reasons), merging it into the pages already there, and keep index.md " +
 		"listing every page. Leave out what only matters to this conversation; that goes in the summary. Never write secrets.\n" +
-		"2. Then write the summary your next session continues from:\n" +
+		"2. Then write the summary your next session continues from:\n"
+	if mail {
+		holds = "your instructions, the email's details, the summary you write now"
+		steps = "Write the summary your next session continues from:\n"
+	}
+	return "Your context is nearly full, so this session is being compacted. It ends after this reply, and your next reply in " + where +
+		" starts a new session that holds only " + holds + ", and the last " + n +
+		" messages word for word.\n\n" +
+		"This is not a reply to anyone: nobody in the conversation sees it. Do not ask questions and do not start new work.\n\n" +
+		steps +
 		"- what the owner wants and where the work stands;\n" +
 		"- decisions made and why, and what was ruled out;\n" +
 		"- what you promised or still have to do, and open questions;\n" +
@@ -118,8 +125,9 @@ func (d *Dispatcher) compact(t *turn, session string) bool {
 		RoomID:  room.ID,
 		Agent:   protocol.TurnAgent{ID: agent.ID, Name: agent.Name, Provider: agent.Provider, Model: agent.Model},
 		Session: session,
-		Prompt:  CompactPrompt(room.IsDM()),
+		Prompt:  CompactPrompt(room.IsDM(), room.IsMail()),
 		DM:      room.IsDM(),
+		Mail:    room.IsMail(),
 		Tools:   true,
 	})
 	if err != nil {

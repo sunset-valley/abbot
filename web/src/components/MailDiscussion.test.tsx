@@ -97,20 +97,18 @@ function show() {
   );
 }
 
-test("the first message starts the discussion with the agent that can send", async () => {
+test("the first message starts the discussion with the mail agent", async () => {
   const calls = mockFetch({
     thread_id: "t1",
-    agents: [
-      { agent_id: "a2", access: "read" },
-      { agent_id: "a1", access: "write" },
-    ],
+    mail_agent_id: "a1",
+    agents: [{ agent_id: "a1", access: "write" }],
     rooms: [],
   });
   show();
-  // With no discussion yet, the agent that can send is picked.
-  const select = (await screen.findByLabelText("Agent")) as HTMLSelectElement;
-  await waitFor(() => expect(select.value).toBe("a1"));
-  expect(screen.getByText(/It can draft or send replies/)).toBeTruthy();
+  await screen.findByText(/It can draft or send replies/);
+  expect(screen.getByText("Mia")).toBeTruthy();
+  // Only the mail agent discusses mail: there is no agent to choose.
+  expect(screen.queryByLabelText("Agent")).toBeNull();
   fireEvent.click(screen.getByText(/Summarize this email/));
   await waitFor(() =>
     expect(
@@ -125,6 +123,7 @@ test("the first message starts the discussion with the agent that can send", asy
 test("an agent that can only read says it cannot send", async () => {
   mockFetch({
     thread_id: "t1",
+    mail_agent_id: "a2",
     agents: [{ agent_id: "a2", access: "read" }],
     rooms: [],
   });
@@ -132,8 +131,14 @@ test("an agent that can only read says it cannot send", async () => {
   await screen.findByText(/Leo can read me@example.com but not send/);
 });
 
-test("no agent with the account says how to grant one", async () => {
-  mockFetch({ thread_id: "t1", agents: [], rooms: [] });
+test("a mail agent without the account says how to grant it", async () => {
+  mockFetch({ thread_id: "t1", mail_agent_id: "a2", agents: [], rooms: [] });
   show();
-  await screen.findByText(/No agent can read me@example.com/);
+  await screen.findByText(/Leo can.t read me@example.com/);
+});
+
+test("with no mail agent it says where to choose one", async () => {
+  mockFetch({ thread_id: "t1", mail_agent_id: "", agents: [], rooms: [] });
+  show();
+  await screen.findByText("No mail agent yet");
 });
