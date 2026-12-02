@@ -102,8 +102,19 @@ type Room struct {
 	// Brief is the owner's statement of the room's goal and ground rules.
 	Brief     string    `json:"brief"`
 	CreatedAt time.Time `json:"created_at"`
+	// Mail is set on a mail discussion: a DM about one email thread,
+	// shown only in the mail app.
+	Mail *RoomMail `json:"mail,omitempty"`
 	// LastMessage is the newest message, set only by ListRooms.
 	LastMessage *RoomPreview `json:"last_message,omitempty"`
+}
+
+// RoomMail is the email thread a mail discussion is about.
+type RoomMail struct {
+	ConnectionID string `json:"connection_id"`
+	ThreadID     string `json:"thread_id"`
+	// MessageID is the message the discussion was started from.
+	MessageID string `json:"message_id"`
 }
 
 // RoomPreview is what a room list shows of a room's newest message.
@@ -115,8 +126,12 @@ type RoomPreview struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// IsDM reports whether the room is a direct message.
+// IsDM reports whether the room is a direct message, a mail discussion
+// included.
 func (r Room) IsDM() bool { return r.Kind == KindDM }
+
+// IsMail reports whether the room is a mail discussion.
+func (r Room) IsMail() bool { return r.Mail != nil }
 
 // Label is how lists name the room: its name, or "DM with <agent>".
 func (r Room) Label() string {
@@ -126,15 +141,21 @@ func (r Room) Label() string {
 	return r.Name
 }
 
-const roomColumns = `id, name, kind, COALESCE(agent_id, ''), archived, memory, brief, created_at`
+const roomColumns = `id, name, kind, COALESCE(agent_id, ''), archived, memory, brief, created_at,
+	COALESCE(mail_connection_id, ''), mail_thread_id, mail_message_id`
 
 func scanRoom(scan func(...any) error) (Room, error) {
 	var r Room
 	var created string
-	if err := scan(&r.ID, &r.Name, &r.Kind, &r.AgentID, &r.Archived, &r.Memory, &r.Brief, &created); err != nil {
+	var mail RoomMail
+	if err := scan(&r.ID, &r.Name, &r.Kind, &r.AgentID, &r.Archived, &r.Memory, &r.Brief, &created,
+		&mail.ConnectionID, &mail.ThreadID, &mail.MessageID); err != nil {
 		return Room{}, notFound(err)
 	}
 	r.CreatedAt = parseTime(created)
+	if mail.ThreadID != "" {
+		r.Mail = &mail
+	}
 	return r, nil
 }
 
@@ -147,7 +168,7 @@ func (s *Store) CreateRoom(ctx context.Context, name string) (Room, error) {
 
 // FindDM returns the agent's DM if it has been opened, or ErrNotFound.
 func (s *Store) FindDM(ctx context.Context, agentID string) (Room, error) {
-	return scanRoom(s.DB.QueryRowContext(ctx, `SELECT `+roomColumns+` FROM rooms WHERE kind = 'dm' AND agent_id = ?`, agentID).Scan)
+	return scanRoom(s.DB.QueryRowContext(ctx, `SELECT `+roomColumns+` FROM rooms WHERE kind = 'dm' AND mail_thread_id = '' AND agent_id = ?`, agentID).Scan)
 }
 
 // DM returns the agent's direct-message room, creating it (with the agent
@@ -182,10 +203,93 @@ func (s *Store) DM(ctx context.Context, agentID string) (Room, error) {
 	return s.FindDM(ctx, agentID)
 }
 
+// FindMailRoom returns the agent's discussion of an email thread if one was
+// started, or ErrNotFound.
+func (s *Store) FindMailRoom(ctx context.Context, agentID, connID, threadID string) (Room, error) {
+	return scanRoom(s.DB.QueryRowContext(ctx, `SELECT `+roomColumns+` FROM rooms
+		WHERE kind = 'dm' AND agent_id = ? AND mail_connection_id = ? AND mail_thread_id = ?`, agentID, connID, threadID).Scan)
+}
+
+// MailRooms lists the discussions of an email thread, one per agent.
+func (s *Store) MailRooms(ctx context.Context, connID, threadID string) ([]Room, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+roomColumns+` FROM rooms
+		WHERE kind = 'dm' AND mail_connection_id = ? AND mail_thread_id = ? ORDER BY created_at`, connID, threadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Room{}
+	for rows.Next() {
+		r, err := scanRoom(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// MailRoomIDs lists the mail discussions of an agent (agentID set) or of a
+// connection (connID set), so their deletion by cascade can be cleaned up.
+func (s *Store) MailRoomIDs(ctx context.Context, agentID, connID string) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM rooms WHERE mail_thread_id != ''
+		AND (? = '' OR agent_id = ?) AND (? = '' OR mail_connection_id = ?)`, agentID, agentID, connID, connID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// MailRoom returns the agent's discussion of an email thread, creating it
+// (a DM with the agent as its one member) the first time; messageID is the
+// message it starts from, and brief what the agent is told about the email.
+func (s *Store) MailRoom(ctx context.Context, agentID, connID, threadID, messageID, brief string) (Room, error) {
+	if threadID == "" {
+		return Room{}, errors.New("mail discussion needs a thread ID")
+	}
+	if r, err := s.FindMailRoom(ctx, agentID, connID, threadID); err == nil || !errors.Is(err, ErrNotFound) {
+		return r, err
+	}
+	agent, err := s.GetAgent(ctx, agentID)
+	if err != nil {
+		return Room{}, err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Room{}, err
+	}
+	defer tx.Rollback()
+	id := ids.New("room")
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO rooms (id, name, kind, agent_id, mail_connection_id, mail_thread_id, mail_message_id, brief, created_at)
+		VALUES (?, ?, 'dm', ?, ?, ?, ?, ?, ?)`, id, agent.Name, agent.ID, connID, threadID, messageID, brief, formatTime(time.Now().UTC()))
+	if err != nil {
+		return Room{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO room_agents (room_id, agent_id) VALUES (?, ?)`, id, agent.ID); err != nil {
+			return Room{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Room{}, err
+	}
+	return s.FindMailRoom(ctx, agentID, connID, threadID)
+}
+
 // ListRooms returns all rooms and DMs, newest first, each with a preview
-// of its newest message.
+// of its newest message. Mail discussions are left out: the mail app lists
+// them with their email.
 func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+roomColumns+` FROM rooms ORDER BY created_at DESC`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+roomColumns+` FROM rooms WHERE mail_thread_id = '' ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}

@@ -327,7 +327,7 @@ func (s *server) deleteRoom(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if room.IsDM() {
+	if room.IsDM() && !room.IsMail() {
 		writeError(w, http.StatusConflict, "DM_FIXED", "a direct message goes away with its agent")
 		return
 	}
@@ -709,18 +709,29 @@ func (s *server) updateAgent(w http.ResponseWriter, r *http.Request) {
 func (s *server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	dm, dmErr := s.Store.FindDM(r.Context(), id)
+	gone, _ := s.Store.MailRoomIDs(r.Context(), id, "")
 	if err := s.Store.DeleteAgent(r.Context(), id); err != nil {
 		s.writeStoreResult(w, err, "AGENT_NOT_FOUND")
 		return
 	}
 	if dmErr == nil {
-		// Stop the DM's replies and drop each botd's local copy of it.
-		s.Dispatcher.RoomDeleted(dm.ID)
-		if err := s.Files.RemoveRoom(dm.ID); err != nil {
-			s.Logger.Warn("dm.files_remove_failed", "room_id", dm.ID, "error", err)
+		gone = append(gone, dm.ID)
+	}
+	// Stop the DM's and mail discussions' replies and drop each botd's
+	// local copy of them.
+	s.cascadedRooms(gone)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// cascadedRooms finishes deleting rooms whose rows went by cascade: their
+// replies stop, and their files go here and in each botd.
+func (s *server) cascadedRooms(ids []string) {
+	for _, id := range ids {
+		s.Dispatcher.RoomDeleted(id)
+		if err := s.Files.RemoveRoom(id); err != nil {
+			s.Logger.Warn("room.files_remove_failed", "room_id", id, "error", err)
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // agentDM returns the agent's DM, opening it the first time.

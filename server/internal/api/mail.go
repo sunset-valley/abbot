@@ -22,6 +22,8 @@ func (s *server) registerMailRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/connections/{id}/gmail/trash", s.owner(s.mailTrash))
 	mux.HandleFunc("GET /api/mail", s.owner(s.mailInbox))
 	mux.HandleFunc("POST /api/mail/refresh", s.owner(s.mailRefresh))
+	mux.HandleFunc("GET /api/mail/discussions", s.owner(s.mailDiscussions))
+	mux.HandleFunc("POST /api/mail/discussions", s.owner(s.startMailDiscussion))
 }
 
 // mailError answers the errors the mail actions share.
