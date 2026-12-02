@@ -70,6 +70,34 @@ export function useRoute(): Route {
   return route;
 }
 
+/** The top-level sections of the app rail. */
+export type Section = "chat" | "mail" | "routines" | "apps" | "settings";
+
+export const SECTION_HOME: Record<Section, string> = {
+  chat: "/",
+  mail: "/mail",
+  routines: "/routines",
+  apps: "/apps",
+  settings: "/settings",
+};
+
+export function sectionOf(route: Route): Section {
+  switch (route.name) {
+    case "mail":
+      return "mail";
+    case "routines":
+      return "routines";
+    case "apps":
+      return "apps";
+    case "settings":
+    case "wiki":
+    case "memory":
+      return "settings";
+    default:
+      return "chat";
+  }
+}
+
 let lastChat: string | null = null;
 
 /** The last conversation opened, for "Back to chats". */

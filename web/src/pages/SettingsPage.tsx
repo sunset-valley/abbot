@@ -31,7 +31,6 @@ import { ROUTINE_SETTINGS_ID, RoutinesPage } from "./RoutinesPage";
 import { UsagePage } from "./UsagePage";
 import { AppsPage } from "./AppsPage";
 import { browserZone, clock, shortTime } from "../time";
-import { lastChatPath } from "../router";
 import {
   CONNECTION_KINDS,
   ConnectionGrantRows,
@@ -123,13 +122,15 @@ const SECTIONS: {
   },
 ];
 
+/** Sections that have their own place on the app rail. */
+const RAIL_SECTIONS = new Set(["routines", "apps"]);
+
 export function SettingsPage({
   section = "computers",
   wikiPath = "",
   agentId = "",
   roomId = "",
   app = "",
-  onSignedOut,
 }: {
   section?: string;
   /** The page, for the wiki and for an agent's memory. */
@@ -140,7 +141,6 @@ export function SettingsPage({
   roomId?: string;
   /** The app open on the apps page; empty for the first. */
   app?: string;
-  onSignedOut: () => void;
 }) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   // The wiki lives under "Memory & wiki", an agent's memory under its agent.
@@ -152,50 +152,35 @@ export function SettingsPage({
         : section;
   useEffect(() => setSheet(null), [section]);
   let lastGroup = "";
+  // Routines and Apps are sections of the app rail, shown without this nav.
+  const standalone = section === "routines" || section === "apps";
   return (
     <div className="settings-layout">
-      <nav className="settings-nav scroll" aria-label="Settings">
-        <a
-          href={backPath()}
-          className="nav-item back-link"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate(backPath());
-          }}
-        >
-          <Icon name="chevronLeft" />
-          Back to chats
-        </a>
-        {SECTIONS.map((s) => {
-          const head = s.group !== lastGroup;
-          lastGroup = s.group;
-          return (
-            <div key={s.key} style={{ display: "contents" }}>
-              {head && <div className="nav-head">{s.group}</div>}
-              <a
-                href={s.path}
-                className={`nav-item${navKey === s.key ? " active" : ""}`}
-                aria-current={navKey === s.key ? "page" : undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate(s.path);
-                }}
-              >
-                <Icon name={s.icon} />
-                {s.label}
-              </a>
-            </div>
-          );
-        })}
-        <span className="nav-spacer" style={{ flex: 1 }} />
-        <button
-          className="nav-item"
-          onClick={() => void api.logout().then(onSignedOut)}
-        >
-          <Icon name="logout" />
-          Sign out
-        </button>
-      </nav>
+      {!standalone && (
+        <nav className="settings-nav scroll" aria-label="Settings">
+          {SECTIONS.filter((s) => !RAIL_SECTIONS.has(s.key)).map((s) => {
+            const head = s.group !== lastGroup;
+            lastGroup = s.group;
+            return (
+              <div key={s.key} style={{ display: "contents" }}>
+                {head && <div className="nav-head">{s.group}</div>}
+                <a
+                  href={s.path}
+                  className={`nav-item${navKey === s.key ? " active" : ""}`}
+                  aria-current={navKey === s.key ? "page" : undefined}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(s.path);
+                  }}
+                >
+                  <Icon name={s.icon} />
+                  {s.label}
+                </a>
+              </div>
+            );
+          })}
+        </nav>
+      )}
       {section === "wiki" || section === "agent-memory" ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           {section === "wiki" ? (
@@ -242,11 +227,6 @@ export function SettingsPage({
 interface Sheet {
   computerId: string;
   agentId?: string;
-}
-
-/** Where "Back to chats" goes: the last conversation, else home. */
-function backPath(): string {
-  return lastChatPath() ?? "/";
 }
 
 function AgentSheet({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
