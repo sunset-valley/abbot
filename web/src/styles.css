@@ -1806,6 +1806,20 @@ a.mail-gmail:hover {
   border-radius: 10px;
 }
 
+/* The @all suggestion's badge, sized like an agent avatar. */
+.mentions .mention-all {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--muted);
+  color: var(--fg-2);
+  font-weight: 600;
+}
+
 .mentions li[aria-selected="true"] button,
 .mentions button:hover:not(:disabled) {
   background: var(--sel);

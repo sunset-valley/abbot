@@ -41,6 +41,15 @@ describe("visibleMessages", () => {
     );
   });
 
+  it("drops a reply an agent passed on", () => {
+    const owner = msg({ author_kind: "owner", body: "anyone?" });
+    const passed = msg({ body: "NO_REPLY", quiet: true });
+    const answer = msg({ body: "me" });
+    expect(ids(visibleMessages([owner, passed, answer]))).toEqual(
+      ids([owner, answer]),
+    );
+  });
+
   it("keeps a run that is still going", () => {
     const t = trigger("r1", false);
     expect(ids(visibleMessages([t]))).toEqual([t.id]);

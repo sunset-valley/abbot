@@ -650,9 +650,16 @@ func (s *Store) AppendMessageBody(ctx context.Context, id, delta string) error {
 	return err
 }
 
-// SetMessageQuiet marks a routine message as a quiet run.
+// SetMessageQuiet marks a message as quiet: a routine run that found
+// nothing, or a reply an agent chose not to give. Quiet messages are hidden
+// in the room and left out of agents' history.
 func (s *Store) SetMessageQuiet(ctx context.Context, id string) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE messages SET quiet = 1 WHERE id = ?`, id))
+	return s.SetMessageQuietTo(ctx, id, true)
+}
+
+// SetMessageQuietTo sets whether a message is quiet (see SetMessageQuiet).
+func (s *Store) SetMessageQuietTo(ctx context.Context, id string, quiet bool) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE messages SET quiet = ? WHERE id = ?`, quiet, id))
 }
 
 // FinishMessage sets a message's final status and error, and, when body is

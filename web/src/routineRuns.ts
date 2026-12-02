@@ -6,9 +6,13 @@ import type { Message } from "./api";
 
 export const isQuietRun = (m: Message) => !!m.routine_id && !!m.quiet;
 
-/** The messages the room shows: everything but quiet routine runs. */
+/**
+ * The messages the room shows: everything but quiet ones, which are routine
+ * runs that found nothing and replies an agent passed on (or has not yet
+ * decided to give) because the message @mentioned no one.
+ */
 export const visibleMessages = (messages: Message[]) =>
-  messages.filter((m) => !isQuietRun(m));
+  messages.filter((m) => !m.quiet);
 
 /**
  * Where the unread divider goes among the visible messages: after the last

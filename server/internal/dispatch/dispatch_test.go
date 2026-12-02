@@ -38,6 +38,39 @@ func TestMentions(t *testing.T) {
 	}
 }
 
+func TestMentionsAll(t *testing.T) {
+	cases := map[string]bool{
+		"@all hi":         true,
+		"hi @ALL.":        true,
+		"@everyone":       true,
+		"@所有人 看一下":        true,
+		"@allison":        false,
+		"mail me@all.dev": false,
+		"all of you":      false,
+	}
+	for body, want := range cases {
+		if got := MentionsAll(body); got != want {
+			t.Errorf("MentionsAll(%q) = %v, want %v", body, got, want)
+		}
+	}
+}
+
+func TestNoReply(t *testing.T) {
+	for _, s := range []string{"NO_REPLY", " `NO_REPLY`.", "Not for me.\nNO_REPLY"} {
+		if !isNoReply(s) {
+			t.Errorf("isNoReply(%q) = false", s)
+		}
+	}
+	if isNoReply("Sure, I can help.") {
+		t.Error("a reply is not a pass")
+	}
+	for s, want := range map[string]bool{"": true, "NO": true, "`NO_RE": true, "NO_REPLY": true, "No,": false, "Hi": false} {
+		if got := mayBeNoReply(s); got != want {
+			t.Errorf("mayBeNoReply(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
 func TestBuildPrompt(t *testing.T) {
 	agent := store.Agent{ID: "a1", Name: "Ada", SystemPrompt: "Be brief."}
 	room := store.Room{Name: "Plans"}

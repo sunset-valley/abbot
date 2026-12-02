@@ -20,6 +20,13 @@ describe("mentionsAny", () => {
     expect(mentionsAny("@test opencode, hi", agents)).toBe(true);
   });
 
+  it("counts @all as addressing everyone", () => {
+    expect(mentionsAny("@all status?", agents)).toBe(true);
+    expect(mentionsAny("@Everyone hi", agents)).toBe(true);
+    expect(mentionsAny("@所有人 看一下", agents)).toBe(true);
+    expect(mentionsAny("@allison hi", agents)).toBe(false);
+  });
+
   it("ignores text without a member mention", () => {
     expect(mentionsAny("hi there", agents)).toBe(false);
     expect(mentionsAny("@carol hi", agents)).toBe(false);
