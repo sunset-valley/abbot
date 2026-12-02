@@ -77,16 +77,36 @@ function MailFrame({
     let ro: ResizeObserver | undefined;
     // Same-origin (scripts stay off), so the page can read the height. The
     // body is measured, not the root, whose height is at least the frame's.
+    //
+    // Mail laid out wider than the frame (a fixed 600px newsletter in a
+    // narrow pane) is scaled down to fit, the way mail apps do, rather than
+    // cut off at the side.
     const fit = () => {
-      const body = frame.contentDocument?.body;
-      if (body)
-        setHeight(Math.max(Math.ceil(body.getBoundingClientRect().height), 60));
+      const doc = frame.contentDocument;
+      const body = doc?.body;
+      if (!doc || !body) return;
+      body.style.transform = "";
+      const avail = frame.clientWidth;
+      // The overflow leaves out the body's right padding; add it back so
+      // the scaled mail keeps both margins.
+      const pad = parseFloat(getComputedStyle(body).paddingRight) || 0;
+      const scrolled = doc.documentElement.scrollWidth;
+      const wide = scrolled > avail + 1 ? scrolled + pad : scrolled;
+      if (avail > 0 && wide > avail + 1) {
+        body.style.transformOrigin = "0 0";
+        body.style.transform = `scale(${avail / wide})`;
+        doc.documentElement.style.overflowX = "hidden";
+      } else {
+        doc.documentElement.style.overflowX = "";
+      }
+      // The box is measured after scaling, so the frame is as tall as the
+      // mail looks.
+      setHeight(Math.max(Math.ceil(body.getBoundingClientRect().height), 60));
     };
     // The frame is as tall as its mail, so it never scrolls vertically, yet
     // a wheel over it lands in the frame's document first and the browser
     // chains it out unreliably: a quick swipe scrolls the page, not the
-    // pane. The pane scrolls itself instead. Sideways wheels stay with the
-    // frame, for mail wider than the pane.
+    // pane. The pane scrolls itself instead.
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const scroller = frame.closest<HTMLElement>(".scroll");
@@ -104,8 +124,11 @@ function MailFrame({
       frameDoc?.addEventListener("wheel", onWheel, { passive: false });
       const body = frame.contentDocument?.body;
       if (body && typeof ResizeObserver !== "undefined") {
+        ro?.disconnect();
         ro = new ResizeObserver(fit);
         ro.observe(body);
+        // A narrower pane (the discussion opening or being dragged) refits.
+        ro.observe(frame);
       }
     };
     frame.addEventListener("load", onLoad);
