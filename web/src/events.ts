@@ -29,6 +29,16 @@ export type ServerEvent =
   | { type: "routines.changed"; data: { room_id: string } }
   | { type: "apps.changed"; data: unknown }
   | { type: "gmail.changed"; data: { connection_id: string; ids: string[] } }
+  | { type: "mail.polled"; data: import("./api").MailPoll }
+  | {
+      type: "mail.new";
+      data: {
+        connection_id: string;
+        account: string;
+        count: number;
+        messages: import("./api").NewMail[];
+      };
+    }
   | { type: "room.deleted"; data: { room_id: string } };
 
 type Listener = (e: ServerEvent) => void;
@@ -50,6 +60,8 @@ const types = [
   "context.changed",
   "tasks.changed",
   "gmail.changed",
+  "mail.polled",
+  "mail.new",
   "apps.changed",
   "room.deleted",
 ] as const;

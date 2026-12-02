@@ -220,6 +220,8 @@ export interface MailItem {
   cached: boolean;
   unread: boolean;
   starred: boolean;
+  /** Labeled INBOX: false once archived or trashed. */
+  inbox: boolean;
   important?: boolean;
   summary?: string;
 }
@@ -241,6 +243,58 @@ export interface MailBody {
   html: string;
   remote_images: boolean;
   attachments: { filename: string; mime_type: string; size: number }[];
+}
+
+/** When the server last polled the inboxes, and when it may be asked again. */
+export interface MailPoll {
+  /** Zero time ("0001-…") before the first poll. */
+  polled_at: string;
+  next_refresh_at: string;
+  next_poll_at: string;
+}
+
+/** A Gmail connection as the mail app shows it. */
+export interface MailAccount {
+  id: string;
+  account: string;
+  status: "ok" | "reconnect";
+  unread: number;
+  polled_at: string;
+}
+
+/** One message in the mail app's inbox list (no body). */
+export interface InboxMessage {
+  connection_id: string;
+  account: string;
+  id: string;
+  thread_id: string;
+  from: string;
+  to: string;
+  subject: string;
+  snippet: string;
+  received_at: string;
+  unread: boolean;
+  starred: boolean;
+  has_attachments: boolean;
+  important?: boolean;
+  summary?: string;
+}
+
+/** The mail app's inbox, read from the server's cache. */
+export interface MailInbox extends MailPoll {
+  accounts: MailAccount[];
+  messages: InboxMessage[];
+  /** Older inbox mail is cached past the last message. */
+  more: boolean;
+}
+
+/** One new message on a mail.new event. */
+export interface NewMail {
+  id: string;
+  from: string;
+  subject: string;
+  snippet: string;
+  received_at: string;
 }
 
 export type RunStatus =
@@ -835,6 +889,21 @@ export const api = {
       add: change.add ?? [],
       remove: change.remove ?? [],
     }),
+  mailTrash: (connId: string, ids: string[]) =>
+    request<MailState>("POST", `/api/connections/${connId}/gmail/trash`, {
+      message_ids: ids,
+    }),
+  mailInbox: (
+    opts: { connection?: string; before?: string; limit?: number } = {},
+  ) => {
+    const q = new URLSearchParams();
+    if (opts.connection) q.set("connection", opts.connection);
+    if (opts.before) q.set("before", opts.before);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    return request<MailInbox>("GET", `/api/mail${qs ? `?${qs}` : ""}`);
+  },
+  mailRefresh: () => request<MailPoll>("POST", "/api/mail/refresh"),
   mailBody: (connId: string, id: string) =>
     request<MailBody>(
       "GET",

@@ -152,6 +152,7 @@ func run(logger *slog.Logger) error {
 	go dispatcher.RunWiki(ctx, wikiCfg)
 	go dispatcher.RunRoutines(ctx)
 	go dispatcher.RunMail(ctx)
+	go dispatcher.RunMailPoll(ctx)
 	roomFiles := files.New(cfg.DataDir)
 	opts := api.Options{
 		Store: db, Hub: events, Dispatcher: dispatcher, Files: roomFiles,

@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import type { NewMail } from "./api";
+import { senderName } from "./components/MailPreview";
 import { subscribe } from "./events";
 import { navigate } from "./router";
 
@@ -34,6 +36,10 @@ export function useReplyNotifications() {
   useEffect(
     () =>
       subscribe((e) => {
+        if (e.type === "mail.new") {
+          showMail(e.data);
+          return;
+        }
         if (!notificationsOn() || !document.hidden) return;
         if (
           e.type === "message.created" &&
@@ -55,6 +61,43 @@ export function useReplyNotifications() {
       }),
     [],
   );
+}
+
+/**
+ * Announces new mail unless the owner is looking at the mail app. Each tab
+ * shows it with the same tag, so the system shows it once.
+ */
+function showMail(d: {
+  connection_id: string;
+  account: string;
+  count: number;
+  messages: NewMail[];
+}) {
+  if (!notificationsOn() || d.messages.length === 0) return;
+  if (!document.hidden && window.location.pathname === "/mail") return;
+  const first = d.messages[0];
+  const one = d.count === 1;
+  const title = one
+    ? senderName(first.from)
+    : `${d.count} new emails · ${d.account}`;
+  const body = one
+    ? `${first.subject || "(no subject)"}\n${first.snippet}`
+    : d.messages
+        .slice(0, 4)
+        .map((m) => `${senderName(m.from)}: ${m.subject || "(no subject)"}`)
+        .join("\n");
+  const n = new Notification(title, {
+    body: body.slice(0, 300), // keeps its line breaks
+    tag: `mail-${d.connection_id}-${first.id}`,
+    icon: "/logo.svg",
+  });
+  const q = new URLSearchParams({ account: d.connection_id });
+  if (one) q.set("open", first.id);
+  n.onclick = () => {
+    window.focus();
+    navigate(`/mail?${q.toString()}`);
+    n.close();
+  };
 }
 
 function show(roomId: string, tag: string, title: string, body: string) {

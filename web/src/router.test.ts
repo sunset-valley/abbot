@@ -25,4 +25,16 @@ describe("parseRoute", () => {
     expect(parseRoute("/apps")).toEqual({ name: "apps" });
     expect(parseRoute("/apps/rss")).toEqual({ name: "home" });
   });
+  it("parses the mail app", () => {
+    expect(parseRoute("/mail")).toEqual({
+      name: "mail",
+      account: "",
+      open: "",
+    });
+    expect(parseRoute("/mail", "?account=conn_1&open=m1")).toEqual({
+      name: "mail",
+      account: "conn_1",
+      open: "m1",
+    });
+  });
 });

@@ -65,6 +65,9 @@ type Dispatcher struct {
 	Calendar *gcal.Client
 	// MCP calls the remote MCP servers of ezBookkeeping connections.
 	MCP *mcpremote.Client
+	// MailRefreshEvery limits how often the owner may poll the inboxes;
+	// zero means once a minute.
+	MailRefreshEvery time.Duration
 
 	mu      sync.Mutex
 	conns   map[string]Conn  // computer ID -> daemon connection
@@ -89,6 +92,8 @@ type Dispatcher struct {
 	connLocks map[string]*sync.Mutex // connection ID -> held while refreshing its token
 
 	mcpTools map[string]mcpToolList // connection ID -> its remote tools, cached
+
+	mailbox *mailbox // the mail app's inbox poll
 }
 
 type turn struct {

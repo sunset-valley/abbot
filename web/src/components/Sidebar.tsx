@@ -341,6 +341,25 @@ export function Sidebar({
         />
         <span style={{ flex: 1 }} />
         <a
+          href="/mail"
+          className="icon-btn"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 8,
+            color: route.name === "mail" ? "var(--fg)" : undefined,
+          }}
+          aria-label="Mail"
+          title="Mail"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/mail");
+          }}
+        >
+          <Icon name="mail" />
+        </a>
+        <a
           href="/routines"
           className="icon-btn"
           style={{

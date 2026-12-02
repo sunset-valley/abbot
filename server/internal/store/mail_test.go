@@ -64,3 +64,48 @@ func TestCardText(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestInboxMail(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "bot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.SaveConnection(ctx, Connection{Kind: ConnGmail, Account: "a@example.com", RefreshToken: "rt"})
+	b, _ := s.SaveConnection(ctx, Connection{Kind: ConnGmail, Account: "b@example.com", RefreshToken: "rt"})
+	now := time.Now()
+	for _, m := range []MailMessage{
+		{ConnectionID: a.ID, ID: "a1", ReceivedAt: now.Add(-1 * time.Minute), Labels: []string{"INBOX", "UNREAD"}},
+		{ConnectionID: b.ID, ID: "b1", ReceivedAt: now.Add(-2 * time.Minute), Labels: []string{"INBOX"}, HasBody: true, BodyText: "long"},
+		{ConnectionID: a.ID, ID: "a2", ReceivedAt: now.Add(-3 * time.Minute), Labels: []string{"SENT"}},
+		{ConnectionID: b.ID, ID: "b2", ReceivedAt: now.Add(-4 * time.Minute), Labels: []string{"UNREAD", "INBOX"}},
+	} {
+		if err := s.SaveMail(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(ms []MailMessage) string {
+		var out []string
+		for _, m := range ms {
+			out = append(out, m.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	all, err := s.InboxMail(ctx, "", time.Time{}, 10)
+	if err != nil || ids(all) != "a1,b1,b2" || all[1].BodyText != "" {
+		t.Fatalf("all: %s %v", ids(all), err)
+	}
+	if got, _ := s.InboxMail(ctx, b.ID, all[1].ReceivedAt, 10); ids(got) != "b2" {
+		t.Fatalf("b before b1: %s", ids(got))
+	}
+	if n, _ := s.InboxUnread(ctx); n[a.ID] != 1 || n[b.ID] != 1 {
+		t.Fatalf("unread %v", n)
+	}
+	if p, err := s.GetMailPoll(ctx, a.ID); err != nil || !p.Mark.IsZero() {
+		t.Fatalf("poll %+v %v", p, err)
+	}
+	s.SetMailPoll(ctx, a.ID, MailPoll{Mark: now, PolledAt: now})
+	if p, _ := s.GetMailPoll(ctx, a.ID); !p.Mark.Equal(now) {
+		t.Fatalf("mark %v", p.Mark)
+	}
+}
