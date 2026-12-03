@@ -207,7 +207,25 @@ export interface ApprovalCard {
   decided_at?: string;
 }
 
-export type AnyCard = Card | ChoiceCard | ApprovalCard;
+/**
+ * The routine an agent created, as it was then, on the system message that
+ * announces it. title is its name and summary its prompt.
+ */
+export interface RoutineCard {
+  id: string;
+  kind: "routine";
+  routine_id: string;
+  agent_id?: string;
+  title: string;
+  summary?: string;
+  /** Five-field cron expression; empty for a one-off. */
+  cron?: string;
+  /** A one-off's time. */
+  at?: string;
+  tz?: string;
+}
+
+export type AnyCard = Card | ChoiceCard | ApprovalCard | RoutineCard;
 
 export interface CardItem {
   id: string;

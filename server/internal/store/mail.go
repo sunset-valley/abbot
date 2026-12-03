@@ -23,6 +23,7 @@ const (
 	CardGmail    = "gmail"
 	CardChoice   = "choice"
 	CardApproval = "approval"
+	CardRoutine  = "routine"
 )
 
 // Card is a card an agent attached to its message: a mail card (gmail) or a
@@ -52,6 +53,14 @@ type Card struct {
 	Result    string          `json:"result,omitempty"`
 	Note      string          `json:"note,omitempty"` // the owner's reason for rejecting
 	DecidedAt *time.Time      `json:"decided_at,omitempty"`
+	// A routine card: a snapshot of the routine an agent created, shown on
+	// the system message that announces it. Title is its name and Summary
+	// its prompt.
+	RoutineID string     `json:"routine_id,omitempty"`
+	AgentID   string     `json:"agent_id,omitempty"`
+	Cron      string     `json:"cron,omitempty"`
+	At        *time.Time `json:"at,omitempty"`
+	TZ        string     `json:"tz,omitempty"`
 }
 
 // CardItem is one message on a mail card.
@@ -72,6 +81,8 @@ func (c Card) Text() string {
 		return c.choiceText()
 	case CardApproval:
 		return c.approvalText()
+	case CardRoutine:
+		return "" // the message's own line already says it
 	}
 	var b strings.Builder
 	title := c.Title
@@ -106,7 +117,9 @@ func (m Message) HasCard(kind string) bool {
 func (m Message) CardsText() string {
 	var parts []string
 	for _, c := range m.Cards {
-		parts = append(parts, c.Text())
+		if t := c.Text(); t != "" {
+			parts = append(parts, t)
+		}
 	}
 	return strings.Join(parts, "\n\n")
 }

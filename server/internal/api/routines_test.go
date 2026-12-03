@@ -250,6 +250,19 @@ func TestAgentCreatesRoutine(t *testing.T) {
 		t.Fatalf("create: %s", out)
 	}
 	te.waitBody("@Scout created the routine Site check")
+	var made store.Message
+	for _, m := range te.waitMessage(te.room.ID, func([]store.Message) bool { return true }) {
+		if strings.Contains(m.Body, "created the routine Site check") {
+			made = m
+		}
+	}
+	if len(made.Cards) != 1 || made.Cards[0].Kind != store.CardRoutine || made.Cards[0].Title != "Site check" ||
+		made.Cards[0].Cron != "0 8 * * 1-5" || made.Cards[0].AgentID != te.agents["Scout"].ID || made.Cards[0].RoutineID == "" {
+		t.Fatalf("routine card %+v", made.Cards)
+	}
+	if text := made.CardsText(); text != "" {
+		t.Fatalf("routine card text %q", text)
+	}
 	if out := te.tool(start.TurnID, "routine_list", `{}`); !strings.Contains(out, "Site check") || !strings.Contains(out, "browser on") {
 		t.Fatalf("list: %s", out)
 	}

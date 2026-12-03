@@ -32,13 +32,21 @@ const (
 
 // postSystem saves and announces a system message in a room. The web app
 // notifies the owner of system messages; Slack mirrors them.
-func (d *Dispatcher) postSystem(ctx context.Context, roomID, text string) {
+func (d *Dispatcher) postSystem(ctx context.Context, roomID, text string, cards ...store.Card) {
 	m, err := d.store.InsertMessage(ctx, store.Message{
 		RoomID: roomID, AuthorKind: "system", AuthorName: "system", Body: text, Status: store.StatusComplete,
 	})
 	if err != nil {
 		d.logger.Error("dispatch.system_message_failed", "room_id", roomID, "error", err)
 		return
+	}
+	// Cards go on before the message is published, so it never shows
+	// without them.
+	for _, c := range cards {
+		if m, err = d.store.AddMessageCard(ctx, m.ID, c); err != nil {
+			d.logger.Error("dispatch.system_card_failed", "room_id", roomID, "error", err)
+			return
+		}
 	}
 	d.hub.Publish(hub.Event{Type: EventMessageCreated, Data: m})
 }
