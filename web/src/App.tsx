@@ -106,6 +106,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   };
   const shown = (s: Section) => last.current[s]?.route;
   function select(s: Section) {
+    // Chat has no landing screen worth going back to: re-clicking it while
+    // already there leaves the open conversation as it is.
+    if (s === section && s === "chat") return;
     navigate(
       s === section
         ? SECTION_HOME[s]
