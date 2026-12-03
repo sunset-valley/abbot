@@ -287,12 +287,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
       }
     }
     if (isAway()) read = undefined;
-    saveRoomView(roomId, {
-      anchor,
-      offset,
-      read,
-      atBottom: stickToBottom.current,
-    });
+    // While the restored spot is held, the screen may not show it yet.
+    saveRoomView(
+      roomId,
+      holding.current
+        ? { read }
+        : { anchor, offset, read, atBottom: stickToBottom.current },
+    );
     if (read !== undefined) {
       readRef.current = Math.max(readRef.current ?? 0, read);
       setReadUpTo((r) => Math.max(r, read));
@@ -328,7 +329,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         return;
       }
       markOnReply.current = false;
-      if (el && !restoring.current) {
+      if (el && !restoring.current && !holding.current) {
         const divider = revealOnShow.current
           ? el.querySelector<HTMLElement>(".unread-divider")
           : null;
@@ -360,6 +361,51 @@ export function RoomPage({ roomId }: { roomId: string }) {
     };
   }, [capture]);
 
+  // The element at the top of the list and its distance from the top, kept
+  // there when content above changes height.
+  const pin = useRef<{ sel: string; offset: number } | null>(null);
+  function setPin() {
+    const el = listRef.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    pin.current = null;
+    for (const n of el.querySelectorAll<HTMLElement>("[data-seq]")) {
+      const r = n.getBoundingClientRect();
+      if (r.bottom > top + HEAD_PX) {
+        pin.current = {
+          sel: `[data-seq="${n.dataset.seq}"]`,
+          offset: r.top - top,
+        };
+        break;
+      }
+    }
+  }
+
+  // Set from a restore until the content stops changing size or the reader
+  // scrolls: until then scroll events are layout settling, not reading.
+  const holding = useRef(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function holdFor() {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(release, 1500);
+  }
+  function stopHolding() {
+    holding.current = false;
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  }
+  function release() {
+    if (!holding.current) return;
+    stopHolding();
+    const el = listRef.current;
+    if (!el) return;
+    stickToBottom.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    setAway(!stickToBottom.current);
+    setPin();
+    scheduleCapture();
+  }
+
   // The list only renders once the room itself is known.
   const hasRoom = !!room;
   // On the first load, go back to where the reader was: the same message if
@@ -375,23 +421,66 @@ export function RoomPage({ roomId }: { roomId: string }) {
         : null;
     const target = anchor ?? el.querySelector<HTMLElement>(".unread-divider");
     if (target) {
+      const offset = anchor ? (saved.offset ?? 0) : HEAD_PX;
       el.scrollTop +=
         target.getBoundingClientRect().top -
         el.getBoundingClientRect().top -
-        (anchor ? (saved.offset ?? 0) : HEAD_PX);
+        offset;
+      // Images and cards above may still be loading, leaving the list too
+      // short to reach this spot; hold it rather than take the clamped
+      // position for the bottom.
+      pin.current = {
+        sel: anchor ? `[data-seq="${saved.anchor}"]` : ".unread-divider",
+        offset,
+      };
+      stickToBottom.current = false;
+      holding.current = true;
+      holdFor();
     } else {
       el.scrollTop = el.scrollHeight;
+      stickToBottom.current = true;
     }
     lastAutoTop.current = el.scrollTop;
-    stickToBottom.current =
-      el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     setAway(!stickToBottom.current);
     if (!isAway()) scheduleCapture();
   }, [messagesLoaded, saved, hasRoom]);
 
+  // Content that changes height after it was drawn (images, maps and cards
+  // loading, earlier messages loaded above) keeps the bottom in view while
+  // following, else keeps the message at the top where it is.
+  useEffect(() => {
+    const el = listRef.current;
+    const thread = el?.firstElementChild;
+    if (!el || !thread || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      // A hidden section has no layout to keep.
+      if (restoring.current || !el.clientHeight) return;
+      if (holding.current) holdFor();
+      if (stickToBottom.current) {
+        if (isAway()) return;
+        el.scrollTop = el.scrollHeight;
+      } else {
+        const p = pin.current;
+        const n = p && el.querySelector<HTMLElement>(p.sel);
+        if (!p || !n) return;
+        const moved =
+          n.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        if (Math.abs(moved - p.offset) < 1) return;
+        el.scrollTop += moved - p.offset;
+      }
+      lastAutoTop.current = el.scrollTop;
+    });
+    ro.observe(thread);
+    return () => {
+      ro.disconnect();
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+    };
+  }, [hasRoom]);
+
   function jumpToLatest() {
     const el = listRef.current;
     if (!el) return;
+    stopHolding();
     stickToBottom.current = true;
     setAway(false);
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
@@ -408,6 +497,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   async function send(body: string, interrupt: boolean, files: File[]) {
     const paths = files.length ? await uploadAttachments(files) : [];
+    stopHolding();
     stickToBottom.current = true;
     const m = await api.postMessage(roomId, body, interrupt, paths);
     setMessages((ms) => (ms.some((x) => x.id === m.id) ? ms : [...ms, m]));
@@ -624,7 +714,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <div
             className="messages scroll"
             ref={listRef}
+            // Any reader input ends holding the restored spot.
+            onWheel={release}
+            onTouchStart={release}
+            onMouseDown={release}
+            onKeyDown={release}
             onScroll={(e) => {
+              if (holding.current) return;
               const el = e.currentTarget;
               if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
                 stickToBottom.current = true;
@@ -632,6 +728,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 stickToBottom.current = false;
               }
               if (away === stickToBottom.current) setAway(!away);
+              if (!restoring.current) setPin();
               scheduleCapture();
             }}
           >
