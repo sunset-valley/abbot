@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sunset-valley/abbot/server/internal/ids"
 	"github.com/sunset-valley/abbot/server/internal/store"
 )
 
@@ -144,7 +145,10 @@ func (d *Dispatcher) routineTool(ctx context.Context, t *turn, room store.Room, 
 		if err != nil {
 			return "", err
 		}
-		d.postSystem(ctx, room.ID, fmt.Sprintf("@%s created the routine %s: %s.", agent.Name, r.Name, DescribeSchedule(r)))
+		d.postSystem(ctx, room.ID, fmt.Sprintf("@%s created the routine %s: %s.", agent.Name, r.Name, DescribeSchedule(r)), store.Card{
+			ID: ids.New("card"), Kind: store.CardRoutine, RoutineID: r.ID, AgentID: agent.ID,
+			Title: r.Name, Summary: r.Prompt, Cron: r.Cron, At: r.At, TZ: r.TZ,
+		})
 		return fmt.Sprintf("Created %s. Next runs: %s.", r.Name, formatRuns(NextRuns(r, now, 3), r.TZ)), nil
 	case "routine_update":
 		r, err := find()

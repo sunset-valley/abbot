@@ -4573,6 +4573,30 @@ button.routine-row-head:active:not(:disabled) {
   opacity: 1;
 }
 
+/* A routine an agent created, shown in the conversation. */
+.routine-made {
+  max-width: 560px;
+}
+
+.routine-prompt {
+  margin: 6px 0 0;
+  color: var(--fg-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.routine-open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: center;
+  margin: 0;
+}
+
 @media (hover: none) {
   .routine-toggle {
     opacity: 1;

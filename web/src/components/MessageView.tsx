@@ -15,6 +15,7 @@ import { Icon } from "./Icon";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChoiceCard } from "./ChoiceCard";
 import { MailCard } from "./MailCard";
+import { RoutineMade } from "./RoutineCard";
 
 // roomFileFromHref maps a link in a message to a room file path: a
 // relative link ("notes/plan.md") or a file:// link into the agent's local
@@ -112,6 +113,11 @@ export function MessageView({
   const isOwner = m.author_kind === "owner";
   if (m.quiet) return null; // a quiet run or a passed reply never shows
   if (m.routine_id && m.author_kind === "system") return <RoutineLine m={m} />;
+  const made =
+    m.author_kind === "system"
+      ? m.cards?.find((c) => c.kind === "routine")
+      : undefined;
+  if (made) return <RoutineMade m={m} card={made} />;
   const who = agent ?? {
     id: m.agent_id ?? m.author_name,
     color: "",
@@ -273,7 +279,7 @@ export function MessageView({
           <ChoiceCard key={c.id} card={c} messageId={m.id} />
         ) : c.kind === "approval" ? (
           <ApprovalCard key={c.id} card={c} messageId={m.id} />
-        ) : (
+        ) : c.kind === "routine" ? null : (
           <MailCard
             key={c.id}
             card={c}
