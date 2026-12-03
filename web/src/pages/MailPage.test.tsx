@@ -103,7 +103,8 @@ function mockFetch(refreshStatus = 200) {
 
 // The sync row is in the mailbox column (a hidden copy waits under the list
 // for layouts without that column).
-const side = () => within(screen.getByRole("navigation", { name: "Mailboxes" }));
+const side = () =>
+  within(screen.getByRole("navigation", { name: "Mailboxes" }));
 
 test("shows every inbox together, then one account", async () => {
   const calls = mockFetch();
@@ -271,4 +272,37 @@ test("select all, then mark read and flag across accounts", async () => {
   fireEvent.click(screen.getByLabelText("Select Quarterly"));
   fireEvent.click(screen.getByTitle("Clear selection"));
   expect(screen.getByText("Select all")).toBeTruthy();
+});
+
+test("the title's menu switches mailboxes", async () => {
+  mockFetch();
+  render(<MailPage account="" open="" />);
+  await screen.findByText("Subject m1");
+  const title = screen.getByRole("button", { name: "Mailbox" });
+  expect(title.textContent).toContain("All inboxes");
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.click(title);
+  const menu = within(screen.getByRole("menu"));
+  expect(
+    menu
+      .getByRole("menuitemradio", { name: /All inboxes/ })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  fireEvent.click(menu.getByRole("menuitemradio", { name: /work@example/ }));
+  expect(window.location.pathname + window.location.search).toBe(
+    "/mail?account=c2",
+  );
+  expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("slash focuses the search box, and the clear button empties it", async () => {
+  mockFetch();
+  render(<MailPage account="" open="" />);
+  await screen.findByText("Subject m1");
+  const box = screen.getByRole("searchbox", { name: "Search all mail" });
+  fireEvent.keyDown(document.body, { key: "/" });
+  expect(document.activeElement).toBe(box);
+  fireEvent.change(box, { target: { value: "quarterly" } });
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect((box as HTMLInputElement).value).toBe("");
 });
