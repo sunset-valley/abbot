@@ -29,6 +29,8 @@ import {
   LayoutGrid,
   LogOut,
   Mail,
+  MapPin,
+  Navigation,
   Menu,
   MessageCircleQuestionMark,
   MessageSquare,
@@ -103,6 +105,8 @@ const icons = {
   rss: Rss,
   eye: Eye,
   eyeOff: EyeOff,
+  mapPin: MapPin,
+  navigation: Navigation,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.

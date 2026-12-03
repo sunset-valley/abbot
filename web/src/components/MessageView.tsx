@@ -15,6 +15,7 @@ import { Icon } from "./Icon";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChoiceCard } from "./ChoiceCard";
 import { MailCard } from "./MailCard";
+import { MapCard, mapPlaces } from "./MapCard";
 
 // roomFileFromHref maps a link in a message to a room file path: a
 // relative link ("notes/plan.md") or a file:// link into the agent's local
@@ -239,6 +240,9 @@ export function MessageView({
     </div>
   );
 
+  // Places the agent linked on Google Maps, once the reply is done.
+  const places = !isOwner && done && m.body ? mapPlaces(m.body) : [];
+
   const extras = (
     <>
       {m.status === "streaming" && (
@@ -282,6 +286,9 @@ export function MessageView({
           />
         ),
       )}
+      {places.map((p) => (
+        <MapCard key={p.query} place={p} />
+      ))}
       {m.status === "failed" && (
         <p className="error small" style={{ margin: 0 }}>
           {m.error || "The reply failed."}
