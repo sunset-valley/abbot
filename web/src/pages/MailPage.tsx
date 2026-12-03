@@ -5,6 +5,7 @@ import {
   errorMessage,
   type Card,
   type InboxMessage,
+  type MailAccount,
   type MailInbox,
   type MailSearch,
 } from "../api";
@@ -370,6 +371,24 @@ export function MailPage({ account, open }: { account: string; open: string }) {
   const accounts = inbox?.accounts ?? [];
   const current = accounts.find((a) => a.id === account);
   const totalUnread = accounts.reduce((n, a) => n + a.unread, 0);
+
+  // "/" jumps to the search box, unless the owner is already typing.
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+      )
+        return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   // Only messages still in the list count as checked.
   const picked = messages.filter((m) => checked.has(key(m)));
   const allChecked = messages.length > 0 && picked.length === messages.length;
@@ -605,38 +624,46 @@ export function MailPage({ account, open }: { account: string; open: string }) {
 
       <section className="mail-main" aria-label="Inbox">
         <header className="mail-head">
-          <select
-            className="mail-account-select"
-            value={account}
-            onChange={(e) => pick(e.target.value)}
-            aria-label="Mailbox"
-          >
-            <option value="">
-              All inboxes{totalUnread ? ` (${totalUnread})` : ""}
-            </option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.account}
-                {a.unread ? ` (${a.unread})` : ""}
-              </option>
-            ))}
-          </select>
-          <div className="mail-head-title">
-            <strong>{current ? current.account : "All inboxes"}</strong>
-          </div>
+          <MailboxMenu
+            account={account}
+            accounts={accounts}
+            totalUnread={totalUnread}
+            onPick={pick}
+          />
           <label className="search-box mail-search">
             <Icon name="search" size={14} />
             <input
+              ref={searchRef}
               type="search"
               placeholder="Search all mail"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Escape") setQuery("");
+                if (e.key === "Escape") {
+                  if (query) setQuery("");
+                  else e.currentTarget.blur();
+                }
               }}
               aria-label="Search all mail"
               title="Searches Gmail: from:, subject:, has:attachment and the rest work"
             />
+            {query ? (
+              <button
+                type="button"
+                className="icon-btn mail-search-clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery("");
+                  searchRef.current?.focus();
+                }}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            ) : (
+              <kbd className="mail-search-key" aria-hidden>
+                /
+              </kbd>
+            )}
           </label>
           <div className="seg mail-filter" role="tablist" aria-label="Show">
             {(["all", "unread"] as const).map((f) => (
@@ -930,6 +957,96 @@ export function MailPage({ account, open }: { account: string; open: string }) {
             setSelected({ conn: c.connection_id ?? selected.conn, id })
           }
         />
+      )}
+    </div>
+  );
+}
+
+/** The list's title, which opens a menu to switch mailboxes. */
+function MailboxMenu({
+  account,
+  accounts,
+  totalUnread,
+  onPick,
+}: {
+  account: string;
+  accounts: MailAccount[];
+  totalUnread: number;
+  onPick: (conn: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = accounts.find((a) => a.id === account);
+  const unread = current ? current.unread : totalUnread;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const item = (id: string, name: string, n: number, warn = false) => (
+    <button
+      key={id || "all"}
+      role="menuitemradio"
+      aria-checked={account === id}
+      title={name}
+      onClick={() => {
+        setOpen(false);
+        onPick(id);
+      }}
+    >
+      <span className="mail-menu-check">
+        {account === id && <Icon name="check" size={14} />}
+      </span>
+      <span className="mail-box-name">{name}</span>
+      {warn ? (
+        <span className="mail-warn" title="Reconnect in Settings → Gmail">
+          !
+        </span>
+      ) : (
+        n > 0 && <span className="mail-count">{n}</span>
+      )}
+    </button>
+  );
+
+  return (
+    <div ref={ref} className="mail-switch">
+      <button
+        className="mail-switch-btn"
+        aria-label="Mailbox"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <strong className="mail-switch-name">
+          {current ? current.account : "All inboxes"}
+        </strong>
+        {unread > 0 && (
+          <span className="mail-badge" title={`${unread} unread`}>
+            {unread}
+          </span>
+        )}
+        <Icon name="chevronDown" size={14} />
+      </button>
+      {open && (
+        <div className="menu mail-switch-menu" role="menu">
+          {item("", "All inboxes", totalUnread)}
+          {accounts.length > 0 && <hr />}
+          {accounts.map((a) =>
+            item(a.id, a.account, a.unread, a.status === "reconnect"),
+          )}
+        </div>
       )}
     </div>
   );

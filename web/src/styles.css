@@ -5461,17 +5461,10 @@ button.mail-box.on .mail-count {
   max-width: calc(100% - 300px);
 }
 
-/* While an email is open, mid-size screens trade the mailbox column for
-   the dropdown. */
+/* While an email is open, mid-size screens hide the mailbox column; the
+   title's menu still switches mailboxes. */
 @media (max-width: 1400px) {
   .mail-app.reading .mail-accounts {
-    display: none;
-  }
-  .mail-app.reading .mail-account-select {
-    display: block;
-    max-width: 45%;
-  }
-  .mail-app.reading .mail-head-title strong {
     display: none;
   }
 }
@@ -5484,25 +5477,96 @@ button.mail-box.on .mail-count {
   border-bottom: 1px solid var(--border);
 }
 
-.mail-head-title {
-  flex: 1;
-  min-width: 0;
+/* The title: the open mailbox, its unread count, and a menu of the others. */
+.mail-switch {
+  position: relative;
   display: flex;
-  flex-direction: column;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
 }
 
-.mail-head-title strong {
+button.mail-switch-btn {
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  margin-left: -8px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--fg-3);
+}
+
+button.mail-switch-btn:hover:not(:disabled),
+button.mail-switch-btn[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--fg-2);
+}
+
+.mail-switch-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 15px;
+  color: var(--fg);
 }
 
-.mail-account-select {
-  display: none;
-}
-
-.mail-filter {
+.mail-badge {
   flex: none;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--link) 18%, transparent);
+  color: var(--link);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.mail-switch-menu {
+  top: calc(100% + 4px);
+  left: -8px;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(340px, 80vw);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.mail-switch-menu .mail-count {
+  margin-left: auto;
+  padding-left: 12px;
+}
+
+.mail-menu-check {
+  display: flex;
+  flex: none;
+  width: 14px;
+  color: var(--fg-2);
+}
+
+/* All / Unread: quieter than the default segmented control, and the same
+   height as the search box beside it. */
+.seg.mail-filter {
+  flex: none;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.mail-filter button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+
+.seg.mail-filter button[aria-selected="true"],
+.seg.mail-filter button[aria-selected="true"]:hover:not(:disabled) {
+  background: var(--sel);
+  box-shadow: none;
 }
 
 /* The local search box: between the title and the tabs on a wide list. */
@@ -5510,7 +5574,8 @@ button.mail-box.on .mail-count {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 1 240px;
+  flex: 1 1 240px;
+  max-width: 360px;
   min-width: 0;
   height: 32px;
   padding: 0 10px;
@@ -5536,27 +5601,50 @@ button.mail-box.on .mail-count {
   outline-offset: 1px;
 }
 
-/* A narrow list keeps the dropdown and the tabs on one row, the dropdown
+/* The clear button replaces the browser's own. */
+.mail-app .mail-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.mail-search-key {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--fg-3);
+}
+
+.mail-search:focus-within .mail-search-key {
+  visibility: hidden;
+}
+
+/* No keyboard to press it on. */
+@media (hover: none) {
+  .mail-search-key {
+    display: none;
+  }
+}
+
+.mail-search .mail-search-clear {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-right: -4px;
+}
+
+/* A narrow list keeps the title and the tabs on one row, the title
    shrinking to make room, and gives the search box its own row below. */
 @container mail-list (max-width: 620px) {
   .mail-head {
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: 10px;
   }
   .mail-search {
     order: 1;
     flex: 1 0 100%;
-  }
-  /* The title box would split the row with the dropdown even when its
-     name is hidden. */
-  .mail-head-title {
-    display: contents;
-  }
-  /* Beats the viewport rules that cap or stretch the dropdown. */
-  .mail-app .mail-main .mail-head .mail-account-select,
-  .mail-app .mail-main .mail-head .mail-head-title strong {
-    flex: 1 1 0;
-    min-width: 0;
     max-width: none;
   }
 }
@@ -5609,10 +5697,6 @@ button.mail-box.on .mail-count {
 }
 .mail-app.discussing .mail-foot-list {
   display: flex;
-}
-
-.mail-filter button {
-  padding: 0 10px;
 }
 
 .mail-msg {
@@ -5720,13 +5804,6 @@ button.mail-box.on .mail-count {
   .mail-accounts {
     display: none;
   }
-  .mail-account-select {
-    display: block;
-    max-width: 45%;
-  }
-  .mail-head-title strong {
-    display: none;
-  }
 }
 
 @media (max-width: 720px) {
@@ -5735,10 +5812,6 @@ button.mail-box.on .mail-count {
   }
   .inbox-tool-label {
     display: none;
-  }
-  .mail-account-select {
-    max-width: none;
-    flex: 1 0 100%;
   }
 }
 
@@ -5855,13 +5928,6 @@ select.mail-discuss-agent {
   pointer-events: none;
 }
 .mail-app.discussing .mail-accounts {
-  display: none;
-}
-.mail-app.discussing .mail-account-select {
-  display: block;
-  max-width: 45%;
-}
-.mail-app.discussing .mail-head-title strong {
   display: none;
 }
 @media (max-width: 1500px) {
