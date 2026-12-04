@@ -448,8 +448,8 @@ function ContextSection() {
             <span className="row-title">Context limit</span>
             <span className="row-sub">
               The most one model call may be sent. When a reply reaches it, the
-              agent organizes its memory and compacts to a summary plus the
-              last 10 messages; 0 is never
+              agent organizes its memory and compacts to a summary plus the last
+              10 messages; 0 is never
             </span>
           </span>
           <input
