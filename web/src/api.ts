@@ -521,9 +521,9 @@ export interface AgentContext {
   compacting: boolean;
   /** Messages it has not been given yet. */
   unseen: number;
-  /** Input tokens of its latest reply here, all model calls summed. */
+  /** Its context after its latest reply here: what the last model call was sent. */
   last_input: number;
-  /** Its latest reply here, by token kind. */
+  /** Its latest reply here, by token kind, summed over its model calls. */
   last: Tokens;
   last_at?: string;
   running: boolean;

@@ -47,7 +47,8 @@ func TestParseOpenCodeStream(t *testing.T) {
 	var u map[string]float64
 	json.Unmarshal(res.Usage, &u)
 	if u["input_tokens"] != 9795 || u["output_tokens"] != 23 || u["cache_read_tokens"] != 13824 ||
-		u["cache_creation_input_tokens"] != 5 || u["thinking_tokens"] != 7 || u["cost"] != 0.01 {
+		u["cache_creation_input_tokens"] != 5 || u["thinking_tokens"] != 7 || u["cost"] != 0.01 ||
+		u["context_tokens"] != 11833 { // the last step's input, not the sum
 		t.Fatalf("usage %s", res.Usage)
 	}
 }
@@ -247,7 +248,7 @@ func TestOpenCodePatchRetry(t *testing.T) {
 		t.Fatalf("streamed %q", streamed.String())
 	}
 	if u := usage(res); u["input_tokens"] != 310 || u["output_tokens"] != 52 || u["cache_read_tokens"] != 300 ||
-		u["thinking_tokens"] != 1 || u["cost"] != 0.03 {
+		u["thinking_tokens"] != 1 || u["cost"] != 0.03 || u["context_tokens"] != 310 {
 		t.Fatalf("usage %s", res.Usage)
 	}
 

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -283,13 +284,16 @@ type openCodeLine struct {
 }
 
 // openCodeUsage is a reply's usage summed over its steps, under the names
-// the server reads (input excludes cache reads).
+// the server reads (input excludes cache reads). Context is not summed: it
+// is what the last model call was sent (input plus cache reads and writes),
+// the size of the session's context now, which the context limit checks.
 type openCodeUsage struct {
 	Input      int     `json:"input_tokens"`
 	Output     int     `json:"output_tokens"`
 	CacheRead  int     `json:"cache_read_tokens"`
 	CacheWrite int     `json:"cache_creation_input_tokens"`
 	Thinking   int     `json:"thinking_tokens"`
+	Context    int     `json:"context_tokens,omitempty"`
 	Cost       float64 `json:"cost,omitempty"`
 }
 
@@ -298,6 +302,7 @@ func (u openCodeUsage) add(v openCodeUsage) openCodeUsage {
 		Input: u.Input + v.Input, Output: u.Output + v.Output,
 		CacheRead: u.CacheRead + v.CacheRead, CacheWrite: u.CacheWrite + v.CacheWrite,
 		Thinking: u.Thinking + v.Thinking, Cost: u.Cost + v.Cost,
+		Context: cmp.Or(v.Context, u.Context), // the later run's last call
 	}
 }
 
@@ -390,6 +395,9 @@ func readOpenCodeStream(r io.Reader, emit func(Event)) (*openCodeTurn, error) {
 				turn.usage.Thinking += t.Reasoning
 				turn.usage.CacheRead += t.Cache.Read
 				turn.usage.CacheWrite += t.Cache.Write
+				if sent := t.Input + t.Cache.Read + t.Cache.Write; sent > 0 {
+					turn.usage.Context = sent
+				}
 			}
 		}
 	}

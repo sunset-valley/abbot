@@ -174,10 +174,13 @@ export function AgentContextBlock({
       </div>
       {c && total > 0 ? (
         <>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <div
+            style={{ display: "flex", alignItems: "baseline", gap: 8 }}
+            title="What its last model call was sent. At the limit it organizes its memory and compacts after the reply."
+          >
             <span className="ctx-big">{fmt(c.last_input)}</span>
             <span className="muted">
-              {limit > 0 ? `of ${fmt(limit)} sent` : "sent"}
+              {limit > 0 ? `of ${fmt(limit)} per call` : "per call"}
             </span>
             <span style={{ flex: 1 }} />
             {limit > 0 && (
@@ -193,7 +196,7 @@ export function AgentContextBlock({
               aria-valuemin={0}
               aria-valuemax={limit}
               aria-valuenow={c.last_input}
-              aria-label={`${name}'s input against the limit`}
+              aria-label={`${name}'s context against the limit`}
             >
               <span
                 style={{ width: `${used}%` }}
@@ -214,7 +217,8 @@ export function AgentContextBlock({
             kinds={GENERATED}
           />
           <span className="meta">
-            Summed over every model call in the last reply, one per tool step.
+            The breakdown sums every model call in the last reply, one per tool
+            step.
           </span>
         </>
       ) : (

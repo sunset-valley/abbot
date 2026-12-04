@@ -519,11 +519,12 @@ func acpUsage(raw json.RawMessage, used int) json.RawMessage {
 			CacheRead:  u.CacheRead,
 			CacheWrite: u.CacheWrite,
 			Thinking:   u.Thought,
+			Context:    used,
 		})
 		return out
 	}
 	if used > 0 {
-		out, _ := json.Marshal(openCodeUsage{Input: used})
+		out, _ := json.Marshal(openCodeUsage{Input: used, Context: used})
 		return out
 	}
 	return nil
