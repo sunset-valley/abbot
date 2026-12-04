@@ -30,7 +30,8 @@ import { usePaneActive } from "../pane";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
-import { visibleDivider, visibleMessages } from "../routineRuns";
+import { visibleDivider, visibleMessages, withReminders } from "../routineRuns";
+import { useRoomRoutines } from "../useRoomRoutines";
 import {
   readRoomView,
   saveRoomView,
@@ -77,6 +78,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const { rooms, setRooms, agents, computers, loaded, refresh } = useData();
   const room = rooms.find((r) => r.id === roomId);
   const [messages, setMessages] = useState<Message[]>([]);
+  const { routines } = useRoomRoutines(roomId);
   const [hasMore, setHasMore] = useState(false);
   const [members, setMembers] = useState<Agent[]>([]);
   const [tools, setTools] = useState<Record<string, string>>({});
@@ -595,8 +597,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     id
       ? (agents.find((a) => a.id === id) ?? members.find((a) => a.id === id))
       : undefined;
-  // Quiet routine runs (nothing new) never show in the room.
-  const shown = visibleMessages(messages);
+  // Quiet routine runs (nothing new) never show in the room; a reminder's
+  // reply shows as a card, without its trigger line.
+  const { shown, reminders } = withReminders(
+    visibleMessages(messages),
+    routines,
+  );
   const unreadBelow = shown.filter(
     (m) => m.seq > readUpTo && m.author_kind !== "owner",
   ).length;
@@ -788,6 +794,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                       tool={tools[m.id]}
                       agent={agentOf(m.agent_id)}
                       cont={cont}
+                      reminder={reminders.get(m.id)}
                       onOpenFile={openFile}
                       onOpenMail={(card, id) =>
                         setPreview({ kind: "mail", card, id })
