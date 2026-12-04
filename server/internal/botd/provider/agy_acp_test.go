@@ -272,7 +272,7 @@ func TestACPResume(t *testing.T) {
 	if res.Text != "calls=initialize,session/resume,session/prompt" || res.Session != "sess-old" {
 		t.Errorf("result: %+v", res)
 	}
-	if string(res.Usage) != `{"input_tokens":1234,"output_tokens":0,"cache_read_tokens":0,"cache_creation_input_tokens":0,"thinking_tokens":0}` {
+	if string(res.Usage) != `{"input_tokens":1234,"output_tokens":0,"cache_read_tokens":0,"cache_creation_input_tokens":0,"thinking_tokens":0,"context_tokens":1234}` {
 		t.Errorf("usage from usage_update: %s", res.Usage)
 	}
 }

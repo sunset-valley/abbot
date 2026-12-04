@@ -19,20 +19,20 @@ const (
 // ContextConfig bounds what one provider session carries.
 //
 // Messages is how many recent messages a new session is given. TokenLimit
-// caps the input tokens of one reply: once a reply's input reaches it, the
-// session is compacted (see compact.go): the agent organizes its memory and
-// summarizes the session, and its next turn starts a new session with that
-// summary and the last CompactKeep messages, so a long conversation does not
-// resend its whole history on every reply. A reply's input is the sum over every model call
-// it made (one per tool step), so it is larger than the context itself; the
-// provider CLIs also compact their own sessions. Zero turns the limit off.
+// caps the session's context: what one model call is sent (the last call of
+// a reply, input plus cache reads and writes). Once a reply ends with its
+// context at the limit, the session is compacted (see compact.go): the agent
+// organizes its memory and summarizes the session, and its next turn starts a
+// new session with that summary and the last CompactKeep messages, so every
+// call stays under a fixed size. It is checked between replies, so one long
+// reply can still pass it before compaction. Zero turns the limit off.
 type ContextConfig struct {
 	Messages   int `json:"messages"`
 	TokenLimit int `json:"token_limit"`
 }
 
 // DefaultContext is used until the owner changes it.
-var DefaultContext = ContextConfig{Messages: 30, TokenLimit: 400_000}
+var DefaultContext = ContextConfig{Messages: 30, TokenLimit: 200_000}
 
 // Validate reports a setting out of range.
 func (c ContextConfig) Validate() error {
@@ -73,13 +73,15 @@ func SaveContext(ctx context.Context, st *store.Store, c ContextConfig) error {
 }
 
 // Tokens is one reply's provider usage split by kind, the same way for
-// every provider.
+// every provider, summed over its model calls. Context is not summed: it is
+// what the last call was sent.
 type Tokens struct {
 	Input      int `json:"input"`       // new input, not from the cache
 	CacheRead  int `json:"cache_read"`  // input read from the prompt cache
 	CacheWrite int `json:"cache_write"` // input written to the cache
 	Output     int `json:"output"`      // reply text and tool calls
 	Thinking   int `json:"thinking"`    // reasoning tokens
+	Context    int `json:"context"`     // input of the last model call
 }
 
 // InputTotal is everything the reply sent to the model.
@@ -94,16 +96,22 @@ func Breakdown(usage json.RawMessage) Tokens {
 		CacheRead  int `json:"cache_read_tokens"`
 		CacheWrite int `json:"cache_creation_input_tokens"`
 		Thinking   int `json:"thinking_tokens"`
+		Context    int `json:"context_tokens"`
 	}
 	if len(usage) == 0 || json.Unmarshal(usage, &u) != nil {
 		return Tokens{}
 	}
-	return Tokens{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output, Thinking: u.Thinking}
+	t := Tokens{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output, Thinking: u.Thinking, Context: u.Context}
+	if t.Context == 0 {
+		// Usage from a botd before context_tokens: only the sum is known.
+		t.Context = t.InputTotal()
+	}
+	return t
 }
 
-// ContextTokens is how many input tokens a turn's provider usage reports,
-// cached ones included.
-func ContextTokens(usage json.RawMessage) int { return Breakdown(usage).InputTotal() }
+// ContextTokens is the session's context after a turn: what its last model
+// call was sent, cached input included.
+func ContextTokens(usage json.RawMessage) int { return Breakdown(usage).Context }
 
 // AgentContext is what an agent carries in one conversation.
 type AgentContext struct {
@@ -116,8 +124,9 @@ type AgentContext struct {
 	Compacting bool `json:"compacting"`
 	// Unseen is how many messages the agent has not been given yet.
 	Unseen int `json:"unseen"`
-	// LastInput is the input tokens of its latest reply here (all model
-	// calls of that reply), and LastAt when that reply finished.
+	// LastInput is the context of its latest reply here (what its last
+	// model call was sent), Last that reply's usage summed over its calls,
+	// and LastAt when it finished.
 	LastInput int       `json:"last_input"`
 	Last      Tokens    `json:"last"`
 	LastAt    time.Time `json:"last_at,omitzero"`

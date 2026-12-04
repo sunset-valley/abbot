@@ -98,22 +98,26 @@ settings (Settings → Context, stored in the `meta` table) bound it:
 
 - **Recent messages** (default 30): how many recent messages a new session
   gets.
-- **Token limit** (default 400,000; 0 turns it off): when a reply's input
-  (input tokens plus cached input tokens, as the provider reports them)
-  reaches it, the session is compacted. One more turn in that session
+- **Context limit** (default 200,000; 0 turns it off): the most one model
+  call may be sent. A reply's context is what its last model call was sent
+  (input plus cache reads and writes, as the provider reports it; botd sends
+  it as `context_tokens`, from OpenCode's last `step_finish` or agy's
+  `usage_update`). When a reply ends with its context at the limit, the
+  session is compacted. One more turn in that session
   (not shown in the conversation) asks the agent to organize its own memory
   and write a summary of the session. At the same time the librarian is
   asked to organize the conversation into the wiki, as "Organize now" does.
   The agent's next reply starts a new session with that summary and only
-  the last 10 messages word for word (more when more arrived unseen). If
-  compaction fails, the session is dropped anyway and the next one starts
-  from the previous summary, if any. "New session" starts over without a
-  summary, with the recent messages. Providers report a reply's input
-  summed over every model call it made (one per tool step, each resending
-  the system prompt, tool definitions and context), so it runs well above
-  the context size; a fresh reply alone is about 10,000. The CLIs also
-  keep their sessions in check themselves with prompt caching and automatic
-  compaction.
+  the last 10 messages word for word (more when more arrived unseen), so
+  every call stays near a fixed size. If compaction fails, the session is
+  dropped anyway and the next one starts from the previous summary, if
+  any. "New session" starts over without a summary, with the recent
+  messages. The limit is checked between replies, so one long reply can
+  still pass it before compaction; the CLIs compact their own sessions
+  near the model's window. The usage breakdown stays summed over every
+  model call of a reply (one per tool step, each resending the system
+  prompt, tool definitions and context), so it runs well above the
+  context; usage from a botd without `context_tokens` falls back to that sum.
 
 Older detail beyond the recent messages is left to memory (see Memory) and
 the conversation's files.

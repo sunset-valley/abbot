@@ -445,10 +445,11 @@ function ContextSection() {
         </label>
         <label className="group-row wrap">
           <span className="row-text">
-            <span className="row-title">Token limit</span>
+            <span className="row-title">Context limit</span>
             <span className="row-sub">
-              Then organize memory and compact to a summary plus the last 10
-              messages; 0 is never
+              The most one model call may be sent. When a reply reaches it, the
+              agent organizes its memory and compacts to a summary plus the
+              last 10 messages; 0 is never
             </span>
           </span>
           <input

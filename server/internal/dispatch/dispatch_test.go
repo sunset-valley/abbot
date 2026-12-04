@@ -98,6 +98,8 @@ func TestBuildPrompt(t *testing.T) {
 func TestContextTokens(t *testing.T) {
 	cases := map[string]int{
 		`{"input_tokens":52,"cache_read_tokens":11776,"cache_creation_input_tokens":5,"output_tokens":3}`: 11833,
+		// botd reports the last call's input apart from the summed usage.
+		`{"input_tokens":9795,"cache_read_tokens":13824,"context_tokens":11833}`: 11833,
 		``:         0,
 		`not json`: 0,
 	}
@@ -106,7 +108,7 @@ func TestContextTokens(t *testing.T) {
 			t.Errorf("ContextTokens(%s) = %d, want %d", in, got, want)
 		}
 	}
-	if b := Breakdown(json.RawMessage(`{"input_tokens":52,"cache_read_tokens":11776,"cache_creation_input_tokens":5,"output_tokens":3,"thinking_tokens":7}`)); b != (Tokens{Input: 52, CacheRead: 11776, CacheWrite: 5, Output: 3, Thinking: 7}) {
+	if b := Breakdown(json.RawMessage(`{"input_tokens":52,"cache_read_tokens":11776,"cache_creation_input_tokens":5,"output_tokens":3,"thinking_tokens":7}`)); b != (Tokens{Input: 52, CacheRead: 11776, CacheWrite: 5, Output: 3, Thinking: 7, Context: 11833}) {
 		t.Errorf("breakdown: %+v", b)
 	}
 	if DefaultContext.Validate() != nil {
