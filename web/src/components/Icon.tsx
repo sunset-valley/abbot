@@ -9,6 +9,7 @@ import {
   Book,
   BookX,
   CalendarDays,
+  CircleCheck,
   ChartLine,
   Check,
   ChevronDown,
@@ -47,6 +48,7 @@ import {
   Star,
   Terminal,
   Trash2,
+  TriangleAlert,
   Upload,
   Wallet,
   Play,
@@ -107,6 +109,8 @@ const icons = {
   eyeOff: EyeOff,
   mapPin: MapPin,
   navigation: Navigation,
+  alert: TriangleAlert,
+  checkCircle: CircleCheck,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.

@@ -6108,3 +6108,165 @@ select.mail-discuss-agent {
     max-width: none;
   }
 }
+
+/* System messages: events read as one quiet line in the timeline;
+   notices that need the owner get a tinted box. See SystemMessage.tsx. */
+.sys-event,
+.sys-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 2px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--fg-2);
+  min-width: 0;
+}
+
+.sys-lead {
+  flex: none;
+  display: inline-flex;
+  margin-top: 1px;
+}
+
+.sys-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--sel);
+  color: var(--fg-2);
+}
+
+.sys-chip.ok {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.sys-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.sys-who,
+.sys-line strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.sys-line a {
+  color: var(--fg);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--input);
+  text-underline-offset: 2px;
+}
+
+.sys-line a:hover {
+  text-decoration-color: currentColor;
+}
+
+.sys-time {
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+.sys-detail {
+  color: var(--fg-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.sys-detail .icon {
+  vertical-align: -2px;
+}
+
+.sys-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--fg-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.sys-gone {
+  color: var(--fg-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--fg-3);
+}
+
+.sys-brief summary {
+  cursor: pointer;
+  color: var(--fg-2);
+  width: fit-content;
+}
+
+.sys-brief summary:hover {
+  color: var(--fg);
+}
+
+.sys-brief .markdown {
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--border);
+  color: var(--fg-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.sys-notice {
+  --tone: var(--warn);
+  max-width: 560px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 7%, transparent);
+}
+
+.sys-notice.danger {
+  --tone: var(--danger);
+}
+
+.sys-notice-icon {
+  flex: none;
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--tone);
+}
+
+.sys-notice .sys-detail {
+  color: var(--fg-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.sys-reason {
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.sys-action {
+  margin-top: 4px;
+}
+
+.sys-action a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--link);
+  font-weight: 500;
+}
