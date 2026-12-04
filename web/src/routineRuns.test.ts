@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Message } from "./api";
-import { visibleDivider, visibleMessages } from "./routineRuns";
+import type { Message, Routine } from "./api";
+import {
+  reminderOf,
+  visibleDivider,
+  visibleMessages,
+  withReminders,
+} from "./routineRuns";
 import { unreadAfter } from "./roomView";
 
 let seq = 0;
@@ -78,5 +83,41 @@ describe("visibleDivider", () => {
     const owner = msg({ author_kind: "owner" });
     const shown = visibleMessages([owner, trigger("r1"), reply("r1")]);
     expect(unreadAfter(shown, owner.seq)).toBeNull();
+  });
+});
+
+describe("reminders", () => {
+  const routine = (p: Partial<Routine>): Routine =>
+    ({
+      id: "rtn",
+      name: "Call the clinic",
+      cron: "",
+      at: null,
+      ...p,
+    }) as Routine;
+  const oneOff = routine({ id: "once", at: "2026-12-04T15:00:00Z" });
+  const daily = routine({ id: "daily", cron: "0 7 * * *" });
+
+  it("a reply to a one-off routine is a reminder and hides its trigger", () => {
+    const t = msg({ author_kind: "system", routine_id: "once", turn_id: "t1" });
+    const r = msg({ routine_id: "once", turn_id: "t1", body: "Call now" });
+    const after = msg({ author_kind: "system", body: "@Secretary changed…" });
+    const { shown, reminders } = withReminders([t, r, after], [oneOff]);
+    expect(ids(shown)).toEqual([r.id, after.id]);
+    expect(reminders.get(r.id)).toBe(oneOff);
+  });
+
+  it("recurring runs and deleted routines stay plain", () => {
+    const t = msg({
+      author_kind: "system",
+      routine_id: "daily",
+      turn_id: "t2",
+    });
+    const r = msg({ routine_id: "daily", turn_id: "t2", body: "digest" });
+    const gone = msg({ routine_id: "deleted", turn_id: "t3", body: "x" });
+    const { shown, reminders } = withReminders([t, r, gone], [daily, oneOff]);
+    expect(ids(shown)).toEqual([t.id, r.id, gone.id]);
+    expect(reminders.size).toBe(0);
+    expect(reminderOf(msg({ body: "plain" }), [oneOff])).toBeUndefined();
   });
 });

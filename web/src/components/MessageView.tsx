@@ -8,7 +8,10 @@ import {
   type Agent,
   type Card,
   type Message,
+  type Routine,
 } from "../api";
+import { routinesUrl } from "../pages/RoutinesPage";
+import { navigate } from "../router";
 import { clock } from "../time";
 import { AgentAvatar, agentColor } from "./Avatar";
 import { Icon } from "./Icon";
@@ -81,6 +84,38 @@ function OwnerBubble({ children }: { children: ReactNode }) {
   );
 }
 
+// ReminderCard is an agent's reply to a one-off routine: the routine's
+// name on top, the reply under it.
+function ReminderCard({
+  routine,
+  roomId,
+  children,
+}: {
+  routine: Routine;
+  roomId: string;
+  children: ReactNode;
+}) {
+  const url = routinesUrl(roomId);
+  const open = (e: React.MouseEvent) => {
+    e.preventDefault();
+    navigate(url);
+  };
+  return (
+    <div className="reminder-card">
+      <div className="reminder-head">
+        <span className="reminder-icon" aria-hidden>
+          <Icon name="bell" size={13} />
+        </span>
+        <span className="reminder-kicker">Reminder</span>
+        <a className="reminder-name" href={url} onClick={open}>
+          {routine.name}
+        </a>
+      </div>
+      {children && <div className="bubble markdown">{children}</div>}
+    </div>
+  );
+}
+
 // RoutineLine is a routine run's trigger: one small line. Quiet runs
 // (nothing new) are not shown at all; see routineRuns.ts.
 function RoutineLine({ m }: { m: Message }) {
@@ -96,10 +131,11 @@ export function MessageView({
   message: m,
   tool,
   agent,
-  cont,
+  cont: follows,
   onOpenFile,
   onOpenMail,
   openMail,
+  reminder,
 }: {
   message: Message;
   tool?: string;
@@ -111,8 +147,12 @@ export function MessageView({
   onOpenMail: (card: Card, id: string) => void;
   /** The card and message open in the preview pane. */
   openMail?: { cardId: string; id: string };
+  /** The one-off routine this reply ran for: the reply shows as a card. */
+  reminder?: Routine;
 }) {
   const isOwner = m.author_kind === "owner";
+  // A reminder keeps its header, even right after the same agent.
+  const cont = follows && !reminder;
   if (m.quiet) return null; // a quiet run or a passed reply never shows
   if (m.routine_id && m.author_kind === "system") return <RoutineLine m={m} />;
   const made =
@@ -159,13 +199,18 @@ export function MessageView({
       {m.body}
     </Markdown>
   );
-  const body =
+  const body = reminder ? (
+    <ReminderCard routine={reminder} roomId={m.room_id}>
+      {markdown}
+    </ReminderCard>
+  ) : (
     markdown &&
     (isOwner ? (
       <OwnerBubble>{markdown}</OwnerBubble>
     ) : (
       <div className="bubble markdown">{markdown}</div>
-    ));
+    ))
+  );
 
   const time = (
     <time

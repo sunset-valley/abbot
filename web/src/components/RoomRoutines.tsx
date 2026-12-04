@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { api, errorMessage, type Routine } from "../api";
-import { subscribe } from "../events";
+import { useRoomRoutines } from "../useRoomRoutines";
 import { navigate } from "../router";
 import { routineSchedule, routinesUrl } from "../pages/RoutinesPage";
 import { routineState, untilRun } from "../routineSchedule";
@@ -10,26 +10,8 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The conversation's routines, with a link to manage them. */
 export function RoomRoutines({ roomId }: { roomId: string }) {
-  const [routines, setRoutines] = useState<Routine[]>([]);
+  const { routines, reload: load } = useRoomRoutines(roomId);
   const [error, setError] = useState("");
-
-  const load = useCallback(() => {
-    api.routines(roomId).then(
-      (l) => setRoutines(l.routines),
-      () => undefined,
-    );
-  }, [roomId]);
-
-  useEffect(() => {
-    load();
-    return subscribe((e) => {
-      if (
-        (e.type === "routines.changed" && e.data.room_id === roomId) ||
-        e.type === "ready"
-      )
-        load();
-    });
-  }, [roomId, load]);
 
   const toggle = async (r: Routine) => {
     setError("");
