@@ -6123,6 +6123,36 @@ select.mail-discuss-agent {
   min-width: 0;
 }
 
+/* An event's detail starts at the left edge, under the avatar, not
+   under the text. */
+.sys-event {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+}
+
+.sys-event .sys-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sys-event .sys-detail {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.sys-event .sys-detail .sys-badge {
+  margin-left: 0;
+}
+
+.sys-event .sys-brief {
+  flex-basis: 100%;
+}
+
 .sys-lead {
   flex: none;
   display: inline-flex;

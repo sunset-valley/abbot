@@ -64,12 +64,10 @@ function EventRow({
   return (
     <div data-seq={m.seq} className="sys-event" title={m.body}>
       <span className="sys-lead">{lead}</span>
-      <div className="sys-text">
-        <span className="sys-line">
-          {children} <Time m={m} />
-        </span>
-        {detail && <div className="sys-detail">{detail}</div>}
-      </div>
+      <span className="sys-line">
+        {children} <Time m={m} />
+      </span>
+      {detail && <div className="sys-detail">{detail}</div>}
     </div>
   );
 }
