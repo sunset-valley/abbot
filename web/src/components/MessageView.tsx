@@ -17,6 +17,7 @@ import { ChoiceCard } from "./ChoiceCard";
 import { MailCard } from "./MailCard";
 import { MapCard, mapPlaces } from "./MapCard";
 import { RoutineMade } from "./RoutineCard";
+import { isKnownSystem, SystemMessage } from "./SystemMessage";
 
 // roomFileFromHref maps a link in a message to a room file path: a
 // relative link ("notes/plan.md") or a file:// link into the agent's local
@@ -119,6 +120,7 @@ export function MessageView({
       ? m.cards?.find((c) => c.kind === "routine")
       : undefined;
   if (made) return <RoutineMade m={m} card={made} />;
+  if (isKnownSystem(m)) return <SystemMessage m={m} />;
   const who = agent ?? {
     id: m.agent_id ?? m.author_name,
     color: "",
