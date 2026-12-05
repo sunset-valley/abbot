@@ -230,7 +230,9 @@ export function MessageView({
       {isOwner && m.source === "slack" && (
         <span className="msg-flag">via Slack</span>
       )}
-      {m.memory === false && (
+      {/* A routine's reply is left out of memory unless the routine says
+          otherwise, so only a message the owner excluded gets the flag. */}
+      {m.memory === false && !m.routine_id && (
         <span className="msg-flag" title="The librarian skips this message">
           <Icon name="bookOff" size={12} />
           Not remembered
@@ -385,19 +387,17 @@ export function MessageView({
             <span
               className="author"
               style={{ color: `color-mix(in srgb, ${color} 72%, var(--fg))` }}
+              title={
+                agent
+                  ? [agent.provider, agentModelLabel(agent)]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : undefined
+              }
             >
               {m.author_name}
             </span>
-            <span className="meta">
-              {agent && (
-                <>
-                  {agent.provider}
-                  {agentModelLabel(agent) && ` · ${agentModelLabel(agent)}`}
-                  {" · "}
-                </>
-              )}
-              {time}
-            </span>
+            <span className="meta">{time}</span>
           </div>
         )}
         {body}

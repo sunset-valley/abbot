@@ -151,7 +151,12 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           )}
           <main className="main">
             {chat.name === "room" && (
-              <RoomPage key={chat.id} roomId={chat.id} />
+              <RoomPage
+                key={chat.id}
+                roomId={chat.id}
+                onMenu={() => setNavOpen((v) => !v)}
+                onSearch={() => setPalette(true)}
+              />
             )}
             {chat.name === "search" && <SearchPage q={chat.q} />}
             {chat.name === "home" && (loaded || !resumeId) && (

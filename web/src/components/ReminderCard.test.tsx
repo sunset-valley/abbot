@@ -51,7 +51,8 @@ test("a reminder shows the routine on a card above the reply, with its header an
   );
   expect(card.textContent).toContain("Call Beacon Dermatology today.");
   expect(screen.getByText("Secretary")).toBeTruthy();
-  expect(screen.getByText("Not remembered")).toBeTruthy();
+  // A routine's reply is out of memory by default: no flag for it.
+  expect(screen.queryByText("Not remembered")).toBeNull();
 });
 
 test("a streaming or failed reminder keeps its card and status", () => {

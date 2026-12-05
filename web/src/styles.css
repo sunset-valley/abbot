@@ -3738,6 +3738,14 @@ button.nav-item {
   .room-head {
     padding: 10px 10px 20px;
   }
+  /* In a room the room header is the only top bar: it carries the menu
+     and search buttons, and the pill keeps its width for the name. */
+  .pane:has(.room-head) .topbar {
+    display: none;
+  }
+  .title-pill .meta {
+    display: none;
+  }
   .thread {
     padding: 68px 14px 10px;
   }
