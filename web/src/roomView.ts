@@ -106,6 +106,20 @@ export function unreadAfter(
 }
 
 /**
+ * Whether a conversation in the sidebar has something new: its newest
+ * message, from someone else, is past the newest one read here. A room
+ * never opened in this browser has no read mark and shows nothing, so a
+ * new browser doesn't light up every conversation.
+ */
+export function hasUnread(
+  last: { seq: number; author_kind: string } | undefined,
+  read: number | undefined,
+): boolean {
+  if (!last || read === undefined) return false;
+  return last.author_kind !== "owner" && last.seq > read;
+}
+
+/**
  * How far above the newest message the reader must be before "Jump to
  * latest" shows: half the list's height, kept between 200 and 600 pixels.
  * A small scroll up to reread a line doesn't call for it.

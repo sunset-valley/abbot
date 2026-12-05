@@ -701,6 +701,7 @@ button.pill:hover:not(:disabled) {
 }
 
 .conv {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -6684,4 +6685,25 @@ select.mail-discuss-agent {
 
 .routines-finished > ul {
   margin-top: 8px;
+}
+
+/* A conversation with messages newer than the last one read. */
+.conv-dot {
+  position: absolute;
+  top: 5px;
+  left: 38px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--link);
+  border: 2px solid var(--side);
+  pointer-events: none;
+}
+
+.conv.unread .conv-name {
+  font-weight: 650;
+}
+
+.conv.unread .conv-preview {
+  color: var(--fg);
 }

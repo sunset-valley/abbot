@@ -119,6 +119,7 @@ type RoomMail struct {
 
 // RoomPreview is what a room list shows of a room's newest message.
 type RoomPreview struct {
+	Seq        int64     `json:"seq"`
 	AuthorKind string    `json:"author_kind"`
 	AuthorName string    `json:"author_name"`
 	Body       string    `json:"body"` // the first 200 characters
@@ -321,7 +322,7 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 // Quiet routine runs ("nothing new") are left out, so they neither show as a
 // conversation's preview nor move it up the list.
 func (s *Store) lastMessages(ctx context.Context) (map[string]RoomPreview, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.room_id, m.author_kind, m.author_name, substr(m.body, 1, 200), m.status, m.created_at
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.room_id, m.seq, m.author_kind, m.author_name, substr(m.body, 1, 200), m.status, m.created_at
 		FROM messages m JOIN (SELECT room_id, MAX(seq) AS seq FROM messages WHERE quiet = 0 GROUP BY room_id) last ON last.seq = m.seq`)
 	if err != nil {
 		return nil, err
@@ -331,7 +332,7 @@ func (s *Store) lastMessages(ctx context.Context) (map[string]RoomPreview, error
 	for rows.Next() {
 		var roomID, created string
 		var p RoomPreview
-		if err := rows.Scan(&roomID, &p.AuthorKind, &p.AuthorName, &p.Body, &p.Status, &created); err != nil {
+		if err := rows.Scan(&roomID, &p.Seq, &p.AuthorKind, &p.AuthorName, &p.Body, &p.Status, &created); err != nil {
 			return nil, err
 		}
 		p.CreatedAt = parseTime(created)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage, type Room, type RoomPreview } from "../api";
 import { useData } from "../data";
+import { hasUnread, readRoomView } from "../roomView";
 import { navigate, type Route } from "../router";
 import { plainLine, shortTime } from "../time";
 import { AgentAvatar } from "./Avatar";
@@ -209,11 +210,15 @@ export function Sidebar({
                   const c = computerOf(a.computer_id);
                   const online = c?.online ?? false;
                   const last = dm?.last_message;
+                  const unread =
+                    !!dm &&
+                    !isActive(dm.id) &&
+                    hasUnread(last, readRoomView(dm.id).read);
                   return (
                     <li key={a.id}>
                       <a
                         href={dm ? `/rooms/${dm.id}` : "#"}
-                        className={`conv${isActive(dm?.id) ? " active" : ""}${online ? "" : " offline"}`}
+                        className={`conv${isActive(dm?.id) ? " active" : ""}${online ? "" : " offline"}${unread ? " unread" : ""}`}
                         title={collapsed ? a.name : undefined}
                         aria-label={collapsed ? a.name : undefined}
                         onClick={(e) => {
@@ -227,6 +232,7 @@ export function Sidebar({
                           online={online}
                           dim={!online}
                         />
+                        {unread && <UnreadDot />}
                         <span className="conv-text">
                           <span className="conv-line">
                             <span className="conv-name trunc">{a.name}</span>
@@ -273,11 +279,13 @@ export function Sidebar({
             )}
             {visible.map((r) => {
               const last = r.last_message;
+              const unread =
+                !isActive(r.id) && hasUnread(last, readRoomView(r.id).read);
               return (
                 <li key={r.id}>
                   <a
                     href={`/rooms/${r.id}`}
-                    className={`conv${isActive(r.id) ? " active" : ""}`}
+                    className={`conv${isActive(r.id) ? " active" : ""}${unread ? " unread" : ""}`}
                     title={collapsed ? r.name : undefined}
                     aria-label={collapsed ? r.name : undefined}
                     onClick={(e) => {
@@ -291,6 +299,7 @@ export function Sidebar({
                     >
                       <Icon name={r.archived ? "archive" : "hash"} />
                     </span>
+                    {unread && <UnreadDot />}
                     <span className="conv-text">
                       <span className="conv-line">
                         <span className="conv-name trunc">{r.name}</span>
@@ -328,4 +337,9 @@ export function Sidebar({
       </div>
     </nav>
   );
+}
+
+/** Marks a conversation with messages newer than the last one read. */
+function UnreadDot() {
+  return <span className="conv-dot" role="img" aria-label="New messages" />;
 }
