@@ -3715,9 +3715,12 @@ button.nav-item {
   .phone-only {
     display: inline-flex;
   }
+  /* The drawer and its scrim are absolute, not fixed: mobile Safari tints
+     the status bar from a fixed element at the top of the page, and keeps
+     the scrim's gray after the drawer closes. */
   .sidebar,
   .sidebar.collapsed {
-    position: fixed;
+    position: absolute;
     inset: 0 auto 0 0;
     width: min(300px, 86vw);
     padding: 10px;
@@ -3734,7 +3737,7 @@ button.nav-item {
   }
   .scrim {
     display: block;
-    position: fixed;
+    position: absolute;
     inset: 0;
     background: var(--overlay);
     z-index: 20;
@@ -6759,12 +6762,6 @@ select.mail-discuss-agent {
   /* The bottom tab bar already pads for the home indicator. */
   .shell {
     padding-bottom: 0;
-  }
-  .sidebar,
-  .sidebar.collapsed {
-    padding-top: calc(10px + env(safe-area-inset-top));
-    padding-bottom: calc(10px + env(safe-area-inset-bottom));
-    padding-left: calc(10px + env(safe-area-inset-left));
   }
   .preview {
     max-height: 100%;
