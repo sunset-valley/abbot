@@ -588,7 +588,6 @@ button.pill:hover:not(:disabled) {
   background: var(--fg);
 }
 
-
 .main {
   flex: 1;
   min-width: 0;
