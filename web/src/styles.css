@@ -3777,17 +3777,65 @@ button.nav-item {
   .wiki {
     flex-direction: column;
   }
+  /* One row of pills that scrolls sideways, not a wrapped grid. */
   .settings-nav {
     width: auto;
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
     border-right: 0;
     border-bottom: 1px solid var(--border);
-    padding: 8px;
+    padding: 10px 14px;
+    scroll-padding: 0 14px;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 14px,
+      #000 calc(100% - 14px),
+      transparent
+    );
   }
-  .settings-nav .nav-head,
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
   .settings-nav .nav-spacer {
     display: none;
+  }
+  /* A group heading becomes a thin divider between groups. */
+  .settings-nav .nav-head {
+    flex-shrink: 0;
+    width: 1px;
+    height: 18px;
+    padding: 0;
+    margin: 0 4px;
+    overflow: hidden;
+    font-size: 0;
+    background: var(--border);
+  }
+  .settings-nav .nav-head.first {
+    display: none;
+  }
+  .settings-nav .nav-item {
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .settings-nav .nav-item svg {
+    display: none;
+  }
+  .settings-nav .nav-item.active {
+    background: var(--fg);
+    border-color: var(--fg);
+    color: var(--bg);
   }
   .nav-item {
     height: 32px;
