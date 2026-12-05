@@ -20,6 +20,7 @@ import { ChoiceCard } from "./ChoiceCard";
 import { MailCard } from "./MailCard";
 import { MapCard, mapPlaces } from "./MapCard";
 import { RoutineMade } from "./RoutineCard";
+import { TodoCard } from "./TodoCard";
 import { isKnownSystem, SystemMessage } from "./SystemMessage";
 
 // roomFileFromHref maps a link in a message to a room file path: a
@@ -332,6 +333,8 @@ export function MessageView({
           <ChoiceCard key={c.id} card={c} messageId={m.id} />
         ) : c.kind === "approval" ? (
           <ApprovalCard key={c.id} card={c} messageId={m.id} />
+        ) : c.kind === "todo" ? (
+          <TodoCard key={c.id} card={c} />
         ) : c.kind === "routine" ? null : (
           <MailCard
             key={c.id}

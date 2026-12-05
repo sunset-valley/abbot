@@ -91,18 +91,20 @@ func (d *Dispatcher) toolTurn(ctx context.Context, computerID, turnID string) (*
 
 // toolsFor lists the tools a turn in that conversation gets, with the
 // connections it may use. A routine run gets only routine_update, for its
-// own routine, ask_owner, and the connection tools if the routine asks for
-// them: tool definitions are sent with every model call. Every turn gets
+// own routine, ask_owner, the to-do tools, and the connection tools if the
+// routine asks for them: tool definitions are sent with every model call. Every turn gets
 // remote: ezBookkeeping's tools (when connected) and its agent's app tools.
 func toolsFor(t *turn, room store.Room, conns []store.AgentConnection, remote []Tool) []Tool {
 	if t.routine != "" {
-		return append(append([]Tool{routineUpdateTool, askTool}, connectionTools(conns)...), remote...)
+		out := append([]Tool{routineUpdateTool, askTool}, todoTools...)
+		return append(append(out, connectionTools(conns)...), remote...)
 	}
 	var out []Tool
 	if !room.IsDM() {
 		out = append(out, noteTool, taskListTool, taskCreateTool, taskUpdateTool)
 	}
 	out = append(out, askTool, routineListTool, routineCreateTool, routineUpdateTool, routineDeleteTool)
+	out = append(out, todoTools...)
 	return append(append(out, connectionTools(conns)...), remote...)
 }
 
@@ -220,6 +222,8 @@ func (d *Dispatcher) CallTool(ctx context.Context, computerID, turnID, name stri
 		return fmt.Sprintf("Updated #%d: %s.", task.Num, task.Status), nil
 	case "ask_owner":
 		return d.askOwner(ctx, t, args)
+	case "todo_add", "todo_list", "todo_done":
+		return d.todoTool(ctx, t, room, agent, name, args)
 	case "routine_list", "routine_create", "routine_update", "routine_delete":
 		return d.routineTool(ctx, t, room, agent, name, args)
 	}

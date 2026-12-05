@@ -225,7 +225,38 @@ export interface RoutineCard {
   tz?: string;
 }
 
-export type AnyCard = Card | ChoiceCard | ApprovalCard | RoutineCard;
+/**
+ * A to-do an agent added for the owner, on the reply it added it in. title
+ * and summary (its detail) are as they were then; its status comes from
+ * the to-do list.
+ */
+export interface TodoCard {
+  id: string;
+  kind: "todo";
+  todo_id: string;
+  title: string;
+  summary?: string;
+}
+
+export type AnyCard = Card | ChoiceCard | ApprovalCard | RoutineCard | TodoCard;
+
+/** Something only the owner can do, which an agent noticed. */
+export interface Todo {
+  id: string;
+  title: string;
+  detail: string;
+  status: "open" | "done" | "dismissed";
+  /** Why an agent closed it. */
+  note: string;
+  /** "owner", or the name of the agent that closed it. */
+  closed_by: string;
+  room_id?: string;
+  agent_id?: string;
+  message_id?: string;
+  created_at: string;
+  updated_at: string;
+  closed_at?: string;
+}
 
 export interface CardItem {
   id: string;
@@ -802,6 +833,10 @@ export const api = {
     request<void>("DELETE", `/api/rooms/${roomId}/notes/${id}`),
   tasks: (roomId: string) =>
     request<Task[]>("GET", `/api/rooms/${roomId}/tasks`),
+  /** Open to-dos and those closed in the last 30 days, newest first. */
+  todos: () => request<Todo[]>("GET", "/api/todos"),
+  setTodo: (id: string, status: Todo["status"]) =>
+    request<Todo>("PATCH", `/api/todos/${id}`, { status }),
   createTask: (
     roomId: string,
     t: {

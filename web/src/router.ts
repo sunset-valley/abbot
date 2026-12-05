@@ -12,7 +12,8 @@ export type Route =
   | { name: "search"; q: string }
   | { name: "routines"; roomId: string }
   | { name: "apps"; app: string }
-  | { name: "mail"; account: string; open: string };
+  | { name: "mail"; account: string; open: string }
+  | { name: "todos" };
 
 export function parseRoute(path: string, search = ""): Route {
   if (path === "/search")
@@ -20,6 +21,7 @@ export function parseRoute(path: string, search = ""): Route {
   const room = /^\/rooms\/([^/]+)$/.exec(path);
   if (room) return { name: "room", id: decodeURIComponent(room[1]) };
   if (path === "/settings") return { name: "settings" };
+  if (path === "/todos") return { name: "todos" };
   const app = /^\/apps(?:\/([a-z-]+))?$/.exec(path);
   if (app) return { name: "apps", app: app[1] ?? "" };
   if (path === "/mail") {
@@ -71,10 +73,11 @@ export function useRoute(): Route {
 }
 
 /** The top-level sections of the app rail. */
-export type Section = "chat" | "mail" | "routines" | "settings";
+export type Section = "chat" | "todos" | "mail" | "routines" | "settings";
 
 export const SECTION_HOME: Record<Section, string> = {
   chat: "/",
+  todos: "/todos",
   mail: "/mail",
   routines: "/routines",
   settings: "/settings",
@@ -84,6 +87,8 @@ export function sectionOf(route: Route): Section {
   switch (route.name) {
     case "mail":
       return "mail";
+    case "todos":
+      return "todos";
     case "routines":
       return "routines";
     case "settings":

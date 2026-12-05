@@ -7,6 +7,7 @@ import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { MailPage } from "./pages/MailPage";
+import { TodosPage } from "./pages/TodosPage";
 import { useReplyNotifications } from "./notify";
 import { Sidebar } from "./components/Sidebar";
 import {
@@ -120,6 +121,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
 
   const chat = shown("chat") ?? ({ name: "home" } as Route);
   const mail = shown("mail");
+  const todos = shown("todos");
   const routines = shown("routines");
   const settings = shown("settings");
   return (
@@ -164,6 +166,13 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
             )}
           </main>
         </Pane>
+        {todos?.name === "todos" && (
+          <Pane active={section === "todos"} label="To-dos">
+            <main className="main">
+              <TodosPage />
+            </main>
+          </Pane>
+        )}
         {mail?.name === "mail" && (
           <Pane active={section === "mail"} label="Mail">
             <main className="main">
