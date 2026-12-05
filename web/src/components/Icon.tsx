@@ -9,6 +9,7 @@ import {
   Book,
   BookX,
   CalendarDays,
+  Circle,
   CircleCheck,
   ChartLine,
   Check,
@@ -55,6 +56,7 @@ import {
   Pause,
   X,
   type LucideIcon,
+  ListTodo,
 } from "lucide-react";
 
 const icons = {
@@ -111,6 +113,8 @@ const icons = {
   navigation: Navigation,
   alert: TriangleAlert,
   checkCircle: CircleCheck,
+  circle: Circle,
+  listTodo: ListTodo,
 } satisfies Record<string, LucideIcon>;
 
 // Icons that read as solid shapes rather than outlines.

@@ -39,7 +39,8 @@ export type ServerEvent =
         messages: import("./api").NewMail[];
       };
     }
-  | { type: "room.deleted"; data: { room_id: string } };
+  | { type: "room.deleted"; data: { room_id: string } }
+  | { type: "todos.changed"; data: import("./api").Todo };
 
 type Listener = (e: ServerEvent) => void;
 
@@ -64,6 +65,7 @@ const types = [
   "mail.new",
   "apps.changed",
   "room.deleted",
+  "todos.changed",
 ] as const;
 
 function connect() {

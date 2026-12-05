@@ -24,6 +24,7 @@ const (
 	CardChoice   = "choice"
 	CardApproval = "approval"
 	CardRoutine  = "routine"
+	CardTodo     = "todo"
 )
 
 // Card is a card an agent attached to its message: a mail card (gmail) or a
@@ -61,6 +62,10 @@ type Card struct {
 	Cron      string     `json:"cron,omitempty"`
 	At        *time.Time `json:"at,omitempty"`
 	TZ        string     `json:"tz,omitempty"`
+	// A to-do card: the to-do an agent added for the owner, with Title and
+	// Summary (its detail) as they were when added. Its status lives in
+	// the todos table.
+	TodoID string `json:"todo_id,omitempty"`
 }
 
 // CardItem is one message on a mail card.
@@ -83,6 +88,8 @@ func (c Card) Text() string {
 		return c.approvalText()
 	case CardRoutine:
 		return "" // the message's own line already says it
+	case CardTodo:
+		return "[To-do for the owner] " + c.Title
 	}
 	var b strings.Builder
 	title := c.Title

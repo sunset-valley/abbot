@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Section } from "../router";
+import { useTodos } from "../todos";
 import { confirmDialog } from "./Dialog";
 import { Icon, type IconName } from "./Icon";
 
 const ITEMS: { key: Section; label: string; icon: IconName }[] = [
   { key: "chat", label: "Chat", icon: "message" },
+  { key: "todos", label: "To-dos", icon: "listTodo" },
   { key: "mail", label: "Mail", icon: "mail" },
   { key: "routines", label: "Routines", icon: "clock" },
 ];
@@ -20,6 +22,14 @@ export function AppRail({
   onSelect: (s: Section) => void;
   onSignedOut: () => void;
 }) {
+  const { todos } = useTodos();
+  const open = todos.filter((t) => t.status === "open").length;
+  const badge = (s: Section) =>
+    s === "todos" && open > 0 ? (
+      <span className="rail-badge" aria-label={`${open} open`}>
+        {open > 99 ? "99+" : open}
+      </span>
+    ) : null;
   const item = (s: { key: Section; label: string; icon: IconName }) => (
     <button
       key={s.key}
@@ -31,6 +41,7 @@ export function AppRail({
     >
       <span className="rail-icon">
         <Icon name={s.icon} size={20} />
+        {badge(s.key)}
       </span>
       <span className="rail-label">{s.label}</span>
     </button>

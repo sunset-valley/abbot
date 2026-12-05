@@ -96,6 +96,7 @@ func New(opts Options) http.Handler {
 	s.registerFileRoutes(mux)
 	s.registerNoteRoutes(mux)
 	s.registerTaskRoutes(mux)
+	s.registerTodoRoutes(mux)
 	s.registerRoutineRoutes(mux)
 	s.registerBrowserRoutes(mux)
 	s.registerWikiRoutes(mux)
