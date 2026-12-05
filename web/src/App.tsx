@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, errorMessage } from "./api";
 import { DataProvider, useData } from "./data";
-import { lastRoomId } from "./roomView";
+import { lastRoomId, readRoomView } from "./roomView";
+import { pageTitle, unreadRooms } from "./pageTitle";
 import { Login } from "./pages/Login";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -63,6 +64,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const [palette, setPalette] = useState(false);
   const { rooms, loaded } = useData();
   useReplyNotifications();
+  usePageTitle(route);
   // Routine times follow the browser's zone unless the owner fixed one.
   useEffect(() => {
     const tz = browserZone();
@@ -264,4 +266,27 @@ function Home({ onSearch }: { onSearch: () => void }) {
       </div>
     </div>
   );
+}
+
+/** Keeps the browser tab's title on the screen and the unread count. */
+function usePageTitle(route: Route) {
+  const { rooms, agents } = useData();
+  const [looking, setLooking] = useState(!document.hidden);
+  useEffect(() => {
+    const onChange = () => setLooking(!document.hidden);
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, []);
+  const openId = route.name === "room" ? route.id : undefined;
+  const unread = unreadRooms(
+    rooms,
+    agents,
+    (id) => readRoomView(id).read,
+    openId,
+    looking,
+  );
+  const title = pageTitle(route, rooms, agents, unread);
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
 }
