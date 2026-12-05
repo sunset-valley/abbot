@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { readDraft, saveDraft } from "../drafts";
 import { AgentAvatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { errorMessage, type Agent } from "../api";
@@ -137,6 +138,7 @@ export function Composer({
   onRemoveComment,
   onSent,
   dropZone,
+  draftKey,
 }: {
   agents: Agent[];
   /**
@@ -162,8 +164,10 @@ export function Composer({
    * whole conversation column. Defaults to the composer box alone.
    */
   dropZone?: React.RefObject<HTMLElement | null>;
+  /** Keeps unsent text under this key, such as the room's id. */
+  draftKey?: string;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => (draftKey ? readDraft(draftKey) : ""));
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [error, setError] = useState("");
@@ -171,6 +175,10 @@ export function Composer({
   const [staged, setStaged] = useState<Staged[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (draftKey) saveDraft(draftKey, text);
+  }, [draftKey, text]);
 
   // Grow with the text up to the CSS max-height, then scroll.
   useLayoutEffect(() => {
