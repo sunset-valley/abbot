@@ -9,7 +9,7 @@ CREATE TABLE todos (
     status     TEXT NOT NULL CHECK (status IN ('open', 'done', 'dismissed')),
     note       TEXT NOT NULL DEFAULT '',
     closed_by  TEXT NOT NULL DEFAULT '',
-    room_id    TEXT REFERENCES rooms(id) ON DELETE CASCADE,
+    room_id    TEXT REFERENCES rooms(id) ON DELETE SET NULL,
     agent_id   TEXT REFERENCES agents(id) ON DELETE SET NULL,
     message_id TEXT,
     created_at TEXT NOT NULL,

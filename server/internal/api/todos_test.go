@@ -123,4 +123,16 @@ func TestTodos(t *testing.T) {
 	if out := call("todo_list", `{}`); strings.Contains(out, gcp.ID) {
 		t.Fatalf("closed to-do listed: %s", out)
 	}
+
+	// Deleting the agent (and with it its DM) keeps its to-dos.
+	daemon.send(protocol.TypeTurnDone, protocol.TurnDone{TurnID: next.TurnID, Text: "Done."})
+	e.waitMessage(dm.ID, func(ms []store.Message) bool { return len(ms) == 4 && ms[3].Status == store.StatusComplete })
+	if code := e.do("DELETE", "/api/agents/"+ada.ID, nil, nil); code != http.StatusNoContent && code != http.StatusOK {
+		t.Fatalf("delete agent: %d", code)
+	}
+	todos = nil
+	e.do("GET", "/api/todos", nil, &todos)
+	if len(todos) != 2 || todos[0].RoomID != "" || todos[0].AgentID != "" {
+		t.Fatalf("todos after deleting the agent %+v", todos)
+	}
 }

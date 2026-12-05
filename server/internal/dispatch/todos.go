@@ -80,7 +80,7 @@ func (d *Dispatcher) todosText(ctx context.Context, todos []store.Todo) string {
 		if n := names[t.AgentID]; n != "" {
 			from = append(from, "from "+n)
 		}
-		from = append(from, "added "+t.CreatedAt.Local().Format("Jan 2 15:04"))
+		from = append(from, "added "+t.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
 		fmt.Fprintf(&b, " (%s)", strings.Join(from, ", "))
 		if t.Detail != "" {
 			fmt.Fprintf(&b, "\n  %s", truncateRunes(oneLine(t.Detail), 200))
@@ -146,6 +146,9 @@ func (d *Dispatcher) todoTool(ctx context.Context, t *turn, room store.Room, age
 		if err != nil {
 			return "", err
 		}
+		// The to-do goes out before the card that shows it, so the card
+		// never finds it missing from the list.
+		d.publishTodo(todo)
 		if t.messageID != "" {
 			card := store.Card{ID: ids.New("card"), Kind: store.CardTodo, TodoID: todo.ID, Title: title, Summary: detail}
 			if msg, err = d.store.AddMessageCard(ctx, t.messageID, card); err != nil {
@@ -153,7 +156,6 @@ func (d *Dispatcher) todoTool(ctx context.Context, t *turn, room store.Room, age
 			}
 			d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: msg})
 		}
-		d.publishTodo(todo)
 		return fmt.Sprintf("Added %s to the owner's list; it shows as a card in your reply.\n\n%s",
 			todo.ID, d.todosText(ctx, append(open, todo))), nil
 	case "todo_done":
