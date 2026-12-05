@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message, Routine } from "./api";
 import {
+  foldRuns,
   reminderOf,
   visibleDivider,
   visibleMessages,
@@ -119,5 +120,107 @@ describe("reminders", () => {
     expect(ids(shown)).toEqual([t.id, r.id, gone.id]);
     expect(reminders.size).toBe(0);
     expect(reminderOf(msg({ body: "plain" }), [oneOff])).toBeUndefined();
+  });
+});
+
+describe("foldRuns", () => {
+  // A run that showed output: its trigger line and the agent's reply.
+  const run = (routine: string, at = "2026-12-01T12:00:00Z") => [
+    trigger(routine, false, at),
+    msg({ routine_id: routine, body: "report", created_at: at }),
+  ];
+  const shape = (items: ReturnType<typeof foldRuns>) =>
+    items.map((it) =>
+      it.kind === "fold" ? `fold:${it.runs}:${it.key}` : it.m.id,
+    );
+
+  it("folds all but the newest of back-to-back runs of one routine", () => {
+    const [a, b, c] = [run("p"), run("p"), run("p")];
+    const ms = [...a, ...b, ...c];
+    const items = foldRuns(ms, ms[ms.length - 1].seq);
+    expect(shape(items)).toEqual([`fold:2:${b[1].id}`, ...ids(c)]);
+    const fold = items[0];
+    expect(fold.kind === "fold" && ids(fold.messages)).toEqual(
+      ids([...a, ...b]),
+    );
+  });
+
+  it("names the fold after the routine's trigger line", () => {
+    const ms = [...run("p"), ...run("p")];
+    ms[0].author_name = "Gmail patrol";
+    const [fold] = foldRuns(ms, ms[ms.length - 1].seq);
+    expect(fold.kind === "fold" && fold.name).toBe("Gmail patrol");
+  });
+
+  it("folds nothing without a read position", () => {
+    const ms = [...run("p"), ...run("p")];
+    expect(shape(foldRuns(ms, null))).toEqual(ids(ms));
+  });
+
+  it("never folds a run past the read position, and keeps the last read run", () => {
+    const [a, b, c, d] = [run("p"), run("p"), run("p"), run("p")];
+    const ms = [...a, ...b, ...c, ...d];
+    // Read up to b: a folds, b (where the divider goes) and the unread
+    // runs after it all show.
+    const items = foldRuns(ms, b[1].seq);
+    expect(shape(items)).toEqual([
+      `fold:1:${a[1].id}`,
+      ...ids([...b, ...c, ...d]),
+    ]);
+  });
+
+  it("keeps the fold the same when a new run arrives", () => {
+    const ms = [...run("p"), ...run("p"), ...run("p")];
+    const upTo = ms[ms.length - 1].seq;
+    const before = shape(foldRuns(ms, upTo));
+    const after = shape(foldRuns([...ms, ...run("p")], upTo));
+    expect(after.slice(0, before.length)).toEqual(before);
+  });
+
+  it("keeps the fold's key when older messages are loaded above", () => {
+    const later = [...run("p"), ...run("p"), ...run("p")];
+    const upTo = later[later.length - 1].seq;
+    const [fold] = foldRuns(later, upTo);
+    // Older runs arrive first in the list, as loadEarlier prepends them.
+    const older = run("p").map((m) => ({ ...m, seq: m.seq - 1000 }));
+    const [grown] = foldRuns([...older, ...later], upTo);
+    expect(grown.kind === "fold" && grown.key).toBe(
+      fold.kind === "fold" && fold.key,
+    );
+    expect(grown.kind === "fold" && grown.runs).toBe(3);
+  });
+
+  it("breaks the stretch at an owner message, another routine or a new day", () => {
+    const a = run("p");
+    const owner = msg({ author_kind: "owner", author_name: "You" });
+    const b = run("p");
+    const other = run("q");
+    const c = run("p");
+    const d = run("p", "2026-12-02T12:00:00Z");
+    const ms = [...a, owner, ...b, ...other, ...c, ...d];
+    expect(shape(foldRuns(ms, ms[ms.length - 1].seq))).toEqual(ids(ms));
+  });
+
+  it("keeps a run that asks for a choice or an approval in view", () => {
+    const a = run("p");
+    a[1].cards = [{ id: "c", kind: "approval" } as never];
+    const b = run("p");
+    const c = run("p");
+    const ms = [...a, ...b, ...c];
+    expect(shape(foldRuns(ms, ms[ms.length - 1].seq))).toEqual([
+      ...ids(a),
+      `fold:1:${b[1].id}`,
+      ...ids(c),
+    ]);
+  });
+
+  it("treats a reply whose trigger is on an older page as a run", () => {
+    const orphan = msg({ routine_id: "p", body: "report" });
+    const b = run("p");
+    const ms = [orphan, ...b];
+    expect(shape(foldRuns(ms, ms[ms.length - 1].seq))).toEqual([
+      `fold:1:${orphan.id}`,
+      ...ids(b),
+    ]);
   });
 });
