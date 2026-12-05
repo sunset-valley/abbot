@@ -2243,6 +2243,26 @@ a.mail-gmail:hover {
   gap: 10px;
 }
 
+.panel-section.files {
+  flex: 1 0 auto;
+  margin: -6px;
+  padding: 6px;
+  border: 1px dashed transparent;
+  border-radius: 12px;
+  transition: border-color 0.15s;
+}
+
+.panel-section.files.dropping {
+  border-color: var(--link);
+}
+
+.drop-hint {
+  margin: auto 0 0;
+  text-align: center;
+  color: var(--link);
+  font-size: 13px;
+}
+
 .section-head {
   display: flex;
   align-items: center;

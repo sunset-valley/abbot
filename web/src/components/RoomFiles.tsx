@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type DragEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, errorMessage, fileUrl, type RoomFile } from "../api";
 import { subscribe } from "../events";
 import { Icon } from "./Icon";
@@ -39,6 +45,11 @@ export function RoomFiles({
 
   const [confirming, setConfirming] = useState<string | null>(null);
 
+  // Files dropped anywhere on the tab upload like the button does.
+  const [dragging, setDragging] = useState(false);
+  const hasFiles = (e: DragEvent) =>
+    !busy && e.dataTransfer.types.includes("Files");
+
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     setBusy(true);
@@ -69,7 +80,27 @@ export function RoomFiles({
   }
 
   return (
-    <section className="panel-section files">
+    <section
+      className={
+        dragging ? "panel-section files dropping" : "panel-section files"
+      }
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        void upload(e.dataTransfer.files);
+      }}
+    >
       <div className="section-head">
         <h3>Room files</h3>
         <button
@@ -90,7 +121,8 @@ export function RoomFiles({
       </div>
       {files.length === 0 && (
         <p className="row-sub" style={{ margin: 0 }}>
-          No files yet. Agents save what they make here.
+          No files yet. Agents save what they make here, or drop files to
+          upload.
         </p>
       )}
       <ul className="file-list">
@@ -145,6 +177,7 @@ export function RoomFiles({
         ))}
       </ul>
       {error && <p className="error small">{error}</p>}
+      {dragging && <p className="drop-hint">Drop to upload</p>}
     </section>
   );
 }
