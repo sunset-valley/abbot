@@ -1058,6 +1058,7 @@ export function RoomPage({
               </p>
             ) : (
               <Composer
+                draftKey={roomId}
                 agents={members}
                 onSend={send}
                 busy={messages.some(
