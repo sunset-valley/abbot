@@ -161,19 +161,40 @@ export function SettingsPage({
         ? "computers"
         : section;
   useEffect(() => setSheet(null), [section]);
+  // On a phone the nav is one sideways-scrolling row: keep the open
+  // section's pill in view.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const center = () => {
+      const nav = navRef.current;
+      const pill = nav?.querySelector<HTMLElement>(".nav-item.active");
+      if (!nav || !pill || nav.scrollWidth <= nav.clientWidth) return;
+      const n = nav.getBoundingClientRect();
+      const p = pill.getBoundingClientRect();
+      nav.scrollLeft += p.left - n.left - (n.width - p.width) / 2;
+    };
+    center();
+    // Pill widths change once the web font arrives.
+    void document.fonts?.ready.then(center);
+  }, [navKey]);
   let lastGroup = "";
   // Routines is a section of the app rail, shown without this nav.
   const standalone = section === "routines";
   return (
     <div className="settings-layout">
       {!standalone && (
-        <nav className="settings-nav scroll" aria-label="Settings">
+        <nav ref={navRef} className="settings-nav scroll" aria-label="Settings">
           {SECTIONS.filter((s) => !RAIL_SECTIONS.has(s.key)).map((s) => {
             const head = s.group !== lastGroup;
+            const first = lastGroup === "";
             lastGroup = s.group;
             return (
               <div key={s.key} style={{ display: "contents" }}>
-                {head && <div className="nav-head">{s.group}</div>}
+                {head && (
+                  <div className={`nav-head${first ? " first" : ""}`}>
+                    {s.group}
+                  </div>
+                )}
                 <a
                   href={s.path}
                   className={`nav-item${navKey === s.key ? " active" : ""}`}
