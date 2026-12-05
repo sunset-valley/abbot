@@ -16,6 +16,8 @@ export function RoomMembers({
   onChange,
   fixed,
   working,
+  loadError,
+  onRetry,
 }: {
   roomId: string;
   members: Agent[];
@@ -24,6 +26,10 @@ export function RoomMembers({
   onChange: (agents: Agent[]) => void;
   /** A DM: its one agent cannot be removed and no one can be added. */
   fixed?: boolean;
+  /** Why the room's agents could not be loaded, if they could not. */
+  loadError?: string;
+  /** Load the room's agents again. */
+  onRetry?: () => void;
 }) {
   const { agents, computers } = useData();
   const [pick, setPick] = useState("");
@@ -95,19 +101,95 @@ export function RoomMembers({
   }
 
   async function remove(agentId: string) {
-    await api.removeRoomAgent(roomId, agentId);
-    onChange(members.filter((m) => m.id !== agentId));
+    try {
+      await api.removeRoomAgent(roomId, agentId);
+      onChange(members.filter((m) => m.id !== agentId));
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   }
+
+  // The panel loads from three places; when the server is down they all fail
+  // the same way, so show one notice rather than one line per load.
+  const failed = [loadError, ctx.error, conns.error].filter(
+    (e): e is string => !!e,
+  );
+  const retry = () => {
+    onRetry?.();
+    void ctx.reload();
+    void conns.reload();
+  };
+
+  const addPicker = (
+    <div className="add-member">
+      <select
+        value={pick}
+        onChange={(e) => {
+          setPick(e.target.value);
+          setError("");
+        }}
+        aria-label="Agent to add"
+      >
+        <option value="">Add an agent…</option>
+        {candidates.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name} ({computer(a.computer_id)?.name ?? "?"})
+          </option>
+        ))}
+      </select>
+      <button onClick={() => void add()}>
+        <Icon name="plus" size={14} />
+        Add
+      </button>
+    </div>
+  );
+  // Nothing to list, and the list itself loaded: show what to do next.
+  const empty = members.length === 0 && !loadError;
 
   return (
     <section className="panel-section members">
-      <div className="section-head">
-        <h3>{fixed ? "Agent" : "Agents in this room"}</h3>
-      </div>
+      {!empty && (
+        <div className="section-head">
+          <h3>{fixed ? "Agent" : "Agents in this room"}</h3>
+        </div>
+      )}
+      {failed.length > 0 && (
+        <div className="notice load-failed" role="alert">
+          <span className="row-text">
+            <span className="notice-text">{loadFailedTitle(failed)}</span>
+            <span className="row-sub">
+              Some details may be missing or out of date.
+            </span>
+          </span>
+          <button className="ghost small" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      )}
       {members.length === 0 ? (
-        <p className="row-sub" style={{ margin: 0 }}>
-          No agents in this room yet.
-        </p>
+        empty && (
+          <div className="members-empty">
+            <span className="empty-icon">
+              <Icon name="bot" size={20} />
+            </span>
+            <span className="members-empty-title">No agents yet</span>
+            <p className="row-sub">
+              {candidates.length > 0
+                ? "Add an agent, then write @name in the chat to ask it."
+                : "Agents run on your computers. Create one in Settings, then add it here."}
+            </p>
+            {candidates.length > 0 ? (
+              addPicker
+            ) : (
+              <button onClick={() => navigate("/settings")}>
+                <Icon name="plus" size={14} />
+                Create an agent
+              </button>
+            )}
+            {error && <p className="error small">{error}</p>}
+          </div>
+        )
       ) : (
         <div className="group">
           {members.map((a) => {
@@ -218,43 +300,20 @@ export function RoomMembers({
           })}
         </div>
       )}
-      {fixed ? null : candidates.length > 0 ? (
-        <div className="add-member">
-          <select
-            value={pick}
-            onChange={(e) => {
-              setPick(e.target.value);
-              setError("");
-            }}
-            aria-label="Agent to add"
-          >
-            <option value="">Add an agent…</option>
-            {candidates.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({computer(a.computer_id)?.name ?? "?"})
-              </option>
-            ))}
-          </select>
-          <button onClick={() => void add()}>
-            <Icon name="plus" size={14} />
-            Add
-          </button>
-        </div>
-      ) : (
-        agents.length === 0 && (
-          <p className="row-sub" style={{ margin: 0 }}>
-            Create agents in Settings.
-          </p>
-        )
-      )}
-      {[error, ctx.error, conns.error].filter(Boolean).map((e) => (
-        <p className="error small" key={e}>
-          {e}
-        </p>
-      ))}
+      {!fixed && !empty && candidates.length > 0 && addPicker}
+      {error && !empty && <p className="error small">{error}</p>}
       {viewing && (
         <BrowserView agent={viewing} onClose={() => setViewing(null)} />
       )}
     </section>
   );
+}
+
+/** A plain sentence for a failed load; the browser's fetch errors say little. */
+export function loadFailedTitle(errors: string[]): string {
+  const offline = errors.every((e) =>
+    /failed to fetch|load failed|networkerror|network request failed/i.test(e),
+  );
+  if (offline) return "Can't reach the server.";
+  return errors.length === 1 ? errors[0] : "Couldn't load everything.";
 }
