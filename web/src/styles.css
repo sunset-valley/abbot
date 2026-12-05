@@ -4615,6 +4615,23 @@ button.routine-row-head:active:not(:disabled) {
   margin: 4px 0;
 }
 
+/* Earlier runs of a repeating routine, folded into one line. */
+.routine-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  font: inherit;
+  color: var(--fg-2);
+  background: transparent;
+  cursor: pointer;
+}
+
+.routine-fold:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+
 .tidy-status {
   display: flex;
   flex-wrap: wrap;

@@ -70,3 +70,97 @@ export function withReminders(visible: Message[], routines: Routine[]) {
   );
   return { shown, reminders };
 }
+
+/** A message the room shows, or earlier runs of one routine folded away. */
+export type RoomItem =
+  | { kind: "message"; m: Message }
+  | {
+      kind: "fold";
+      /** The last folded message's id: stays put when older pages load. */
+      key: string;
+      /** The routine's name, from its trigger line. */
+      name: string;
+      runs: number;
+      messages: Message[];
+    };
+
+const isTrigger = (m: Message) => m.author_kind === "system" && !!m.routine_id;
+const dayOf = (m: Message) => new Date(m.created_at).toDateString();
+
+/** A run asks for the owner (a choice or an approval) or is still going. */
+const needsEye = (run: Message[]) =>
+  run.some(
+    (m) =>
+      m.status === "streaming" ||
+      m.cards?.some((c) => c.kind === "choice" || c.kind === "approval"),
+  );
+
+/**
+ * Folds earlier runs of a routine that repeats back to back (a patrol every
+ * half hour): of each same-day stretch of one routine's runs, all but the
+ * newest fold into one line. Only runs wholly at or before foldUpTo fold,
+ * the newest message read when the room opened, so a run that arrives
+ * later, or one not yet seen, always shows, and so does the message the
+ * "new since you left" divider follows.
+ */
+export function foldRuns(
+  shown: Message[],
+  foldUpTo: number | null,
+): RoomItem[] {
+  // Split into runs: a trigger and the messages of the same routine after
+  // it. A reply whose trigger is on an older page starts a run too.
+  const runs: Message[][] = [];
+  for (const m of shown) {
+    const last = runs[runs.length - 1];
+    const tail = last?.[last.length - 1];
+    if (
+      m.routine_id &&
+      tail &&
+      tail.routine_id === m.routine_id &&
+      !isTrigger(m) &&
+      dayOf(tail) === dayOf(m)
+    )
+      last.push(m);
+    else runs.push([m]);
+  }
+
+  const items: RoomItem[] = [];
+  const foldable = (run: Message[]) =>
+    foldUpTo != null &&
+    !!run[0].routine_id &&
+    run[run.length - 1].seq <= foldUpTo &&
+    !needsEye(run);
+  let i = 0;
+  while (i < runs.length) {
+    const run = runs[i];
+    if (!foldable(run)) {
+      for (const m of run) items.push({ kind: "message", m });
+      i++;
+      continue;
+    }
+    // The stretch of foldable runs of the same routine on the same day.
+    let j = i + 1;
+    while (
+      j < runs.length &&
+      foldable(runs[j]) &&
+      runs[j][0].routine_id === run[0].routine_id &&
+      dayOf(runs[j][0]) === dayOf(run[0])
+    )
+      j++;
+    const earlier = runs.slice(i, j - 1);
+    if (earlier.length > 0) {
+      const messages = earlier.flat();
+      const trigger = messages.find(isTrigger);
+      items.push({
+        kind: "fold",
+        key: messages[messages.length - 1].id,
+        name: trigger?.author_name ?? "Routine",
+        runs: earlier.length,
+        messages,
+      });
+    }
+    for (const m of runs[j - 1]) items.push({ kind: "message", m });
+    i = j;
+  }
+  return items;
+}

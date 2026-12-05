@@ -30,7 +30,12 @@ import { usePaneActive } from "../pane";
 import { AgentAvatar, agentColor, bubbleColor } from "../components/Avatar";
 import { Icon } from "../components/Icon";
 import { clock, dayLabel } from "../time";
-import { visibleDivider, visibleMessages, withReminders } from "../routineRuns";
+import {
+  foldRuns,
+  visibleDivider,
+  visibleMessages,
+  withReminders,
+} from "../routineRuns";
 import { useRoomRoutines } from "../useRoomRoutines";
 import {
   readRoomView,
@@ -114,6 +119,11 @@ export function RoomPage({
   const [messagesLoaded, setMessagesLoaded] = useState(false);
   // The "new since you left" divider stays put for the whole visit.
   const [dividerAt, setDividerAt] = useState<number | null>(null);
+  // Earlier runs of a repeating routine fold up to the newest message read
+  // when the room opened (all loaded ones on a first visit); set once, so
+  // runs that arrive or are read later never fold away mid-visit.
+  const [foldUpTo, setFoldUpTo] = useState<number | null>(null);
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const [away, setAway] = useState(false);
   const [readUpTo, setReadUpTo] = useState(saved.read ?? 0);
   const [menu, setMenu] = useState(false);
@@ -187,6 +197,7 @@ export function RoomPage({
       setMembers(agents);
       if (first) {
         setDividerAt(unreadAfter(visibleMessages(msgs), saved.read));
+        setFoldUpTo(saved.read ?? msgs[msgs.length - 1]?.seq ?? null);
         setMessagesLoaded(true);
       }
     } catch (err) {
@@ -427,10 +438,15 @@ export function RoomPage({
     const el = listRef.current;
     if (!messagesLoaded || !restoring.current || !el) return;
     restoring.current = false;
-    const anchor =
+    // The saved message may now sit in a folded run: take the first one
+    // shown at or after it (a fold line carries its last message's seq).
+    const anchorEl =
       saved.atBottom === false && saved.anchor !== undefined
-        ? el.querySelector<HTMLElement>(`[data-seq="${saved.anchor}"]`)
+        ? ([...el.querySelectorAll<HTMLElement>("[data-seq]")].find(
+            (n) => Number(n.dataset.seq) >= saved.anchor!,
+          ) ?? null)
         : null;
+    const anchor = anchorEl;
     const target = anchor ?? el.querySelector<HTMLElement>(".unread-divider");
     if (target) {
       const offset = anchor ? (saved.offset ?? 0) : HEAD_PX;
@@ -442,7 +458,7 @@ export function RoomPage({
       // short to reach this spot; hold it rather than take the clamped
       // position for the bottom.
       pin.current = {
-        sel: anchor ? `[data-seq="${saved.anchor}"]` : ".unread-divider",
+        sel: anchor ? `[data-seq="${anchor.dataset.seq}"]` : ".unread-divider",
         offset,
       };
       stickToBottom.current = false;
@@ -617,6 +633,61 @@ export function RoomPage({
     (m) => m.seq > readUpTo && m.author_kind !== "owner",
   ).length;
   const divider = visibleDivider(shown, dividerAt);
+  // What the list renders: messages, and fold lines for earlier runs of a
+  // repeating routine (with their runs under them once unfolded).
+  type Row =
+    | { kind: "message"; m: Message }
+    | {
+        kind: "fold";
+        key: string;
+        name: string;
+        runs: number;
+        seq: number;
+        open: boolean;
+        /** First and last folded message, for the day line. */
+        first: Message;
+        last: Message;
+      };
+  const rows: Row[] = [];
+  for (const it of foldRuns(shown, foldUpTo)) {
+    if (it.kind === "message") {
+      rows.push(it);
+      continue;
+    }
+    const open = unfolded.has(it.key);
+    const routineId = it.messages[0].routine_id;
+    rows.push({
+      kind: "fold",
+      key: it.key,
+      name: routines.find((r) => r.id === routineId)?.name ?? it.name,
+      runs: it.runs,
+      seq: it.messages[it.messages.length - 1].seq,
+      open,
+      first: it.messages[0],
+      last: it.messages[it.messages.length - 1],
+    });
+    if (open) for (const m of it.messages) rows.push({ kind: "message", m });
+  }
+  // Opening or closing a fold keeps its line where it is on screen.
+  const toggleFold = (key: string, seq: number) => {
+    const el = listRef.current;
+    const sel = `.routine-fold[data-seq="${seq}"]`;
+    const n = el?.querySelector<HTMLElement>(sel);
+    if (el && n) {
+      stopHolding();
+      stickToBottom.current = false;
+      pin.current = {
+        sel,
+        offset: n.getBoundingClientRect().top - el.getBoundingClientRect().top,
+      };
+    }
+    setUnfolded((s) => {
+      const next = new Set(s);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   // In a DM the send button takes the agent's color.
   const tint = dmAgent ? bubbleColor(agentColor(dmAgent)) : undefined;
   const tintStyle = tint
@@ -801,12 +872,44 @@ export function RoomPage({
                   </p>
                 </div>
               )}
-              {shown.map((m, i) => {
-                const prev = shown[i - 1];
+              {rows.map((row, i) => {
+                const before = rows[i - 1];
+                const lastMsg =
+                  before?.kind === "fold" ? before.last : before?.m;
+                const firstMsg = row.kind === "fold" ? row.first : row.m;
                 const newDay =
-                  !prev ||
-                  new Date(prev.created_at).toDateString() !==
-                    new Date(m.created_at).toDateString();
+                  !lastMsg ||
+                  new Date(lastMsg.created_at).toDateString() !==
+                    new Date(firstMsg.created_at).toDateString();
+                const dayLine = newDay && (
+                  <div className="day meta">
+                    {dayLabel(firstMsg.created_at)} {clock(firstMsg.created_at)}
+                  </div>
+                );
+                if (row.kind === "fold") {
+                  return (
+                    <Fragment key={`fold-${row.key}`}>
+                      {dayLine}
+                      <button
+                        data-seq={row.seq}
+                        className="routine-line routine-fold small"
+                        onClick={() => toggleFold(row.key, row.seq)}
+                        aria-expanded={row.open}
+                      >
+                        <Icon
+                          name={row.open ? "chevronDown" : "chevronRight"}
+                          size={13}
+                        />
+                        {row.name} ·{" "}
+                        {row.open
+                          ? `Hide ${row.runs} earlier run${row.runs === 1 ? "" : "s"}`
+                          : `${row.runs} earlier run${row.runs === 1 ? "" : "s"}`}
+                      </button>
+                    </Fragment>
+                  );
+                }
+                const m = row.m;
+                const prev = before?.kind === "message" ? before.m : undefined;
                 const cont =
                   !newDay &&
                   !!prev &&
@@ -817,11 +920,7 @@ export function RoomPage({
                     5 * 60_000;
                 return (
                   <Fragment key={m.id}>
-                    {newDay && (
-                      <div className="day meta">
-                        {dayLabel(m.created_at)} {clock(m.created_at)}
-                      </div>
-                    )}
+                    {dayLine}
                     <MessageView
                       message={m}
                       tool={tools[m.id]}
