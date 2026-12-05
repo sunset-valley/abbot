@@ -74,6 +74,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             return {
               ...r,
               last_message: {
+                seq: m.seq,
                 author_kind: m.author_kind,
                 author_name: m.author_name,
                 body: m.body.slice(0, 200),

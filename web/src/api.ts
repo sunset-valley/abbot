@@ -21,6 +21,7 @@ export interface Room {
 
 /** What the room list carries of a room's newest message. */
 export interface RoomPreview {
+  seq: number;
   author_kind: "owner" | "agent" | "system";
   author_name: string;
   /** The first 200 characters. */

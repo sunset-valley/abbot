@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  hasUnread,
   jumpThreshold,
   showJump,
   lastRoomId,
@@ -96,5 +97,15 @@ describe("Jump to latest", () => {
   it("shows far up, or off the bottom with new messages below", () => {
     expect(showJump(401, 800, 0)).toBe(true);
     expect(showJump(60, 800, 2)).toBe(true);
+  });
+});
+
+describe("unread conversations", () => {
+  it("marks someone else's message past the read mark", () => {
+    expect(hasUnread({ seq: 9, author_kind: "agent" }, 8)).toBe(true);
+    expect(hasUnread({ seq: 8, author_kind: "agent" }, 8)).toBe(false);
+    expect(hasUnread({ seq: 9, author_kind: "owner" }, 8)).toBe(false);
+    expect(hasUnread({ seq: 9, author_kind: "agent" }, undefined)).toBe(false);
+    expect(hasUnread(undefined, 8)).toBe(false);
   });
 });
