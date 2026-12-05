@@ -140,3 +140,22 @@ export function showJump(
   if (fromBottom < 40) return false;
   return unreadBelow > 0 || fromBottom > jumpThreshold(listHeight);
 }
+
+/**
+ * The conversation a step up or down the sidebar lands on: the next one in
+ * order, or with onlyUnread the next with something new. Stays put at
+ * either end; from nowhere, starts at the top (or bottom going up).
+ */
+export function stepConversation(
+  order: string[],
+  current: string | undefined,
+  dir: 1 | -1,
+  onlyUnread?: (id: string) => boolean,
+): string | undefined {
+  const at = current ? order.indexOf(current) : -1;
+  let i = at < 0 ? (dir === 1 ? -1 : order.length) : at;
+  for (i += dir; i >= 0 && i < order.length; i += dir) {
+    if (!onlyUnread || onlyUnread(order[i])) return order[i];
+  }
+  return undefined;
+}

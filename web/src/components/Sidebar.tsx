@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type Room, type RoomPreview } from "../api";
 import { useData } from "../data";
-import { hasUnread, readRoomView } from "../roomView";
+import { hasUnread, readRoomView, stepConversation } from "../roomView";
+import { usePaneActive } from "../pane";
 import { navigate, type Route } from "../router";
 import { plainLine, shortTime } from "../time";
 import { AgentAvatar } from "./Avatar";
@@ -111,6 +112,50 @@ export function Sidebar({
     const tb = dmOf(b.id)?.last_message?.created_at ?? "";
     return tb.localeCompare(ta) || a.name.localeCompare(b.name);
   });
+
+  // Alt+↑/↓ steps through the conversations in sidebar order; with Shift,
+  // to the next one with something new. Only while Chat is on screen.
+  const order = [
+    ...sortedAgents.flatMap((a) => dmOf(a.id)?.id ?? []),
+    ...visible.map((r) => r.id),
+  ];
+  const step = useRef({
+    order,
+    rooms,
+    current: undefined as string | undefined,
+  });
+  step.current = {
+    order,
+    rooms,
+    current: route.name === "room" ? route.id : undefined,
+  };
+  const paneActive = usePaneActive();
+  const chatOpen =
+    paneActive && (route.name === "room" || route.name === "home");
+  useEffect(() => {
+    if (!chatOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      const { order, rooms, current } = step.current;
+      const unread = (id: string) =>
+        id !== current &&
+        hasUnread(
+          rooms.find((r) => r.id === id)?.last_message,
+          readRoomView(id).read,
+        );
+      const next = stepConversation(
+        order,
+        current,
+        e.key === "ArrowDown" ? 1 : -1,
+        e.shiftKey ? unread : undefined,
+      );
+      e.preventDefault();
+      if (next) navigate(`/rooms/${next}`);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chatOpen]);
 
   // A DM is opened (created on the server) the first time it is clicked.
   async function openDM(agentId: string) {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   hasUnread,
+  stepConversation,
   jumpThreshold,
   showJump,
   lastRoomId,
@@ -107,5 +108,23 @@ describe("unread conversations", () => {
     expect(hasUnread({ seq: 9, author_kind: "owner" }, 8)).toBe(false);
     expect(hasUnread({ seq: 9, author_kind: "agent" }, undefined)).toBe(false);
     expect(hasUnread(undefined, 8)).toBe(false);
+  });
+});
+
+describe("stepping through conversations", () => {
+  const order = ["a", "b", "c", "d"];
+  it("moves up and down and stops at the ends", () => {
+    expect(stepConversation(order, "b", 1)).toBe("c");
+    expect(stepConversation(order, "b", -1)).toBe("a");
+    expect(stepConversation(order, "d", 1)).toBeUndefined();
+    expect(stepConversation(order, "a", -1)).toBeUndefined();
+    expect(stepConversation(order, undefined, 1)).toBe("a");
+    expect(stepConversation(order, undefined, -1)).toBe("d");
+  });
+  it("skips to the next unread one", () => {
+    const unread = (id: string) => id === "a" || id === "d";
+    expect(stepConversation(order, "b", 1, unread)).toBe("d");
+    expect(stepConversation(order, "b", -1, unread)).toBe("a");
+    expect(stepConversation(order, "d", 1, unread)).toBeUndefined();
   });
 });
