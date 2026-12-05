@@ -6592,6 +6592,44 @@ select.mail-discuss-agent {
   }
 }
 
+.load-failed {
+  flex-wrap: nowrap;
+  margin: 0;
+}
+
+.load-failed .row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The Agents tab before any agent joins the room */
+.members-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 32px 16px 24px;
+}
+
+.members-empty-title {
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.members-empty .row-sub {
+  margin: 0 0 8px;
+  max-width: 260px;
+}
+
+.members-empty .add-member {
+  align-self: stretch;
+}
+
+.members-empty .error {
+  margin: 0;
+}
+
 /* The message a search result jumped to, lit up for a moment. */
 @keyframes msg-flash {
   0%,
