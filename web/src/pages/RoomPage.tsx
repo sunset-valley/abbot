@@ -41,6 +41,7 @@ import {
   readRoomView,
   saveRoomView,
   setLastRoomId,
+  showJump,
   unreadAfter,
 } from "../roomView";
 
@@ -131,6 +132,10 @@ export function RoomPage({
   // jumps to the same message apart.
   const [target, setTarget] = useState<{ seq: number; n: number } | null>(null);
   const [away, setAway] = useState(false);
+  // How far the list is scrolled up from the newest message, and its
+  // height, for when to offer "Jump to latest".
+  const [fromBottom, setFromBottom] = useState(0);
+  const [listHeight, setListHeight] = useState(0);
   const [readUpTo, setReadUpTo] = useState(saved.read ?? 0);
   const [menu, setMenu] = useState(false);
   const [comments, setComments] = useState<QuoteComment[]>([]);
@@ -900,8 +905,12 @@ export function RoomPage({
             onMouseDown={release}
             onKeyDown={release}
             onScroll={(e) => {
-              if (holding.current) return;
               const el = e.currentTarget;
+              setFromBottom(
+                Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight),
+              );
+              setListHeight(el.clientHeight);
+              if (holding.current) return;
               if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
                 stickToBottom.current = true;
               } else if (el.scrollTop < lastAutoTop.current - 4) {
@@ -1031,7 +1040,7 @@ export function RoomPage({
             </p>
           )}
           <div className="composer-wrap">
-            {away && (
+            {away && showJump(fromBottom, listHeight, unreadBelow) && (
               <button className="jump-latest glass" onClick={jumpToLatest}>
                 <Icon name="chevronDown" size={14} />
                 {unreadBelow
