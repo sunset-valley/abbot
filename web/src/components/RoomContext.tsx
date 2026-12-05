@@ -204,22 +204,30 @@ export function AgentContextBlock({
               />
             </div>
           )}
-          <TokenGroup
-            title="Sent to the model"
-            name={name}
-            t={c.last}
-            kinds={SENT}
-          />
-          <TokenGroup
-            title="Written by the model"
-            name={name}
-            t={c.last}
-            kinds={GENERATED}
-          />
-          <span className="meta">
-            The breakdown sums every model call in the last reply, one per tool
-            step.
-          </span>
+          {/* The per-kind breakdown is for digging in; it stays folded so
+              the panel leads with how full the context is. */}
+          <details className="token-details">
+            <summary>
+              <Icon name="chevronRight" size={13} className="token-caret" />
+              Token breakdown
+            </summary>
+            <TokenGroup
+              title="Sent to the model"
+              name={name}
+              t={c.last}
+              kinds={SENT}
+            />
+            <TokenGroup
+              title="Written by the model"
+              name={name}
+              t={c.last}
+              kinds={GENERATED}
+            />
+            <span className="meta">
+              The breakdown sums every model call in the last reply, one per
+              tool step.
+            </span>
+          </details>
         </>
       ) : (
         c && <span className="row-sub">No replies here yet.</span>
