@@ -62,10 +62,10 @@ export function SearchPage({ q }: { q: string }) {
             {results.messages.map((m) => (
               <li key={m.id}>
                 <a
-                  href={`/rooms/${m.room_id}`}
+                  href={`/rooms/${m.room_id}?m=${m.seq}`}
                   onClick={(e) => {
                     e.preventDefault();
-                    navigate(`/rooms/${m.room_id}`);
+                    navigate(`/rooms/${m.room_id}?m=${m.seq}`);
                   }}
                 >
                   <strong>

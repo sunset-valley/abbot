@@ -6591,3 +6591,26 @@ select.mail-discuss-agent {
     padding: 20px 14px 40px;
   }
 }
+
+/* The message a search result jumped to, lit up for a moment. */
+@keyframes msg-flash {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--warn) 18%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.msg-flash {
+  border-radius: 10px;
+  animation: msg-flash 2.4s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-flash {
+    animation: none;
+    outline: 2px solid color-mix(in srgb, var(--warn) 50%, transparent);
+  }
+}
