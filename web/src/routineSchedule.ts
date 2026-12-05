@@ -167,3 +167,37 @@ export function routineState(
   if (r.at && new Date(r.at) <= now) return "done";
   return "paused";
 }
+
+/**
+ * Splits a conversation's routines for the side panel: current ones first
+ * (those that will run, soonest at the top, then failed and paused ones),
+ * and finished one-offs apart, newest first.
+ */
+export function groupRoutines<
+  R extends {
+    name: string;
+    enabled: boolean;
+    at?: string;
+    failures: number;
+    next_runs: string[];
+    updated_at: string;
+  },
+>(routines: R[], now = new Date()): { current: R[]; finished: R[] } {
+  const rank = { scheduled: 0, failed: 1, paused: 2, done: 3 };
+  const current: R[] = [];
+  const finished: R[] = [];
+  for (const r of routines) {
+    (routineState(r, now) === "done" ? finished : current).push(r);
+  }
+  current.sort((a, b) => {
+    const d = rank[routineState(a, now)] - rank[routineState(b, now)];
+    if (d !== 0) return d;
+    const na = a.next_runs[0] ?? "";
+    const nb = b.next_runs[0] ?? "";
+    if (na && nb && na !== nb) return Date.parse(na) - Date.parse(nb);
+    return a.name.localeCompare(b.name);
+  });
+  const when = (r: R) => Date.parse(r.at ?? r.updated_at) || 0;
+  finished.sort((a, b) => when(b) - when(a));
+  return { current, finished };
+}

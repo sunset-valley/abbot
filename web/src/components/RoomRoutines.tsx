@@ -3,7 +3,7 @@ import { api, errorMessage, type Routine } from "../api";
 import { useRoomRoutines } from "../useRoomRoutines";
 import { navigate } from "../router";
 import { routineSchedule, routinesUrl } from "../pages/RoutinesPage";
-import { routineState, untilRun } from "../routineSchedule";
+import { groupRoutines, routineState, untilRun } from "../routineSchedule";
 import { Icon } from "./Icon";
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -28,17 +28,61 @@ export function RoomRoutines({ roomId }: { roomId: string }) {
     e.preventDefault();
     navigate(url);
   };
-  const active = routines.filter((r) => r.enabled).length;
+  const { current, finished } = groupRoutines(routines);
+  const active = current.filter((r) => r.enabled).length;
+
+  const card = (r: Routine) => {
+    const next = r.enabled ? r.next_runs[0] : undefined;
+    const state = routineState(r);
+    const failed = state === "failed";
+    const done = state === "done";
+    return (
+      <li key={r.id} className={`routine-card${r.enabled ? "" : " paused"}`}>
+        <span className="routine-icon" aria-hidden>
+          <Icon name={r.at ? "clock" : "refresh"} size={14} />
+        </span>
+        <div className="routine-main">
+          <a className="routine-name" href={url} onClick={open}>
+            {r.name}
+          </a>
+          <span className="muted small">{capitalize(routineSchedule(r))}</span>
+          <span className="routine-next small">
+            {next ? (
+              <>
+                Next <strong>{untilRun(next, r.tz)}</strong>
+              </>
+            ) : failed ? (
+              <span className="badge warn">
+                Paused after {r.failures} failed runs
+              </span>
+            ) : done ? (
+              <span className="badge">Done</span>
+            ) : (
+              <span className="badge">Paused</span>
+            )}
+          </span>
+        </div>
+        {!done && (
+          <button
+            className="link small routine-toggle"
+            onClick={() => void toggle(r)}
+          >
+            {r.enabled ? "Pause" : "Resume"}
+          </button>
+        )}
+      </li>
+    );
+  };
 
   return (
     <section className="work-section">
       <div className="section-head">
         <h3>
           Routines
-          {routines.length > 0 && (
+          {current.length > 0 && (
             <span className="work-count">
-              {active < routines.length
-                ? `${active} of ${routines.length} active`
+              {active < current.length
+                ? `${active} of ${current.length} active`
                 : `${active} active`}
             </span>
           )}
@@ -55,55 +99,20 @@ export function RoomRoutines({ roomId }: { roomId: string }) {
           10 minutes&rdquo;.
         </p>
       ) : (
-        <ul className="routine-cards">
-          {routines.map((r) => {
-            const next = r.enabled ? r.next_runs[0] : undefined;
-            const state = routineState(r);
-            const failed = state === "failed";
-            const done = state === "done";
-            return (
-              <li
-                key={r.id}
-                className={`routine-card${r.enabled ? "" : " paused"}`}
-              >
-                <span className="routine-icon" aria-hidden>
-                  <Icon name={r.at ? "clock" : "refresh"} size={14} />
-                </span>
-                <div className="routine-main">
-                  <a className="routine-name" href={url} onClick={open}>
-                    {r.name}
-                  </a>
-                  <span className="muted small">
-                    {capitalize(routineSchedule(r))}
-                  </span>
-                  <span className="routine-next small">
-                    {next ? (
-                      <>
-                        Next <strong>{untilRun(next, r.tz)}</strong>
-                      </>
-                    ) : failed ? (
-                      <span className="badge warn">
-                        Paused after {r.failures} failed runs
-                      </span>
-                    ) : done ? (
-                      <span className="badge">Done</span>
-                    ) : (
-                      <span className="badge">Paused</span>
-                    )}
-                  </span>
-                </div>
-                {!done && (
-                  <button
-                    className="link small routine-toggle"
-                    onClick={() => void toggle(r)}
-                  >
-                    {r.enabled ? "Pause" : "Resume"}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {current.length > 0 && (
+            <ul className="routine-cards">{current.map(card)}</ul>
+          )}
+          {finished.length > 0 && (
+            <details className="routines-finished" open={current.length === 0}>
+              <summary>
+                <Icon name="chevronRight" size={13} className="token-caret" />
+                Finished · {finished.length}
+              </summary>
+              <ul className="routine-cards">{finished.map(card)}</ul>
+            </details>
+          )}
+        </>
       )}
       {error && <p className="error small">{error}</p>}
     </section>
