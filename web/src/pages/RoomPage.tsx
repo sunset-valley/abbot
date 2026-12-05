@@ -688,14 +688,17 @@ export function RoomPage({
                       : "Agents, work, context and files"}
                   </button>
                   {dmAgent && (
-                    <button
-                      role="menuitem"
-                      className="danger"
-                      onClick={() => void removeAgent(dmAgent)}
-                    >
-                      <Icon name="trash" />
-                      Delete agent
-                    </button>
+                    <>
+                      <hr />
+                      <button
+                        role="menuitem"
+                        className="danger"
+                        onClick={() => void removeAgent(dmAgent)}
+                      >
+                        <Icon name="trash" />
+                        Delete agent
+                      </button>
+                    </>
                   )}
                   {!dm && (
                     <>
@@ -710,6 +713,7 @@ export function RoomPage({
                         <Icon name="archive" />
                         {room.archived ? "Unarchive" : "Archive"}
                       </button>
+                      <hr />
                       <button
                         role="menuitem"
                         className="danger"
