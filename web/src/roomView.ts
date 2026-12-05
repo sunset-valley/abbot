@@ -104,3 +104,25 @@ export function unreadAfter(
   }
   return at;
 }
+
+/**
+ * How far above the newest message the reader must be before "Jump to
+ * latest" shows: half the list's height, kept between 200 and 600 pixels.
+ * A small scroll up to reread a line doesn't call for it.
+ */
+export function jumpThreshold(listHeight: number): number {
+  return Math.min(600, Math.max(200, Math.round(listHeight / 2)));
+}
+
+/**
+ * Whether to offer "Jump to latest": far enough up, or anywhere off the
+ * bottom with new messages below.
+ */
+export function showJump(
+  fromBottom: number,
+  listHeight: number,
+  unreadBelow: number,
+): boolean {
+  if (fromBottom < 40) return false;
+  return unreadBelow > 0 || fromBottom > jumpThreshold(listHeight);
+}

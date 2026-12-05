@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  jumpThreshold,
+  showJump,
   lastRoomId,
   mergeView,
   prune,
@@ -74,5 +76,25 @@ describe("unreadAfter", () => {
   });
   it("shows nothing when the read message isn't loaded", () => {
     expect(unreadAfter(msgs.slice(2), 1)).toBeNull();
+  });
+});
+
+describe("Jump to latest", () => {
+  it("waits for half the list's height, between 200 and 600 pixels", () => {
+    expect(jumpThreshold(300)).toBe(200);
+    expect(jumpThreshold(800)).toBe(400);
+    expect(jumpThreshold(2000)).toBe(600);
+  });
+
+  it("hides near the bottom and after a small scroll up", () => {
+    expect(showJump(0, 800, 0)).toBe(false);
+    expect(showJump(30, 800, 3)).toBe(false);
+    expect(showJump(150, 800, 0)).toBe(false);
+    expect(showJump(400, 800, 0)).toBe(false);
+  });
+
+  it("shows far up, or off the bottom with new messages below", () => {
+    expect(showJump(401, 800, 0)).toBe(true);
+    expect(showJump(60, 800, 2)).toBe(true);
   });
 });
