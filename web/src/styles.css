@@ -6734,3 +6734,43 @@ select.mail-discuss-agent {
 .icon-btn:has(.menu-dot) {
   position: relative;
 }
+
+/* Full screen on iPhone and iPad (a home-screen web app, or Safari with
+   viewport-fit=cover): keep everything clear of the notch, the rounded
+   corners and the home indicator. The insets are 0 everywhere else. */
+.shell {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.palette-scrim {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+@media (max-width: 1100px) {
+  .sheet {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) 0;
+  }
+}
+
+@media (max-width: 720px) {
+  /* The bottom tab bar already pads for the home indicator. */
+  .shell {
+    padding-bottom: 0;
+  }
+  .sidebar,
+  .sidebar.collapsed {
+    padding-top: calc(10px + env(safe-area-inset-top));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    padding-left: calc(10px + env(safe-area-inset-left));
+  }
+  .preview {
+    max-height: 100%;
+  }
+  /* Keyboard hints mean nothing on a phone. */
+  .palette-foot {
+    display: none;
+  }
+}
