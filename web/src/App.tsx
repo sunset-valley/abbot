@@ -64,7 +64,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const [palette, setPalette] = useState(false);
   const { rooms, loaded } = useData();
   useReplyNotifications();
-  usePageTitle(route);
+  const unread = usePageTitle(route);
   // Routine times follow the browser's zone unless the owner fixed one.
   useEffect(() => {
     const tz = browserZone();
@@ -128,17 +128,22 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const settings = shown("settings");
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`}>
-      <AppRail section={section} onSelect={select} />
+      <AppRail
+        section={section}
+        onSelect={select}
+        chatUnread={section !== "chat" && unread > 0}
+      />
       <div className="panes">
         <Pane active={section === "chat"} label="Chat">
           <header className="topbar">
             <button
               className="icon-btn"
               onClick={() => setNavOpen((v) => !v)}
-              aria-label="Menu"
+              aria-label={unread > 0 ? "Menu, new messages" : "Menu"}
               aria-expanded={navOpen}
             >
               <Icon name="menu" size={18} />
+              {unread > 0 && <span className="menu-dot" />}
             </button>
             <span style={{ flex: 1 }}>Chat</span>
             <button
@@ -160,6 +165,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
                 roomId={chat.id}
                 jumpTo={chat.seq}
                 onMenu={() => setNavOpen((v) => !v)}
+                menuDot={unread > 0}
                 onSearch={() => setPalette(true)}
               />
             )}
@@ -268,8 +274,11 @@ function Home({ onSearch }: { onSearch: () => void }) {
   );
 }
 
-/** Keeps the browser tab's title on the screen and the unread count. */
-function usePageTitle(route: Route) {
+/**
+ * Keeps the browser tab's title on the screen and the unread count, and
+ * returns that count.
+ */
+function usePageTitle(route: Route): number {
   const { rooms, agents } = useData();
   const [looking, setLooking] = useState(!document.hidden);
   useEffect(() => {
@@ -289,4 +298,5 @@ function usePageTitle(route: Route) {
   useEffect(() => {
     document.title = title;
   }, [title]);
+  return unread;
 }

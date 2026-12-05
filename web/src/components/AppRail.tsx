@@ -13,14 +13,19 @@ const ITEMS: { key: Section; label: string; icon: IconName }[] = [
 export function AppRail({
   section,
   onSelect,
+  chatUnread,
 }: {
   section: Section;
   onSelect: (s: Section) => void;
+  /** Conversations have something new while another section is open. */
+  chatUnread?: boolean;
 }) {
   const { todos } = useTodos();
   const open = todos.filter((t) => t.status === "open").length;
   const badge = (s: Section) =>
-    s === "todos" && open > 0 ? (
+    s === "chat" && chatUnread ? (
+      <span className="rail-dot" role="img" aria-label="New messages" />
+    ) : s === "todos" && open > 0 ? (
       <span className="rail-badge" aria-label={`${open} open`}>
         {open > 99 ? "99+" : open}
       </span>
