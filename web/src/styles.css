@@ -588,47 +588,6 @@ button.pill:hover:not(:disabled) {
   background: var(--fg);
 }
 
-.rail-avatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  background: var(--muted);
-  border: 1px solid var(--border);
-  color: var(--fg-2);
-}
-
-.rail-account {
-  position: relative;
-}
-
-.rail-menu {
-  left: calc(100% + 8px);
-  bottom: 4px;
-  min-width: 220px;
-  white-space: nowrap;
-}
-
-.rail-menu-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px 2px;
-}
-
-.rail-menu-head > span:last-child {
-  display: flex;
-  flex-direction: column;
-}
-
-.rail-menu-head .menu-note {
-  padding: 0;
-}
-
-.rail-menu hr {
-  margin: 6px 0;
-}
 
 .main {
   flex: 1;
@@ -3740,11 +3699,6 @@ button.nav-item {
   }
   .rail-item[aria-current="page"]::before {
     display: none;
-  }
-  .rail-menu {
-    left: auto;
-    right: 0;
-    bottom: calc(100% + 8px);
   }
   .pane {
     flex-direction: column;
