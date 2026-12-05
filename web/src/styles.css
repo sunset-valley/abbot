@@ -6707,3 +6707,30 @@ select.mail-discuss-agent {
 .conv.unread .conv-preview {
   color: var(--fg);
 }
+
+/* Something new in another conversation: on the phone's menu button and
+   on Chat in the section rail. */
+.menu-dot,
+.rail-dot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--link);
+  pointer-events: none;
+}
+
+.menu-dot {
+  top: 6px;
+  right: 6px;
+}
+
+.rail-dot {
+  top: 0;
+  right: 4px;
+}
+
+.round-btn:has(.menu-dot),
+.icon-btn:has(.menu-dot) {
+  position: relative;
+}

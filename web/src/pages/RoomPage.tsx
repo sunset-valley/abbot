@@ -84,6 +84,7 @@ export function RoomPage({
   roomId,
   jumpTo,
   onMenu,
+  menuDot,
   onSearch,
 }: {
   roomId: string;
@@ -92,6 +93,8 @@ export function RoomPage({
   /** On a phone the room header stands in for the app's top bar: these
    * open the conversation list and search. */
   onMenu?: () => void;
+  /** Other conversations have something new: a dot on the menu button. */
+  menuDot?: boolean;
   onSearch?: () => void;
 }) {
   const { rooms, setRooms, agents, computers, loaded, refresh } = useData();
@@ -782,9 +785,10 @@ export function RoomPage({
                 <button
                   className="round-btn glass phone-only"
                   onClick={onMenu}
-                  aria-label="Menu"
+                  aria-label={menuDot ? "Menu, new messages" : "Menu"}
                 >
                   <Icon name="menu" size={18} />
+                  {menuDot && <span className="menu-dot" />}
                 </button>
               )}
             </span>
