@@ -120,6 +120,13 @@ const SECTIONS: {
     group: "Connections",
     path: "/settings/notifications",
   },
+  {
+    key: "account",
+    label: "Account",
+    icon: "key",
+    group: "Account",
+    path: "/settings/account",
+  },
 ];
 
 /** Sections that have their own place on the app rail. */
@@ -131,6 +138,7 @@ export function SettingsPage({
   agentId = "",
   roomId = "",
   app = "",
+  onSignedOut,
 }: {
   section?: string;
   /** The page, for the wiki and for an agent's memory. */
@@ -141,6 +149,8 @@ export function SettingsPage({
   roomId?: string;
   /** The app open on the apps page; empty for the first. */
   app?: string;
+  /** Called after signing out on the account page. */
+  onSignedOut?: () => void;
 }) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   // The wiki lives under "Memory & wiki", an agent's memory under its agent.
@@ -210,6 +220,9 @@ export function SettingsPage({
             {section === "ezbookkeeping" && <EzbkSection />}
             {section === "slack" && <SlackSection />}
             {section === "notifications" && <NotificationsSection />}
+            {section === "account" && (
+              <AccountSection onSignedOut={onSignedOut} />
+            )}
             {!SECTIONS.some((s) => s.key === section) && (
               <p className="muted">No such settings page.</p>
             )}
@@ -374,6 +387,41 @@ function NotificationsSection() {
           )}
         </div>
       )}
+    </>
+  );
+}
+
+function AccountSection({ onSignedOut }: { onSignedOut?: () => void }) {
+  async function signOut() {
+    if (
+      !(await confirmDialog("Sign out of Bot on this device?", {
+        danger: true,
+        confirmLabel: "Sign out",
+      }))
+    )
+      return;
+    await api.logout();
+    onSignedOut?.();
+  }
+  return (
+    <>
+      <PageHead title="Account" />
+      <div className="group">
+        <div className="group-row">
+          <span className="row-text">
+            <span className="row-title">Owner</span>
+            <span className="row-sub">Signed in on this device</span>
+          </span>
+          <button
+            type="button"
+            className="danger destructive"
+            onClick={() => void signOut()}
+          >
+            <Icon name="logout" size={14} />
+            Sign out…
+          </button>
+        </div>
+      </div>
     </>
   );
 }
