@@ -126,7 +126,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const settings = shown("settings");
   return (
     <div className={`shell${navOpen ? " nav-open" : ""}`}>
-      <AppRail section={section} onSelect={select} onSignedOut={onSignedOut} />
+      <AppRail section={section} onSelect={select} />
       <div className="panes">
         <Pane active={section === "chat"} label="Chat">
           <header className="topbar">
@@ -191,7 +191,10 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           <Pane active={section === "settings"} label="Settings">
             <main className="main">
               {settings.name === "settings" && (
-                <SettingsPage section={settings.section} />
+                <SettingsPage
+                  section={settings.section}
+                  onSignedOut={onSignedOut}
+                />
               )}
               {settings.name === "apps" && (
                 <SettingsPage section="apps" app={settings.app} />
