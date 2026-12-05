@@ -74,7 +74,17 @@ function readPanel(saved?: boolean): boolean {
   return window.innerWidth > 1200;
 }
 
-export function RoomPage({ roomId }: { roomId: string }) {
+export function RoomPage({
+  roomId,
+  onMenu,
+  onSearch,
+}: {
+  roomId: string;
+  /** On a phone the room header stands in for the app's top bar: these
+   * open the conversation list and search. */
+  onMenu?: () => void;
+  onSearch?: () => void;
+}) {
   const { rooms, setRooms, agents, computers, loaded, refresh } = useData();
   const room = rooms.find((r) => r.id === roomId);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -621,7 +631,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
       <div className="room-body">
         <div className="conversation" style={tintStyle} ref={conversationRef}>
           <header className="room-head">
-            <span className="head-left" />
+            <span className="head-left">
+              {onMenu && (
+                <button
+                  className="round-btn glass phone-only"
+                  onClick={onMenu}
+                  aria-label="Menu"
+                >
+                  <Icon name="menu" size={18} />
+                </button>
+              )}
+            </span>
             <div className="title-wrap" ref={menuRef}>
               <button
                 className="title-pill glass"
@@ -704,6 +724,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
               )}
             </div>
             <div className="head-right">
+              {onSearch && (
+                <button
+                  className="round-btn glass phone-only"
+                  onClick={onSearch}
+                  aria-label="Search"
+                >
+                  <Icon name="search" size={18} />
+                </button>
+              )}
               <button
                 className="round-btn glass"
                 onClick={() => togglePanel()}
