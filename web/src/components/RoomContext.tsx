@@ -123,7 +123,7 @@ export function useRoomContext(roomId: string, memberCount: number) {
     [roomId, load],
   );
 
-  return { agents, settings, error, reset };
+  return { agents, settings, error, reset, reload: load };
 }
 
 /** One agent's context in this conversation, and a way to start over. */

@@ -164,7 +164,7 @@ export function useConnections() {
     [load],
   );
 
-  return { data, error, setAccess };
+  return { data, error, setAccess, reload: load };
 }
 
 /** Which of the owner's accounts one agent may use, and how. */

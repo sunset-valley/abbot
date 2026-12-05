@@ -17,7 +17,7 @@ import {
   type QuoteComment,
 } from "../components/SelectionComment";
 import { RoomFiles } from "../components/RoomFiles";
-import { RoomMembers } from "../components/RoomMembers";
+import { loadFailedTitle, RoomMembers } from "../components/RoomMembers";
 import { RoomMemory } from "../components/RoomMemory";
 import { RoomBrief, RoomNotes } from "../components/RoomNotes";
 import { RoomTasks } from "../components/RoomTasks";
@@ -195,6 +195,7 @@ export function RoomPage({
       setMessages([...keep, ...msgs]);
       if (!keep.length) setHasMore(more);
       setMembers(agents);
+      setError("");
       if (first) {
         setDividerAt(unreadAfter(visibleMessages(msgs), saved.read));
         setFoldUpTo(saved.read ?? msgs[msgs.length - 1]?.seq ?? null);
@@ -957,7 +958,7 @@ export function RoomPage({
           )}
           {error && (
             <p className="error center" style={{ margin: 8 }}>
-              {error}
+              {loadFailedTitle([error])}
             </p>
           )}
           <div className="composer-wrap">
@@ -1049,6 +1050,8 @@ export function RoomPage({
                   roomId={roomId}
                   members={members}
                   onChange={setMembers}
+                  loadError={error}
+                  onRetry={() => void load()}
                   fixed={dm}
                   working={
                     new Set(
