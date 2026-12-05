@@ -46,6 +46,10 @@ function tile(name: IconName) {
 }
 
 /** ⌘K: jump to a conversation, or search messages, files and the wiki. */
+const mac =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.platform);
+
 export function Palette({ onClose }: { onClose: () => void }) {
   const { rooms, agents } = useData();
   const [q, setQ] = useState("");
@@ -311,6 +315,11 @@ export function Palette({ onClose }: { onClose: () => void }) {
             <kbd>↵</kbd> open
           </span>
           <span style={{ flex: 1 }} />
+          <span title="Alt+Shift+↑/↓: the next conversation with something new">
+            <kbd>{mac ? "⌥" : "Alt"}</kbd>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> conversations
+          </span>
           <span>
             <kbd>⌘</kbd>
             <kbd>K</kbd>
