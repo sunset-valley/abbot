@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, wikiApi, type SearchResults } from "../api";
 import { useData } from "../data";
 import { navigate } from "../router";
+import { useTodos } from "../todos";
 import { plainLine, shortTime } from "../time";
 import { AgentAvatar } from "./Avatar";
 import { Icon, type IconName } from "./Icon";
@@ -82,6 +83,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
     navigate(path);
   };
 
+  const { todos } = useTodos();
   const items = useMemo(() => {
     const out: Item[] = [];
     const ql = query.toLowerCase();
@@ -114,6 +116,28 @@ export function Palette({ onClose }: { onClose: () => void }) {
     }
     // Without a query, list only the most recent conversations.
     if (!ql) out.splice(6);
+    // Open to-dos whose title or detail match.
+    if (ql) {
+      const hits = todos.filter(
+        (t) =>
+          t.status === "open" &&
+          (t.title.toLowerCase().includes(ql) ||
+            t.detail.toLowerCase().includes(ql)),
+      );
+      for (const t of hits.slice(0, 4)) {
+        out.push({
+          key: `todo:${t.id}`,
+          section: "To-dos",
+          title: <Hl text={t.title} q={query} />,
+          sub: t.detail ? (
+            <Hl text={around(t.detail, query)} q={query} />
+          ) : undefined,
+          icon: tile("circle"),
+          meta: shortTime(t.created_at),
+          run: go("/todos"),
+        });
+      }
+    }
     for (const w of wiki.slice(0, 4)) {
       out.push({
         key: `wiki:${w.path}`,
@@ -138,7 +162,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
         sub: <Hl text={around(m.body, query)} q={query} />,
         icon: agent ? <AgentAvatar agent={agent} size={32} /> : tile("message"),
         meta: shortTime(m.created_at),
-        run: go(`/rooms/${m.room_id}`),
+        run: go(`/rooms/${m.room_id}?m=${m.seq}`),
       });
     }
     for (const f of results?.files.slice(0, 4) ?? []) {
@@ -164,7 +188,15 @@ export function Palette({ onClose }: { onClose: () => void }) {
         run: go(`/search?q=${encodeURIComponent(query)}`),
       });
     }
+    const open = todos.filter((t) => t.status === "open").length;
     out.push(
+      {
+        key: "todos",
+        section: "Commands",
+        title: open ? `To-dos (${open} open)` : "To-dos",
+        icon: tile("listTodo"),
+        run: go("/todos"),
+      },
       {
         key: "settings",
         section: "Commands",
@@ -189,7 +221,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       );
     }
     return out;
-  }, [rooms, agents, results, wiki, query]);
+  }, [rooms, agents, results, wiki, query, todos]);
 
   useEffect(() => setActive(0), [query]);
   useEffect(() => {

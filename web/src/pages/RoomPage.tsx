@@ -81,10 +81,13 @@ function readPanel(saved?: boolean): boolean {
 
 export function RoomPage({
   roomId,
+  jumpTo,
   onMenu,
   onSearch,
 }: {
   roomId: string;
+  /** A message to scroll to and highlight, from a search result. */
+  jumpTo?: number;
   /** On a phone the room header stands in for the app's top bar: these
    * open the conversation list and search. */
   onMenu?: () => void;
@@ -124,6 +127,9 @@ export function RoomPage({
   // runs that arrive or are read later never fold away mid-visit.
   const [foldUpTo, setFoldUpTo] = useState<number | null>(null);
   const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
+  // The message a search result jumped to, once it is loaded; n tells two
+  // jumps to the same message apart.
+  const [target, setTarget] = useState<{ seq: number; n: number } | null>(null);
   const [away, setAway] = useState(false);
   const [readUpTo, setReadUpTo] = useState(saved.read ?? 0);
   const [menu, setMenu] = useState(false);
@@ -515,6 +521,66 @@ export function RoomPage({
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }
 
+  // Jumping to a message: load older pages until it is in, then show it.
+  // The ?m= leaves the address once used, so a reload opens the room as
+  // usual.
+  const hasMoreRef = useRef(hasMore);
+  hasMoreRef.current = hasMore;
+  useEffect(() => {
+    if (!messagesLoaded || jumpTo == null) return;
+    let cancelled = false;
+    void (async () => {
+      const older: Message[] = [];
+      let more = hasMoreRef.current;
+      const head = () => older[0] ?? messagesRef.current[0];
+      for (let i = 0; i < 50 && more && head() && head().seq > jumpTo; i++) {
+        const page = await api.messages(roomId, head().seq);
+        if (cancelled) return;
+        more = page.length === PAGE;
+        older.unshift(...page);
+      }
+      if (cancelled) return;
+      if (older.length) {
+        stickToBottom.current = false;
+        setMessages((ms) => [...older, ...ms]);
+        setHasMore(more);
+      }
+      setTarget((t) => ({ seq: jumpTo, n: (t?.n ?? 0) + 1 }));
+      navigate(`/rooms/${encodeURIComponent(roomId)}`, { replace: true });
+    })().catch((err: unknown) => !cancelled && setError(errorMessage(err)));
+    return () => {
+      cancelled = true;
+    };
+  }, [messagesLoaded, jumpTo, roomId]);
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!target || !el) return;
+    // The message, or the first one shown after it if it is hidden.
+    const n = [
+      ...el.querySelectorAll<HTMLElement>("[data-seq]:not(.routine-fold)"),
+    ].find((x) => Number(x.dataset.seq) >= target.seq);
+    if (!n) return;
+    stopHolding();
+    const offset = Math.round(el.clientHeight / 4);
+    el.scrollTop +=
+      n.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+    pin.current = {
+      sel: `[data-seq="${n.dataset.seq}"]:not(.routine-fold)`,
+      offset,
+    };
+    stickToBottom.current = false;
+    holding.current = true;
+    holdFor();
+    lastAutoTop.current = el.scrollTop;
+    setAway(true);
+    n.classList.remove("msg-flash");
+    void n.offsetWidth; // restart the animation on a second jump
+    n.classList.add("msg-flash");
+    const t = window.setTimeout(() => n.classList.remove("msg-flash"), 2400);
+    return () => window.clearTimeout(t);
+  }, [target]);
+
   async function loadEarlier() {
     const first = messages[0];
     if (!first) return;
@@ -655,7 +721,10 @@ export function RoomPage({
       rows.push(it);
       continue;
     }
-    const open = unfolded.has(it.key);
+    // A fold holding the message a search jumped to opens.
+    const open =
+      unfolded.has(it.key) ||
+      (!!target && it.messages.some((m) => m.seq === target.seq));
     const routineId = it.messages[0].routine_id;
     rows.push({
       kind: "fold",

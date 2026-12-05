@@ -5,7 +5,11 @@ import { lastRoomId } from "./roomView";
 
 export type Route =
   | { name: "home" }
-  | { name: "room"; id: string }
+  | {
+      name: "room";
+      id: string;
+      /** A message to show: ?m=<seq>. */ seq?: number;
+    }
   | { name: "settings"; section?: string }
   | { name: "wiki"; path: string }
   | { name: "memory"; agentId: string; path: string }
@@ -19,7 +23,12 @@ export function parseRoute(path: string, search = ""): Route {
   if (path === "/search")
     return { name: "search", q: new URLSearchParams(search).get("q") ?? "" };
   const room = /^\/rooms\/([^/]+)$/.exec(path);
-  if (room) return { name: "room", id: decodeURIComponent(room[1]) };
+  if (room) {
+    const seq = Number(new URLSearchParams(search).get("m"));
+    return seq > 0
+      ? { name: "room", id: decodeURIComponent(room[1]), seq }
+      : { name: "room", id: decodeURIComponent(room[1]) };
+  }
   if (path === "/settings") return { name: "settings" };
   if (path === "/todos") return { name: "todos" };
   const app = /^\/apps(?:\/([a-z-]+))?$/.exec(path);

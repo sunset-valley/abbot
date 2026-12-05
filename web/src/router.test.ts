@@ -20,6 +20,15 @@ describe("parseRoute", () => {
       path: "index.md",
     });
     expect(parseRoute("/rooms/r1")).toEqual({ name: "room", id: "r1" });
+    expect(parseRoute("/rooms/r1", "?m=42")).toEqual({
+      name: "room",
+      id: "r1",
+      seq: 42,
+    });
+    expect(parseRoute("/rooms/r1", "?m=nope")).toEqual({
+      name: "room",
+      id: "r1",
+    });
   });
   it("parses the apps page", () => {
     expect(parseRoute("/apps")).toEqual({ name: "apps", app: "" });

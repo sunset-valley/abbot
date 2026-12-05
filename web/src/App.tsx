@@ -156,6 +156,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
               <RoomPage
                 key={chat.id}
                 roomId={chat.id}
+                jumpTo={chat.seq}
                 onMenu={() => setNavOpen((v) => !v)}
                 onSearch={() => setPalette(true)}
               />
