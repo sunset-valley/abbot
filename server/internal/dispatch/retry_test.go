@@ -118,3 +118,86 @@ func TestRetryRemovedAgent(t *testing.T) {
 		t.Fatalf("a turn started for a removed agent: %d", len(e.conn.starts))
 	}
 }
+
+// A turn that failed while working on a task left it blocked; trying again
+// hands the task back to the agent.
+func TestRetryTask(t *testing.T) {
+	e := newCompactEnv(t)
+	task, err := e.st.CreateTask(e.ctx, store.Task{RoomID: e.room.ID, Title: "Draft the plan", AssigneeID: e.agent.ID, Status: store.TaskTodo, CreatedBy: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.d.WakeReady(e.ctx, e.room.ID)
+	first := e.last()
+	if !strings.Contains(first.Prompt, "You are working on task #1") {
+		t.Fatalf("the first turn has no task:\n%s", first.Prompt)
+	}
+	e.failed(first.TurnID)
+	if got, _ := e.st.GetTaskByID(e.ctx, task.ID); got.Status != store.TaskBlocked {
+		t.Fatalf("after the failure the task is %s", got.Status)
+	}
+
+	if err := e.d.Retry(e.ctx, e.replies()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	next := e.last()
+	if len(e.conn.starts) != 2 || !strings.Contains(next.Prompt, "You are working on task #1") {
+		t.Fatalf("the retry has no task (%d starts):\n%s", len(e.conn.starts), next.Prompt)
+	}
+	got, _ := e.st.GetTaskByID(e.ctx, task.ID)
+	if got.Status != store.TaskDoing || got.TurnID != next.TurnID || got.Error != "" {
+		t.Fatalf("task after the retry: %+v", got)
+	}
+	// Nothing hands the task out a second time.
+	e.d.WakeReady(e.ctx, e.room.ID)
+	if len(e.conn.starts) != 2 {
+		t.Fatalf("the task was handed out again: %d starts", len(e.conn.starts))
+	}
+}
+
+// A task someone settled since the failure stays as they left it.
+func TestRetryTaskChangedSince(t *testing.T) {
+	e := newCompactEnv(t)
+	task, _ := e.st.CreateTask(e.ctx, store.Task{RoomID: e.room.ID, Title: "Draft the plan", AssigneeID: e.agent.ID, Status: store.TaskTodo, CreatedBy: "owner"})
+	e.d.WakeReady(e.ctx, e.room.ID)
+	e.failed(e.last().TurnID)
+	blocked, _ := e.st.GetTaskByID(e.ctx, task.ID)
+	blocked.Status = store.TaskCancelled
+	if _, err := e.st.SaveTask(e.ctx, blocked); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.d.Retry(e.ctx, e.replies()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.last().Prompt, "You are working on task") {
+		t.Fatalf("a cancelled task came back:\n%s", e.last().Prompt)
+	}
+	if got, _ := e.st.GetTaskByID(e.ctx, task.ID); got.Status != store.TaskCancelled {
+		t.Fatalf("task: %s", got.Status)
+	}
+}
+
+// Tried again while the computer is offline, the task waits for it instead
+// of staying blocked, free for the reconnect to hand out.
+func TestRetryTaskOffline(t *testing.T) {
+	e := newCompactEnv(t)
+	task, _ := e.st.CreateTask(e.ctx, store.Task{RoomID: e.room.ID, Title: "Draft the plan", AssigneeID: e.agent.ID, Status: store.TaskTodo, CreatedBy: "owner"})
+	e.d.WakeReady(e.ctx, e.room.ID)
+	e.failed(e.last().TurnID)
+	e.d.Disconnect(e.computer, e.conn)
+
+	if err := e.d.Retry(e.ctx, e.replies()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.st.GetTaskByID(e.ctx, task.ID); got.Status != store.TaskTodo {
+		t.Fatalf("offline, the task is %s", got.Status)
+	}
+	// Todo and no longer queued: the reconnect's WakeReady hands it out.
+	e.d.mu.Lock()
+	queued := e.d.queued[task.ID]
+	e.d.mu.Unlock()
+	if queued {
+		t.Fatal("the task is still held by the failed retry")
+	}
+}
