@@ -131,9 +131,13 @@ describe("startsTyping", () => {
     expect(press(p, { key: "Escape" })).toBe(false);
     expect(press(p, { key: " " })).toBe(false);
   });
-  it("leaves keys typed into a field or on a button alone", () => {
+  it("leaves keys typed into a field alone", () => {
     expect(press(mount("<input />"), { key: "h" })).toBe(false);
-    expect(press(mount("<button>b</button>"), { key: "h" })).toBe(false);
+    expect(press(mount("<textarea></textarea>"), { key: "h" })).toBe(false);
+  });
+  it("takes a letter while a clicked link or button still has the focus", () => {
+    expect(press(mount('<a href="/rooms/1">Ada</a>'), { key: "h" })).toBe(true);
+    expect(press(mount("<button>b</button>"), { key: "h" })).toBe(true);
   });
   it("stays out of the way while a dialog is open", () => {
     const p = mount('<p>text</p><div role="dialog"></div>');

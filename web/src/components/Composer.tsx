@@ -131,7 +131,9 @@ const queueKey = mac ? "⌘Enter" : "Ctrl+Enter";
 /**
  * Whether a key press outside any field should start a message: a single
  * printable character with no shortcut modifier, while nothing that takes
- * keys itself (a field, a button, a dialog, a menu) has the focus.
+ * text itself (a field, a dialog, a menu) has the focus. A clicked link or
+ * button keeps the focus but does nothing with a letter, so it does not
+ * count: opening a conversation and typing must just work.
  */
 export function startsTyping(e: KeyboardEvent): boolean {
   if (e.defaultPrevented || e.isComposing) return false;
@@ -141,7 +143,7 @@ export function startsTyping(e: KeyboardEvent): boolean {
   if (!(t instanceof Element)) return true;
   if (
     t.closest(
-      'input, textarea, select, button, a[href], summary, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"], [tabindex]',
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]',
     )
   )
     return false;
