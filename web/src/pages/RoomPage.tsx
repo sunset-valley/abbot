@@ -11,7 +11,7 @@ import { Composer, attachmentPath } from "../components/Composer";
 import { MailPreview } from "../components/MailPreview";
 import { useResizablePane } from "../components/ResizablePane";
 import { FilePreview, type PreviewTarget } from "../components/PreviewPane";
-import { MessageView } from "../components/MessageView";
+import { MessageView, retryableIds } from "../components/MessageView";
 import {
   SelectionComment,
   type QuoteComment,
@@ -694,6 +694,18 @@ export function RoomPage({
     : undefined;
   const dmComputer =
     dmAgent && computers.find((c) => c.id === dmAgent.computer_id);
+  // Say before sending that nobody can answer, not only after it failed.
+  const reachable = (a: Agent) =>
+    computers.some((c) => c.id === a.computer_id && c.online);
+  const offlineNotice = !loaded
+    ? undefined
+    : dmAgent
+      ? reachable(dmAgent)
+        ? undefined
+        : `${dmComputer?.name ?? "Its computer"} is offline: ${dmAgent.name} can't reply until it reconnects.`
+      : members.length > 0 && !members.some(reachable)
+        ? "Every agent here is offline: nobody can reply until a computer reconnects."
+        : undefined;
   const agentOf = (id?: string) =>
     id
       ? (agents.find((a) => a.id === id) ?? members.find((a) => a.id === id))
@@ -723,6 +735,7 @@ export function RoomPage({
         first: Message;
         last: Message;
       };
+  const retryable = retryableIds(messages);
   const rows: Row[] = [];
   for (const it of foldRuns(shown, foldUpTo)) {
     if (it.kind === "message") {
@@ -1010,6 +1023,7 @@ export function RoomPage({
                       agent={agentOf(m.agent_id)}
                       cont={cont}
                       reminder={reminders.get(m.id)}
+                      retryable={!room.archived && retryable.has(m.id)}
                       onOpenFile={openFile}
                       onOpenMail={(card, id) =>
                         setPreview({ kind: "mail", card, id })
@@ -1076,6 +1090,8 @@ export function RoomPage({
                 dm={dm}
                 roomName={room.name}
                 dropZone={conversationRef}
+                notice={offlineNotice}
+                grabsTyping
               />
             )}
           </div>

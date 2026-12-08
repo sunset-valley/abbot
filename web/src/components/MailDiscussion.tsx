@@ -16,7 +16,7 @@ import { AgentAvatar, agentColor, bubbleColor } from "./Avatar";
 import { Composer } from "./Composer";
 import { confirmDialog } from "./Dialog";
 import { Icon } from "./Icon";
-import { MessageView } from "./MessageView";
+import { MessageView, retryableIds } from "./MessageView";
 import { useResizablePane } from "./ResizablePane";
 
 // The mail app's discussion column: a conversation with the mail agent (set
@@ -208,6 +208,7 @@ export function MailDiscussion({
     ? ({ "--send": tint, "--send-fg": "#fff" } as React.CSSProperties)
     : undefined;
   const shown = messages.filter((m) => !m.quiet);
+  const retryable = retryableIds(messages);
 
   return (
     <aside
@@ -346,6 +347,7 @@ export function MailDiscussion({
                       : undefined
                   }
                   cont={cont}
+                  retryable={retryable.has(m.id)}
                   onOpenFile={() => {}}
                   onOpenMail={onOpenMail}
                 />

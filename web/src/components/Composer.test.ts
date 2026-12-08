@@ -5,6 +5,7 @@ import {
   compose,
   mentionsAny,
   pasteAttaches,
+  startsTyping,
 } from "./Composer";
 
 const agents = [
@@ -101,5 +102,45 @@ describe("pasteAttaches", () => {
 
   it("pastes plain text", () => {
     expect(pasteAttaches([], "hello")).toBe(false);
+  });
+});
+
+describe("startsTyping", () => {
+  const press = (target: Element, init: KeyboardEventInit) => {
+    let seen: KeyboardEvent | undefined;
+    const on = (e: KeyboardEvent) => (seen = e);
+    window.addEventListener("keydown", on);
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, ...init }),
+    );
+    window.removeEventListener("keydown", on);
+    return startsTyping(seen!);
+  };
+  const mount = (html: string) => {
+    document.body.innerHTML = html;
+    return document.body.firstElementChild!;
+  };
+
+  it("takes a letter pressed on the page itself", () => {
+    expect(press(mount("<p>text</p>"), { key: "h" })).toBe(true);
+  });
+  it("leaves shortcuts, named keys and the space bar alone", () => {
+    const p = mount("<p>text</p>");
+    expect(press(p, { key: "k", metaKey: true })).toBe(false);
+    expect(press(p, { key: "c", ctrlKey: true })).toBe(false);
+    expect(press(p, { key: "Escape" })).toBe(false);
+    expect(press(p, { key: " " })).toBe(false);
+  });
+  it("leaves keys typed into a field alone", () => {
+    expect(press(mount("<input />"), { key: "h" })).toBe(false);
+    expect(press(mount("<textarea></textarea>"), { key: "h" })).toBe(false);
+  });
+  it("takes a letter while a clicked link or button still has the focus", () => {
+    expect(press(mount('<a href="/rooms/1">Ada</a>'), { key: "h" })).toBe(true);
+    expect(press(mount("<button>b</button>"), { key: "h" })).toBe(true);
+  });
+  it("stays out of the way while a dialog is open", () => {
+    const p = mount('<p>text</p><div role="dialog"></div>');
+    expect(press(p, { key: "h" })).toBe(false);
   });
 });

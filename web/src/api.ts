@@ -1111,6 +1111,10 @@ export const api = {
 
   cancelTurn: (turnId: string) =>
     request<void>("POST", `/api/turns/${turnId}/cancel`),
+
+  /** Runs a failed reply's turn again; the new reply arrives as events. */
+  retryMessage: (id: string) =>
+    request<void>("POST", `/api/messages/${id}/retry`),
 };
 
 /** The page API shared by the wiki and each agent's memory. */
