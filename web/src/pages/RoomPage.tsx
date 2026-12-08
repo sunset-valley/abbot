@@ -11,7 +11,7 @@ import { Composer, attachmentPath } from "../components/Composer";
 import { MailPreview } from "../components/MailPreview";
 import { useResizablePane } from "../components/ResizablePane";
 import { FilePreview, type PreviewTarget } from "../components/PreviewPane";
-import { MessageView } from "../components/MessageView";
+import { MessageView, retryableIds } from "../components/MessageView";
 import {
   SelectionComment,
   type QuoteComment,
@@ -735,6 +735,7 @@ export function RoomPage({
         first: Message;
         last: Message;
       };
+  const retryable = retryableIds(messages);
   const rows: Row[] = [];
   for (const it of foldRuns(shown, foldUpTo)) {
     if (it.kind === "message") {
@@ -1022,6 +1023,7 @@ export function RoomPage({
                       agent={agentOf(m.agent_id)}
                       cont={cont}
                       reminder={reminders.get(m.id)}
+                      retryable={retryable.has(m.id)}
                       onOpenFile={openFile}
                       onOpenMail={(card, id) =>
                         setPreview({ kind: "mail", card, id })

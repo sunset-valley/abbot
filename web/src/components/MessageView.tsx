@@ -10,6 +10,7 @@ import remarkGfm from "remark-gfm";
 import {
   agentModelLabel,
   api,
+  errorMessage,
   fileUrl,
   type Agent,
   type Card,
@@ -93,6 +94,60 @@ export function CopyButton({
       <Icon name={copied ? "check" : "copy"} size={13} />
       {!iconOnly && (copied ? "Copied" : "Copy")}
     </button>
+  );
+}
+
+/**
+ * The failed replies that can be tried again: each agent's newest reply in
+ * the list, when it failed. An older failure has been answered or retried
+ * since, and a routine runs its own failed run again.
+ */
+export function retryableIds(messages: Message[]): Set<string> {
+  const newest = new Map<string, Message>();
+  for (const m of messages)
+    if (m.author_kind === "agent" && m.agent_id && !m.quiet)
+      newest.set(m.agent_id, m);
+  const ids = new Set<string>();
+  for (const m of newest.values())
+    if (m.status === "failed" && !m.routine_id) ids.add(m.id);
+  return ids;
+}
+
+/** A failed reply's error, with a way to run the turn again. */
+function FailedLine({ m, retryable }: { m: Message; retryable?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function retry() {
+    setBusy(true);
+    setError("");
+    try {
+      // On success the server hides or replaces this reply through events.
+      await api.retryMessage(m.id);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="failed-line">
+      <p className="error small">{m.error || "The reply failed."}</p>
+      {retryable && (
+        <button
+          className="retry-btn"
+          onClick={() => void retry()}
+          disabled={busy}
+        >
+          <Icon name="refresh" size={12} />
+          {busy ? "Trying…" : "Try again"}
+        </button>
+      )}
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -197,6 +252,7 @@ export function MessageView({
   onOpenMail,
   openMail,
   reminder,
+  retryable,
 }: {
   message: Message;
   tool?: string;
@@ -210,6 +266,8 @@ export function MessageView({
   openMail?: { cardId: string; id: string };
   /** The one-off routine this reply ran for: the reply shows as a card. */
   reminder?: Routine;
+  /** A failed reply that can be tried again (see retryableIds). */
+  retryable?: boolean;
 }) {
   const isOwner = m.author_kind === "owner";
   // A reminder keeps its header, even right after the same agent.
@@ -402,11 +460,7 @@ export function MessageView({
       {places.map((p) => (
         <MapCard key={p.query} place={p} />
       ))}
-      {m.status === "failed" && (
-        <p className="error small" style={{ margin: 0 }}>
-          {m.error || "The reply failed."}
-        </p>
-      )}
+      {m.status === "failed" && <FailedLine m={m} retryable={retryable} />}
       {m.status === "cancelled" && (
         <p className="meta" style={{ margin: 0 }}>
           Stopped.

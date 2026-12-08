@@ -92,6 +92,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/agents/{id}/dm", s.owner(s.agentDM))
 
 	mux.HandleFunc("POST /api/turns/{id}/cancel", s.owner(s.cancelTurn))
+	mux.HandleFunc("POST /api/messages/{id}/retry", s.owner(s.retryMessage))
 
 	s.registerFileRoutes(mux)
 	s.registerNoteRoutes(mux)
@@ -787,6 +788,22 @@ func (s *server) cancelTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// retryMessage runs a failed reply's turn again.
+func (s *server) retryMessage(w http.ResponseWriter, r *http.Request) {
+	switch err := s.Dispatcher.Retry(r.Context(), r.PathValue("id")); {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "MESSAGE_NOT_FOUND", "no such message")
+	case errors.Is(err, dispatch.ErrNotRetryable):
+		writeError(w, http.StatusConflict, "NOT_RETRYABLE", "only a failed reply can be tried again")
+	case errors.Is(err, dispatch.ErrAgentBusy):
+		writeError(w, http.StatusConflict, "AGENT_BUSY", "the agent is already replying here")
+	case err != nil:
+		writeInternal(w, s.Logger, err)
+	default:
+		w.WriteHeader(http.StatusAccepted)
+	}
 }
 
 // ---- Helpers ----

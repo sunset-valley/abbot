@@ -1409,6 +1409,18 @@ button.pill:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+.failed-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.failed-line p {
+  margin: 0;
+}
+
+.failed-line .retry-btn,
 .activity .stop-btn {
   height: 24px;
   padding: 0 8px;
@@ -1420,6 +1432,7 @@ button.pill:hover:not(:disabled) {
   border-radius: 6px;
 }
 
+.failed-line .retry-btn:hover:not(:disabled),
 .activity .stop-btn:hover:not(:disabled) {
   background: var(--hover);
   color: var(--fg);
