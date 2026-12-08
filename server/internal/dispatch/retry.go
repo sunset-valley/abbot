@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/sunset-valley/abbot/server/internal/hub"
 	"github.com/sunset-valley/abbot/server/internal/store"
@@ -34,8 +35,20 @@ func (d *Dispatcher) Retry(ctx context.Context, messageID string) error {
 	if room.Archived {
 		return ErrNotRetryable
 	}
-	if _, err := d.store.GetAgent(ctx, m.AgentID); err != nil {
-		return ErrNotRetryable // the agent was deleted since
+	// The agent must still be here: deleted or taken out of the room since,
+	// it has no reply to give.
+	if room.IsDM() {
+		if room.AgentID != m.AgentID {
+			return ErrNotRetryable
+		}
+	} else {
+		agents, err := d.store.RoomAgents(ctx, room.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(agents, func(a store.Agent) bool { return a.ID == m.AgentID }) {
+			return ErrNotRetryable
+		}
 	}
 	d.mu.Lock()
 	_, busy := d.running[key(m.AgentID, m.RoomID)]

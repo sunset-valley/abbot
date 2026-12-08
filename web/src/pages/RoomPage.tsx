@@ -1023,7 +1023,7 @@ export function RoomPage({
                       agent={agentOf(m.agent_id)}
                       cont={cont}
                       reminder={reminders.get(m.id)}
-                      retryable={retryable.has(m.id)}
+                      retryable={!room.archived && retryable.has(m.id)}
                       onOpenFile={openFile}
                       onOpenMail={(card, id) =>
                         setPreview({ kind: "mail", card, id })

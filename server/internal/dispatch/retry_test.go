@@ -101,3 +101,20 @@ func TestRetryOffline(t *testing.T) {
 		t.Fatalf("want one visible failure, got %d of %d", shown, len(msgs))
 	}
 }
+
+// An agent taken out of the room since has no reply to try again.
+func TestRetryRemovedAgent(t *testing.T) {
+	e := newCompactEnv(t)
+	e.d.PostOwnerMessage(e.ctx, e.room.ID, "@Ada hello")
+	e.failed(e.last().TurnID)
+	failed := e.replies()[0]
+	if err := e.st.RemoveRoomAgent(e.ctx, e.room.ID, e.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.d.Retry(e.ctx, failed.ID); !errors.Is(err, ErrNotRetryable) {
+		t.Fatalf("a removed agent: %v", err)
+	}
+	if len(e.conn.starts) != 1 {
+		t.Fatalf("a turn started for a removed agent: %d", len(e.conn.starts))
+	}
+}
