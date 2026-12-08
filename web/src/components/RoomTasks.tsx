@@ -182,8 +182,22 @@ export function RoomTasks({
                     ))}
                   </select>
                 </div>
-                {t.status === "blocked" && t.error && (
-                  <p className="error small work-task-error">{t.error}</p>
+                {t.status === "blocked" && (t.error || name(t.assignee_id)) && (
+                  <div className="work-task-error">
+                    {t.error && <p className="error small">{t.error}</p>}
+                    {/* Back to To do: the board hands it to its agent again. */}
+                    {name(t.assignee_id) && (
+                      <button
+                        className="retry-btn"
+                        onClick={() => void update(t, { status: "todo" })}
+                        aria-label={`Try #${t.num} again`}
+                        title={`Hand #${t.num} back to @${name(t.assignee_id)}`}
+                      >
+                        <Icon name="refresh" size={12} />
+                        Try again
+                      </button>
+                    )}
+                  </div>
                 )}
                 {expanded && (
                   <div className="work-task-detail small">

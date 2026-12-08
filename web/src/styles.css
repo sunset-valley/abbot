@@ -1421,6 +1421,7 @@ button.pill:hover:not(:disabled) {
 }
 
 .failed-line .retry-btn,
+.work-task-error .retry-btn,
 .activity .stop-btn {
   height: 24px;
   padding: 0 8px;
@@ -1433,6 +1434,7 @@ button.pill:hover:not(:disabled) {
 }
 
 .failed-line .retry-btn:hover:not(:disabled),
+.work-task-error .retry-btn:hover:not(:disabled),
 .activity .stop-btn:hover:not(:disabled) {
   background: var(--hover);
   color: var(--fg);
@@ -5123,6 +5125,20 @@ select.status-chip:hover {
 
 .work-task-error {
   margin: -4px 12px 10px 38px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.work-task-error p {
+  margin: 0;
+}
+
+/* The button's hover background reaches past the text's left edge when it
+   stands alone, so its icon lines up with the title above. */
+.work-task-error .retry-btn:first-child {
+  margin-left: -8px;
 }
 
 .work-task-detail {
