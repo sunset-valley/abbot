@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readDraft, saveDraft } from "../drafts";
+import { usePaneActive } from "../pane";
 import { AgentAvatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { errorMessage, type Agent } from "../api";
@@ -127,6 +128,26 @@ const mac =
   /Mac|iPhone|iPad/.test(navigator.platform);
 const queueKey = mac ? "⌘Enter" : "Ctrl+Enter";
 
+/**
+ * Whether a key press outside any field should start a message: a single
+ * printable character with no shortcut modifier, while nothing that takes
+ * keys itself (a field, a button, a dialog, a menu) has the focus.
+ */
+export function startsTyping(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || e.isComposing) return false;
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.key.length !== 1 || e.key === " ") return false;
+  const t = e.target;
+  if (!(t instanceof Element)) return true;
+  if (
+    t.closest(
+      'input, textarea, select, button, a[href], summary, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"], [tabindex]',
+    )
+  )
+    return false;
+  return !document.querySelector('[role="dialog"], [aria-modal="true"]');
+}
+
 export function Composer({
   agents,
   onSend,
@@ -139,6 +160,8 @@ export function Composer({
   onSent,
   dropZone,
   draftKey,
+  notice,
+  grabsTyping,
 }: {
   agents: Agent[];
   /**
@@ -166,6 +189,10 @@ export function Composer({
   dropZone?: React.RefObject<HTMLElement | null>;
   /** Keeps unsent text under this key, such as the room's id. */
   draftKey?: string;
+  /** A standing warning under the box, such as "the agent is offline". */
+  notice?: string;
+  /** Typing anywhere on the page, outside a field, lands in this box. */
+  grabsTyping?: boolean;
 }) {
   const [text, setText] = useState(() => (draftKey ? readDraft(draftKey) : ""));
   const [caret, setCaret] = useState(0);
@@ -179,6 +206,18 @@ export function Composer({
   useEffect(() => {
     if (draftKey) saveDraft(draftKey, text);
   }, [draftKey, text]);
+
+  // Start typing anywhere and it goes to the message, as in any chat app.
+  // Focusing during keydown lets the same keystroke land in the box.
+  const paneActive = usePaneActive();
+  useEffect(() => {
+    if (!grabsTyping || !paneActive) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (startsTyping(e)) ref.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [grabsTyping, paneActive]);
 
   // Grow with the text up to the CSS max-height, then scroll.
   useLayoutEffect(() => {
@@ -511,7 +550,7 @@ export function Composer({
         </button>
       </div>
       <div
-        className={`composer-note${error ? " error" : ""}`}
+        className={`composer-note${error ? " error" : notice && !unaddressed ? " warn" : ""}`}
         aria-live="polite"
       >
         {error
@@ -520,13 +559,15 @@ export function Composer({
             ? "No @mention: agents reply only if it concerns them. @all asks everyone."
             : sending && staged.length
               ? `Uploading ${staged.length === 1 ? "1 file" : `${staged.length} files`}…`
-              : canSend
-                ? busy
-                  ? `Enter to interrupt the reply and send, ${queueKey} to queue`
-                  : "Enter to send, Shift+Enter for a new line"
-                : !dm && agents.length
-                  ? `@${agents[0].name} to ask an agent`
-                  : ""}
+              : notice
+                ? notice
+                : canSend
+                  ? busy
+                    ? `Enter to interrupt the reply and send, ${queueKey} to queue`
+                    : "Enter to send, Shift+Enter for a new line"
+                  : !dm && agents.length
+                    ? `@${agents[0].name} to ask an agent`
+                    : ""}
       </div>
     </div>
   );

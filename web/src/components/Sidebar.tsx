@@ -291,11 +291,14 @@ export function Sidebar({
                             className={`conv-preview trunc${last?.status === "failed" ? " failed" : ""}`}
                             style={{ display: "block" }}
                           >
-                            {!online
-                              ? `Offline · ${c?.name ?? "no computer"}`
-                              : last
-                                ? previewText(last, true)
-                                : `${a.provider} · ${c?.name ?? ""}`}
+                            {/* The gray dot already says offline, so the
+                                line keeps the last message when there is
+                                one. */}
+                            {last
+                              ? previewText(last, true)
+                              : online
+                                ? `${a.provider} · ${c?.name ?? ""}`
+                                : `Offline · ${c?.name ?? "no computer"}`}
                           </span>
                         </span>
                       </a>

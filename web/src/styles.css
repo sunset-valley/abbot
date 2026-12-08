@@ -1269,6 +1269,55 @@ button.pill:hover:not(:disabled) {
   padding: 0;
 }
 
+/* A code block's copy button sits in its corner and shows on hover; touch
+   screens have no hover, so there it always shows. */
+.code-block {
+  position: relative;
+  margin: 0 0 14px;
+}
+
+.markdown .code-block pre {
+  margin: 0;
+  /* Room for the button, so it never covers the first line. */
+  padding-right: 44px;
+}
+
+.code-block:last-child {
+  margin-bottom: 0;
+}
+
+.code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--pop);
+  color: var(--fg-2);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.code-block:hover .code-copy,
+.code-copy:focus-visible {
+  opacity: 1;
+}
+
+.code-copy:hover {
+  color: var(--fg);
+}
+
+@media (hover: none) {
+  .code-copy {
+    opacity: 1;
+  }
+}
+
 .markdown blockquote {
   padding: 2px 0 2px 14px;
   border-left: 2px solid var(--input);
@@ -2268,6 +2317,14 @@ a.mail-gmail:hover {
   font-size: 13px;
   line-height: 18px;
   color: var(--fg-2);
+}
+
+/* A row that is a button keeps each line whole, so a long line ends in an
+   ellipsis instead of running under the chevron. */
+button.group-row .row-title,
+button.group-row .row-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .group-extra {
@@ -4556,13 +4613,12 @@ button.routine-row-head:active:not(:disabled) {
     grid-template-columns: 1fr 1fr;
   }
 
-  .routine-stat:first-child {
+  /* The next run is a full date and a routine's name: it takes the whole
+     second row, where both fit, and the two short counts share the first. */
+  .routine-stat:nth-child(3) {
     grid-column: 1 / -1;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .routine-stat:nth-child(2) {
     border-left: 0;
+    border-top: 1px solid var(--border);
   }
 
   .stat-value {

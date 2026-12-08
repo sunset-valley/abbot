@@ -694,6 +694,18 @@ export function RoomPage({
     : undefined;
   const dmComputer =
     dmAgent && computers.find((c) => c.id === dmAgent.computer_id);
+  // Say before sending that nobody can answer, not only after it failed.
+  const reachable = (a: Agent) =>
+    computers.some((c) => c.id === a.computer_id && c.online);
+  const offlineNotice = !loaded
+    ? undefined
+    : dmAgent
+      ? reachable(dmAgent)
+        ? undefined
+        : `${dmComputer?.name ?? "Its computer"} is offline: ${dmAgent.name} can't reply until it reconnects.`
+      : members.length > 0 && !members.some(reachable)
+        ? "Every agent here is offline: nobody can reply until a computer reconnects."
+        : undefined;
   const agentOf = (id?: string) =>
     id
       ? (agents.find((a) => a.id === id) ?? members.find((a) => a.id === id))
@@ -1076,6 +1088,8 @@ export function RoomPage({
                 dm={dm}
                 roomName={room.name}
                 dropZone={conversationRef}
+                notice={offlineNotice}
+                grabsTyping
               />
             )}
           </div>

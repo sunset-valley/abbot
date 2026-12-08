@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 
 // In development Vite serves the app and forwards server routes to the Go
 // server, so the browser sees one origin just like in production.
-const server = "http://127.0.0.1:8091";
+const server = process.env.BOT_DEV_SERVER ?? "http://127.0.0.1:8091";
 
 export default defineConfig({
   plugins: [react()],

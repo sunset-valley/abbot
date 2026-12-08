@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -52,6 +58,60 @@ const FOLD_PX = 240;
 
 // OwnerBubble is the owner's message in a gray rounded bubble; a long one
 // folds behind a fade with a Show more toggle.
+/**
+ * Copies text and says so for a moment: the clipboard gives no sign of its
+ * own, so without it a click looks like nothing happened.
+ */
+export function CopyButton({
+  text,
+  label,
+  className,
+  iconOnly,
+}: {
+  text: () => string;
+  label: string;
+  className?: string;
+  iconOnly?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={copied ? "Copied" : label}
+      title={iconOnly ? (copied ? "Copied" : label) : undefined}
+      onClick={() => {
+        const done = navigator.clipboard?.writeText(text());
+        if (done) void done.then(() => setCopied(true)).catch(() => {});
+      }}
+    >
+      <Icon name={copied ? "check" : "copy"} size={13} />
+      {!iconOnly && (copied ? "Copied" : "Copy")}
+    </button>
+  );
+}
+
+/** A fenced code block with a button that copies just the code. */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const ref = useRef<HTMLPreElement>(null);
+  return (
+    <div className="code-block">
+      <pre ref={ref}>{children}</pre>
+      <CopyButton
+        className="code-copy"
+        label="Copy code"
+        iconOnly
+        text={() => (ref.current?.textContent ?? "").replace(/\n$/, "")}
+      />
+    </div>
+  );
+}
+
 function OwnerBubble({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
@@ -174,6 +234,7 @@ export function MessageView({
     <Markdown
       remarkPlugins={[remarkGfm]}
       components={{
+        pre: CodeBlock,
         a: ({ href, children }) => {
           const file = roomFileFromHref(href, m.room_id);
           if (file) {
@@ -241,13 +302,7 @@ export function MessageView({
       )}
       <span className="msg-tools">
         {done && m.body && (
-          <button
-            onClick={() => void navigator.clipboard?.writeText(m.body)}
-            aria-label="Copy message"
-          >
-            <Icon name="copy" size={13} />
-            Copy
-          </button>
+          <CopyButton text={() => m.body} label="Copy message" />
         )}
         {done && (
           <button
