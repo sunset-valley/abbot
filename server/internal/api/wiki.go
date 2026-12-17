@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -568,8 +569,9 @@ func (s *server) answerCard(w http.ResponseWriter, r *http.Request) {
 // wakes the agent.
 func (s *server) decideCard(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Approve *bool  `json:"approve"`
-		Note    string `json:"note"`
+		Approve *bool                      `json:"approve"`
+		Note    string                     `json:"note"`
+		Args    map[string]json.RawMessage `json:"args"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -596,8 +598,10 @@ func (s *server) decideCard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "ROOM_ARCHIVED", "the room is archived")
 		return
 	}
-	m, err := s.Dispatcher.DecideCard(ctx, msg.ID, r.PathValue("card"), *req.Approve, req.Note)
+	m, err := s.Dispatcher.DecideCard(ctx, msg.ID, r.PathValue("card"), *req.Approve, req.Note, req.Args)
 	switch {
+	case errors.Is(err, dispatch.ErrBadEdit):
+		writeError(w, http.StatusBadRequest, "INVALID_EDIT", err.Error())
 	case errors.Is(err, dispatch.ErrNotApprovalCard), errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "CARD_NOT_FOUND", "no such approval card")
 	case errors.Is(err, store.ErrCardDecided):

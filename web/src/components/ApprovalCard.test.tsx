@@ -39,6 +39,48 @@ test("previews the write and approves it", async () => {
   );
 });
 
+test("edits the arguments before approving", async () => {
+  const decide = vi.spyOn(api, "decideCard").mockResolvedValue({} as never);
+  render(
+    <ApprovalCard
+      card={{ ...card, args: { ...card.args, comment: "Shell", fee: 2 } }}
+      messageId="msg_1"
+    />,
+  );
+  fireEvent.click(screen.getByText("Edit"));
+  fireEvent.change(screen.getByLabelText("Type"), {
+    target: { value: "income" },
+  });
+  fireEvent.change(screen.getByLabelText("Comment"), {
+    target: { value: "Shell, refund" },
+  });
+  // Tags is a list, shown as it is.
+  expect(screen.queryByLabelText("Tags")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Fee"), { target: { value: "x" } });
+  fireEvent.click(screen.getByText("Approve with edits"));
+  expect(screen.getByText("Fee must be a number.")).toBeTruthy();
+  expect(decide).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Fee"), { target: { value: "2.5" } });
+  fireEvent.click(screen.getByText("Approve with edits"));
+  await vi.waitFor(() =>
+    expect(decide).toHaveBeenCalledWith("msg_1", "card_1", true, "", {
+      type: "income",
+      comment: "Shell, refund",
+      fee: 2.5,
+    }),
+  );
+});
+
+test("approving after an edit that changed nothing sends no edits", async () => {
+  const decide = vi.spyOn(api, "decideCard").mockResolvedValue({} as never);
+  render(<ApprovalCard card={card} messageId="msg_1" />);
+  fireEvent.click(screen.getByText("Edit"));
+  fireEvent.click(screen.getByText("Approve with edits"));
+  await vi.waitFor(() =>
+    expect(decide).toHaveBeenCalledWith("msg_1", "card_1", true, ""),
+  );
+});
+
 test("rejects with a reason", async () => {
   const decide = vi.spyOn(api, "decideCard").mockResolvedValue({} as never);
   render(<ApprovalCard card={card} messageId="msg_1" />);

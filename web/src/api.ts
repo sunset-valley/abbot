@@ -923,11 +923,12 @@ export const api = {
     cardId: string,
     approve: boolean,
     note = "",
+    args?: Record<string, unknown>,
   ) =>
     request<Message>(
       "POST",
       `/api/messages/${messageId}/cards/${cardId}/decide`,
-      { approve, note },
+      args ? { approve, note, args } : { approve, note },
     ),
   wikiStatus: () => request<WikiStatus>("GET", "/api/wiki/status"),
   tidyWiki: () => request<void>("POST", "/api/wiki/tidy"),

@@ -21,6 +21,43 @@ export function humanize(key: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** ezBookkeeping's transaction types, offered as a menu when editing. */
+const TYPES = ["expense", "income", "transfer"];
+
+type Scalar = string | number | boolean;
+
+function scalar(v: unknown): v is Scalar {
+  return (
+    typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+  );
+}
+
+/**
+ * The owner's edits as arguments of the same kinds as the card's, only those
+ * that changed; or an error naming a number that doesn't read as one.
+ */
+export function changedArgs(
+  args: Record<string, unknown>,
+  draft: Record<string, string>,
+): { args?: Record<string, Scalar>; error?: string } {
+  const out: Record<string, Scalar> = {};
+  for (const [k, text] of Object.entries(draft)) {
+    const was = args[k];
+    if (!scalar(was) || text === String(was)) continue;
+    if (typeof was === "number") {
+      const n = Number(text.trim());
+      if (text.trim() === "" || !Number.isFinite(n))
+        return { error: `${humanize(k)} must be a number.` };
+      if (n !== was) out[k] = n;
+    } else if (typeof was === "boolean") {
+      out[k] = text === "true";
+    } else {
+      out[k] = text;
+    }
+  }
+  return Object.keys(out).length ? { args: out } : {};
+}
+
 function show(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
   if (Array.isArray(v)) return v.map(show).join(", ");
@@ -37,16 +74,37 @@ export function ApprovalCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  // The arguments as the owner is editing them, as text; null when not editing.
+  const [draft, setDraft] = useState<Record<string, string> | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const noteBox = useRef<HTMLTextAreaElement>(null);
   const pending = card.status === "pending";
 
+  const startEditing = () => {
+    const d: Record<string, string> = {};
+    for (const [k, v] of Object.entries(card.args ?? {}))
+      if (scalar(v)) d[k] = String(v);
+    setDraft(d);
+    setError("");
+  };
+
   const decide = async (approve: boolean) => {
+    let edits: Record<string, Scalar> | undefined;
+    if (approve && draft) {
+      const c = changedArgs(card.args ?? {}, draft);
+      if (c.error) {
+        setError(c.error);
+        return;
+      }
+      edits = c.args;
+    }
     setBusy(true);
     setError("");
     try {
-      await api.decideCard(messageId, card.id, approve, approve ? "" : note);
+      if (edits) await api.decideCard(messageId, card.id, true, "", edits);
+      else
+        await api.decideCard(messageId, card.id, approve, approve ? "" : note);
       // The card shows the outcome when the message update arrives.
     } catch (e) {
       setError(
@@ -79,8 +137,27 @@ export function ApprovalCard({
         <dl className="approval-args">
           {args.map(([k, v]) => (
             <div key={k}>
-              <dt>{humanize(k)}</dt>
-              <dd>{show(v)}</dd>
+              <dt>
+                {pending && draft && k in draft ? (
+                  <label htmlFor={`${card.id}-${k}`}>{humanize(k)}</label>
+                ) : (
+                  humanize(k)
+                )}
+              </dt>
+              <dd>
+                {pending && draft && k in draft ? (
+                  <ArgInput
+                    id={`${card.id}-${k}`}
+                    name={k}
+                    was={v as Scalar}
+                    value={draft[k]}
+                    disabled={busy}
+                    onChange={(text) => setDraft({ ...draft, [k]: text })}
+                  />
+                ) : (
+                  show(v)
+                )}
+              </dd>
             </div>
           ))}
         </dl>
@@ -125,9 +202,32 @@ export function ApprovalCard({
             </>
           ) : (
             <>
+              {draft ? (
+                <button
+                  className="ghost"
+                  onClick={() => {
+                    setDraft(null);
+                    setError("");
+                  }}
+                  disabled={busy}
+                >
+                  Discard edits
+                </button>
+              ) : (
+                args.some(([, v]) => scalar(v)) && (
+                  <button
+                    className="ghost"
+                    onClick={startEditing}
+                    disabled={busy}
+                  >
+                    Edit
+                  </button>
+                )
+              )}
               <button
                 className="ghost"
                 onClick={() => {
+                  setDraft(null);
                   setRejecting(true);
                   requestAnimationFrame(() => noteBox.current?.focus());
                 }}
@@ -140,12 +240,62 @@ export function ApprovalCard({
                 onClick={() => void decide(true)}
                 disabled={busy}
               >
-                {busy ? "Recording…" : "Approve"}
+                {busy ? "Recording…" : draft ? "Approve with edits" : "Approve"}
               </button>
             </>
           )}
         </footer>
       )}
     </section>
+  );
+}
+
+/** One argument's field: a menu for a transaction type or true/false, else text. */
+function ArgInput({
+  id,
+  name,
+  was,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  name: string;
+  was: Scalar;
+  value: string;
+  disabled: boolean;
+  onChange: (text: string) => void;
+}) {
+  const options =
+    typeof was === "boolean"
+      ? ["true", "false"]
+      : name === "type" && TYPES.includes(String(was))
+        ? TYPES
+        : null;
+  if (options)
+    return (
+      <select
+        id={id}
+        className="approval-input"
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    );
+  return (
+    <input
+      id={id}
+      className="approval-input"
+      inputMode={typeof was === "number" ? "decimal" : undefined}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }
