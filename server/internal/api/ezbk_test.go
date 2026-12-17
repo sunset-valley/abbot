@@ -199,24 +199,32 @@ func TestEzbkConnection(t *testing.T) {
 	t4 := daemon.expectStart().TurnID
 	finish(t4)
 
-	// Approving runs the held call, without owner_summary.
-	if code := decide(coffee.ID, map[string]any{"approve": true}, &posted); code != http.StatusCreated {
+	// An edit may change only an argument the card has, keeping its kind.
+	for _, bad := range []map[string]any{{"comment": "x"}, {"amount": 5}} {
+		if code := decide(coffee.ID, map[string]any{"approve": true, "args": bad}, nil); code != http.StatusBadRequest {
+			t.Fatalf("edit %v: %d", bad, code)
+		}
+	}
+
+	// Approving runs the held call with the owner's edits, without owner_summary.
+	if code := decide(coffee.ID, map[string]any{"approve": true, "args": map[string]any{"amount": "6"}}, &posted); code != http.StatusCreated {
 		t.Fatalf("approve: %d", code)
 	}
-	if !strings.Contains(posted.Body, "Approved and recorded: Expense 5 USD · Coffee") || !strings.Contains(posted.Body, "done: add_transaction") {
+	if !strings.Contains(posted.Body, "Approved and recorded: Expense 5 USD · Coffee") || !strings.Contains(posted.Body, "done: add_transaction") ||
+		!strings.Contains(posted.Body, "amount: 5 → 6") {
 		t.Fatalf("approve message %q", posted.Body)
 	}
 	ez.mu.Lock()
 	last := ez.calls[len(ez.calls)-1]
 	ez.mu.Unlock()
-	if adds() != before+2 || last != `add_transaction {"amount":"5"}` {
+	if adds() != before+2 || last != `add_transaction {"amount":"6"}` {
 		t.Fatalf("forwarded %q", last)
 	}
 	if code := decide(coffee.ID, map[string]any{"approve": true}, nil); code != http.StatusConflict {
 		t.Fatalf("second decision: %d", code)
 	}
 	got, _ := e.store.GetMessage(t.Context(), reply.ID)
-	if got.Cards[0].Status != store.ApprovalDone || got.Cards[0].Result != "done: add_transaction" ||
+	if got.Cards[0].Status != store.ApprovalDone || got.Cards[0].Result != "done: add_transaction" || string(got.Cards[0].Args) != `{"amount":"6"}` ||
 		got.Cards[1].Status != store.ApprovalRejected || got.Cards[1].Note != "That was a refund" {
 		t.Fatalf("decided cards %+v", got.Cards)
 	}

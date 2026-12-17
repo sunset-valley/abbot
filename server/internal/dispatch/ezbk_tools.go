@@ -1,10 +1,12 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -238,13 +240,74 @@ func (d *Dispatcher) requestApproval(ctx context.Context, t *turn, c store.Agent
 }
 
 // Errors of DecideCard the API reports to the owner.
-var ErrNotApprovalCard = errors.New("no such approval card")
+var (
+	ErrNotApprovalCard = errors.New("no such approval card")
+	ErrBadEdit         = errors.New("invalid edit")
+)
+
+// applyEdits returns a card's arguments with the owner's edits, and a line
+// per changed argument for the agent. An edit may change only an argument
+// the card has, to a value of the same JSON kind (text, number or true/false).
+func applyEdits(args json.RawMessage, edits map[string]json.RawMessage) (json.RawMessage, []string, error) {
+	if len(edits) == 0 {
+		return args, nil, nil
+	}
+	var a map[string]json.RawMessage
+	if err := json.Unmarshal(args, &a); err != nil {
+		return nil, nil, err
+	}
+	kind := func(v json.RawMessage) string {
+		var x any
+		if json.Unmarshal(v, &x) != nil {
+			return ""
+		}
+		switch x.(type) {
+		case string:
+			return "string"
+		case float64:
+			return "number"
+		case bool:
+			return "bool"
+		}
+		return ""
+	}
+	keys := make([]string, 0, len(edits))
+	for k := range edits {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var changes []string
+	for _, k := range keys {
+		v := edits[k]
+		old, ok := a[k]
+		if !ok {
+			return nil, nil, fmt.Errorf("%w: the card has no %s", ErrBadEdit, k)
+		}
+		if kind(old) == "" || kind(old) != kind(v) {
+			return nil, nil, fmt.Errorf("%w: %s must stay a %s", ErrBadEdit, k, cmp.Or(kind(old), "value it can't be edited as"))
+		}
+		var was, now any
+		_ = json.Unmarshal(old, &was)
+		_ = json.Unmarshal(v, &now)
+		if was == now {
+			continue
+		}
+		a[k] = v
+		changes = append(changes, fmt.Sprintf("%s: %v → %v", k, was, now))
+	}
+	if len(changes) == 0 {
+		return args, nil, nil
+	}
+	out, err := json.Marshal(a)
+	return out, changes, err
+}
 
 // DecideCard approves or rejects an approval card. An approval runs the held
 // write with the connection, if the agent is still granted it. Either way
 // the decision and the result are posted as the owner's message, which
-// wakes the agent. It returns that message.
-func (d *Dispatcher) DecideCard(ctx context.Context, messageID, cardID string, approve bool, note string) (store.Message, error) {
+// wakes the agent. An approval may carry the owner's edits to the card's
+// arguments, which the write then uses. It returns that message.
+func (d *Dispatcher) DecideCard(ctx context.Context, messageID, cardID string, approve bool, note string, edits map[string]json.RawMessage) (store.Message, error) {
 	msg, err := d.store.GetMessage(ctx, messageID)
 	if err != nil {
 		return store.Message{}, err
@@ -258,6 +321,17 @@ func (d *Dispatcher) DecideCard(ctx context.Context, messageID, cardID string, a
 	if card.ID == "" {
 		return store.Message{}, ErrNotApprovalCard
 	}
+	var changes []string
+	if approve {
+		args, ch, err := applyEdits(card.Args, edits)
+		if err != nil {
+			if !errors.Is(err, ErrBadEdit) {
+				err = fmt.Errorf("%w: %v", ErrBadEdit, err)
+			}
+			return store.Message{}, err
+		}
+		card.Args, changes = args, ch
+	}
 	note = truncateRunes(strings.TrimSpace(note), 1000)
 	status := store.ApprovalRejected
 	if approve {
@@ -269,7 +343,9 @@ func (d *Dispatcher) DecideCard(ctx context.Context, messageID, cardID string, a
 			return store.ErrCardDecided
 		}
 		k.Status, k.DecidedAt = status, &now
-		if !approve {
+		if approve {
+			k.Args = card.Args
+		} else {
 			k.Note = note
 		}
 		return nil
@@ -299,10 +375,14 @@ func (d *Dispatcher) DecideCard(ctx context.Context, messageID, cardID string, a
 			d.hub.Publish(hub.Event{Type: EventMessageUpdated, Data: updated})
 		}
 		if runErr != nil {
-			body = "⚠️ Approved, but the write failed: " + card.Summary + "\n\n" + text
+			body = "⚠️ Approved, but the write failed: " + card.Summary
 		} else {
-			body = "✅ Approved and recorded: " + card.Summary + "\n\n" + text
+			body = "✅ Approved and recorded: " + card.Summary
 		}
+		if len(changes) > 0 {
+			body += "\n\nThe owner edited it before approving, so what was written differs from that line:\n- " + strings.Join(changes, "\n- ")
+		}
+		body += "\n\n" + text
 	}
 	return d.postOwner(ctx, store.Message{RoomID: msg.RoomID, Body: body}, msg.AgentID, false)
 }
